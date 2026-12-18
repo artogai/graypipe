@@ -1,0 +1,117 @@
+package io.github.artogai.graypipe.core
+
+import io.github.artogai.graypipe.core.Extraction.Failure
+import kotlin.test.*
+import kotlinx.coroutines.*
+
+class PlaybackResolverTest {
+    private val video = VideoId("a1234567890")
+    private val first = ProfileId("first")
+    private val backup = ProfileId("backup")
+    private val calls = mutableListOf<ProfileId>()
+
+    private fun source(profile: ProfileId) = Extraction.Direct(
+        video, profile, "video", "audio", emptyMap(), 720, listOf(720), null,
+    )
+
+    private fun resolver(answer: suspend (ProfileId) -> Extraction): PlaybackResolver {
+        val extractor = VideoExtractor { id, profile, height ->
+            assertEquals(video, id)
+            assertEquals(720, height)
+            calls += profile
+            answer(profile)
+        }
+        return OrderedPlaybackResolver(extractor, listOf(first, first, backup))
+    }
+
+    @Test
+    fun stopsOnFirstSuccess() = runBlocking {
+        val result = resolver { source(it) }.resolve(video, 720)
+        assertEquals(first, assertIs<Extraction.Direct>(result).profile)
+        assertEquals(listOf(first), calls)
+    }
+
+    @Test
+    fun profileFailuresTryEachDistinctCandidateInOrder() = runBlocking {
+        for (failure in listOf(Failure.NO_STREAM, Failure.UNSUPPORTED_PROFILE, Failure.PROFILE_MISMATCH)) {
+            calls.clear()
+            val result = resolver { if (it == first) failure else source(it) }.resolve(video, 720)
+            assertEquals(backup, assertIs<Extraction.Direct>(result).profile)
+            assertEquals(listOf(first, backup), calls)
+        }
+    }
+
+    @Test
+    fun exhaustionReturnsLastFailure() = runBlocking {
+        val result = resolver { if (it == first) Failure.NO_STREAM else Failure.PROFILE_MISMATCH }
+            .resolve(video, 720)
+        assertEquals<Extraction>(Failure.PROFILE_MISMATCH, result)
+        assertEquals(listOf(first, backup), calls)
+    }
+
+    @Test
+    fun stopsOnRateLimitEvenAfterFirstProfileFails() = runBlocking {
+        val result = resolver { if (it == first) Failure.NO_STREAM else Failure.RATE_LIMITED }
+            .resolve(video, 720)
+        assertEquals<Extraction>(Failure.RATE_LIMITED, result)
+        assertEquals(listOf(first, backup), calls)
+    }
+
+    @Test
+    fun sharedOrUnclassifiedFailuresDoNotRotateProfiles() = runBlocking {
+        for (failure in listOf(Failure.RATE_LIMITED, Failure.NETWORK, Failure.RESTRICTED, Failure.UNKNOWN)) {
+            calls.clear()
+            assertEquals<Extraction>(failure, resolver { failure }.resolve(video, 720))
+            assertEquals(listOf(first), calls)
+        }
+    }
+
+    @Test
+    fun cancellationDiscardsLateResultsAndPreventsFallback() = runBlocking {
+        for (late in listOf(Failure.NO_STREAM, source(first))) {
+            calls.clear()
+            var published: Extraction? = null
+            val job = launch {
+                published = resolver {
+                    currentCoroutineContext().cancel()
+                    late
+                }.resolve(video, 720)
+            }
+            job.join()
+            assertTrue(job.isCancelled)
+            assertNull(published)
+            assertEquals(listOf(first), calls)
+        }
+    }
+
+    @Test
+    fun invalidInputNeverCallsExtractor() = runBlocking {
+        val unused = VideoExtractor { _, _, _ -> fail("Unexpected extraction") }
+        assertFailsWith<IllegalArgumentException> { OrderedPlaybackResolver(unused, emptyList()) }
+        assertFailsWith<IllegalArgumentException> { resolver { source(it) }.resolve(video, 0) }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun recoveryUsesOnlyRemainingProfilesAndCannotLoop() = runBlocking {
+        val resolver = resolver { source(it) }
+        assertTrue(resolver.canRecover(source(first), 403))
+        assertTrue(resolver.canRecover(source(first), null, stalled = true))
+        assertFalse(resolver.canRecover(source(backup), null, stalled = true))
+        assertFalse(resolver.canRecover(source(first), 429))
+        assertFalse(resolver.canRecover(source(first), 500))
+        val result = resolver.resolve(video, 720, after = first)
+        assertEquals(backup, assertIs<Extraction.Direct>(result).profile)
+        assertFalse(resolver.canRecover(result, 403))
+        assertEquals<Extraction>(Failure.NO_STREAM, resolver.resolve(video, 720, after = backup))
+        assertEquals(listOf(backup), calls)
+    }
+
+    @Test
+    fun expiredSourceCanRecoverUnlessRateLimited() {
+        val resolver = resolver { source(it) }
+        val expired = Extraction.Hls(video, first, "manifest", emptyMap(), kotlin.time.Instant.fromEpochSeconds(0))
+        assertTrue(resolver.canRecover(expired, null))
+        assertFalse(resolver.canRecover(expired, 429))
+    }
+}

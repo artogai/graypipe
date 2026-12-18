@@ -1,0 +1,76 @@
+package io.github.artogai.graypipe.youtube
+
+import java.io.IOException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import okhttp3.Interceptor
+import okhttp3.Response
+
+// InnerTubeX creates isolated Ktor clients sharing only the engine.
+internal class ApiPolicy(
+    private val now: () -> Long = System::currentTimeMillis,
+    private val sleep: (Long) -> Unit = Thread::sleep,
+) : Interceptor {
+    private var nextStart = 0L
+    private var blockedUntil = 0L
+    private var remaining = 0
+    @Volatile var received429 = false
+        private set
+
+    @Synchronized
+    fun begin() {
+        remaining = 12
+        received429 = false
+    }
+
+    @Synchronized
+    fun limited() = now() < blockedUntil
+
+    @Synchronized
+    internal fun reserve() {
+        if (limited() || remaining <= 0) throw IOException("API request paused")
+        remaining--
+        val wait = (nextStart - now()).coerceAtMost(250)
+        if (wait > 0) {
+            try {
+                sleep(wait)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("API request interrupted", e)
+            }
+        }
+        nextStart = now() + 250
+    }
+
+    @Synchronized
+    internal fun pause(retryAfter: String?) {
+        received429 = true
+        remaining = 0
+        val time = now()
+        val seconds = retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+        val deadline = when {
+            seconds != null -> time + seconds.coerceAtMost((Long.MAX_VALUE - time) / 1000) * 1000
+            retryAfter != null -> try {
+                ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant().toEpochMilli()
+            } catch (_: DateTimeParseException) {
+                time + 60_000
+            }
+            else -> time + 60_000
+        }
+        blockedUntil = maxOf(blockedUntil, deadline, time + 1000)
+    }
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        reserve()
+        if (chain.call().isCanceled()) throw IOException("Cancelled")
+        val response = chain.proceed(chain.request())
+        if (response.code == 429) {
+            pause(response.header("Retry-After"))
+            response.close()
+            throw IOException("API rate limited")
+        }
+        return response
+    }
+}

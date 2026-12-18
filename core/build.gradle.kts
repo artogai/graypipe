@@ -12,6 +12,7 @@ java {
 }
 
 dependencies {
+    implementation(libs.coroutines)
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

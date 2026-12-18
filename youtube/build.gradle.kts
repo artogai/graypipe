@@ -13,10 +13,26 @@ java {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.innertubex)
+    implementation(libs.ktor.okhttp)
+    implementation(libs.ktor.negotiation)
+    implementation(libs.ktor.json)
+    implementation(libs.coroutines)
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("live") }
+}
+
+tasks.register<Test>("liveTest") {
+    group = "verification"
+    description = "Check both media tracks against YouTube explicitly."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("live") }
+    systemProperty("graypipe.live", "true")
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
 }

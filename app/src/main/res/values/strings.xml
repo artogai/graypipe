@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">GrayPipe</string>
+    <string name="playback_failed">Couldn’t play this video</string>
+    <string name="retry">Retry</string>
+    <string name="video_link">YouTube link</string>
+    <string name="invalid_link">Enter a link to a YouTube video.</string>
+    <string name="play_video">Play video</string>
 </resources>
