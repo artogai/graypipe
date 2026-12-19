@@ -2,6 +2,7 @@ package io.github.artogai.graypipe.youtube
 
 import io.github.artogai.graypipe.core.Extraction
 import io.github.artogai.graypipe.core.OrderedPlaybackResolver
+import io.github.artogai.graypipe.core.ProfileId
 import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.VideoExtractor
 import java.util.concurrent.TimeUnit
@@ -67,23 +68,55 @@ class LivePlaybackTest {
         val extractor = YouTubeExtractor()
         try {
             val id = VideoId("arj7oStGLkU")
-            var failedPrimary = false
+            val simulated = mutableListOf<ProfileId>()
             val fallback = VideoExtractor { video, profile, height ->
-                if (profile == YouTubeExtractor.visionOsDirect) {
-                    failedPrimary = true
+                if (profile != YouTubeExtractor.iosProducerHls) {
+                    simulated += profile
                     Extraction.Failure.NO_STREAM
                 } else extractor.extract(video, profile, height)
             }
             val result = OrderedPlaybackResolver(fallback, YouTubeExtractor.playbackProfiles).resolve(id, 1080)
             val hls = assertIs<Extraction.Hls>(result, "HLS extraction returned $result")
-            check(failedPrimary && hls.profile == YouTubeExtractor.iosProducerHls && hls.videoId == id)
+            check(simulated == listOf(YouTubeExtractor.visionOsDirect, YouTubeExtractor.visionOsHls))
+            check(hls.profile == YouTubeExtractor.iosProducerHls && hls.videoId == id)
             checkHls(hls)
         } finally {
             extractor.close()
         }
     }
 
-    private fun checkHls(source: Extraction.Hls) {
+    @Test
+    fun readsVisionHlsForReportedVideo() = runBlocking {
+        val extractor = YouTubeExtractor()
+        try {
+            val id = VideoId("16MMUCSy2s0")
+            val source = extractor.extract(id, YouTubeExtractor.visionOsHls, 1080)
+            val hls = assertIs<Extraction.Hls>(source, "VisionOS HLS returned $source")
+            check(!hls.live)
+            checkHls(hls)
+        } finally {
+            extractor.close()
+        }
+    }
+
+    @Test
+    fun readsActiveBroadcastThroughResolver() = runBlocking {
+        val extractor = YouTubeExtractor()
+        try {
+            val id = VideoId(System.getProperty("graypipe.broadcast", "4xDzrJKXOOY"))
+            val resolver = OrderedPlaybackResolver(extractor, YouTubeExtractor.playbackProfiles) { p, failure, ms ->
+                println("profile=${p.value} outcome=${failure ?: "OK"} elapsedMs=$ms")
+            }
+            val result = resolver.resolve(id, 1080)
+            val hls = assertIs<Extraction.Hls>(result, "Broadcast extraction returned $result")
+            check(hls.live) { "Expected an active broadcast. Check the fixture ID." }
+            checkHls(hls, live = true)
+        } finally {
+            extractor.close()
+        }
+    }
+
+    private fun checkHls(source: Extraction.Hls, live: Boolean = false) {
         val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false).followSslRedirects(false).build()
         var stage = "master"
@@ -120,6 +153,7 @@ class LivePlaybackTest {
             for ((index, url) in tracks.withIndex()) {
                 stage = "playlist $index"
                 val playlist = read(url)
+                if (live) check("#EXT-X-ENDLIST" !in playlist)
                 val first = playlist.indexOfFirst { it.startsWith("#EXTINF:") }
                 check(first >= 0)
                 stage = "segment $index"

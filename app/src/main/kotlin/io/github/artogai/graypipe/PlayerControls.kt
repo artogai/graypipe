@@ -65,11 +65,13 @@ internal class PlayerControls(
     onSpeed: (Float) -> Unit,
 ) : Player.Listener {
     private val source get() = sourceProvider()
+    private val live get() = (source as? Extraction.Hls)?.live == true || player.isCurrentMediaItemLive
     private val context = view.context
     private val mute = view.findViewById<android.widget.ImageButton>(R.id.mute)
     private val quality = view.findViewById<TextView>(R.id.quality)
     private val speed = view.findViewById<TextView>(R.id.speed)
     private var chapters = emptyList<Chapter>()
+    private val footer = view.findViewById<PlayerFooter>(MediaR.id.exo_bottom_bar)
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
     private val menu = PlayerMenu(view)
     private val subtitles = SubtitleControls(view, player, source.videoId, subtitleState, menu)
@@ -94,12 +96,21 @@ internal class PlayerControls(
                 if (index == 0) onAudio(menu) else showChapters()
             }
         }
+        view.findViewById<View>(R.id.live_edge).setOnClickListener {
+            menu.dismiss()
+            player.seekToDefaultPosition()
+            player.play()
+        }
         val link = view.findViewById<View>(R.id.copy_link)
         link.setOnClickListener {
             menu.dismiss()
             copyLink(YouTubeLink.publicUrl(source.videoId))
         }
         link.setOnLongClickListener {
+            if (live) {
+                shareLink()
+                return@setOnLongClickListener true
+            }
             val position = player.currentPosition.coerceAtLeast(0) + 500L // Match the Media3 time display.
             val options = listOf(
                 context.getString(R.string.copy_at, time(position)),
@@ -136,11 +147,13 @@ internal class PlayerControls(
         }
         (view.findViewById<View>(MediaR.id.exo_progress) as TimeBar).addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(bar: TimeBar, position: Long) {
+                footer.scrubbing(true)
                 scrub(position)
             }
             override fun onScrubMove(bar: TimeBar, position: Long) = scrub(position)
             override fun onScrubStop(bar: TimeBar, position: Long, canceled: Boolean) {
-                preview.value.hide()
+                footer.scrubbing(false)
+                if (preview.isInitialized()) preview.value.hide()
                 if (player.playWhenReady) view.hideController()
             }
         })
@@ -149,7 +162,7 @@ internal class PlayerControls(
     }
 
     override fun onRenderedFirstFrame() {
-        preview.value.preload()
+        if (!live) preview.value.preload()
     }
 
     private fun copyLink(url: String) {
@@ -187,10 +200,15 @@ internal class PlayerControls(
     }
 
     private fun scrub(position: Long) {
-        preview.value.show(position, player.duration, chapters.lastOrNull { it.startMs <= position }?.title)
+        val behind = if (live) footer.behindSeconds(position) else null
+        preview.value.show(position, player.duration, chapters.lastOrNull { it.startMs <= position }?.title, behind)
     }
 
     private fun labels() {
+        val vod = if (live) View.GONE else View.VISIBLE
+        footer.livePlayer = if (live) player else null
+        view.findViewById<View>(R.id.more).visibility = vod
+        view.findViewById<View>(R.id.captions).visibility = vod
         val height = player.videoFormat?.height ?: (source as? Extraction.Direct)?.height ?: 0
         quality.text = if (height > 0) "${height}p" else context.getString(R.string.auto_quality)
         val muted = player.volume == 0f
@@ -215,6 +233,7 @@ internal class PlayerControls(
     private fun speedText(value: Float) = value.toString().removeSuffix(".0") + "×"
 
     fun release() {
+        footer.livePlayer = null
         if (preview.isInitialized()) preview.value.release()
         subtitles.release()
         view.removeCallbacks(showBuffering)

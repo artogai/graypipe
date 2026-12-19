@@ -68,6 +68,10 @@
         android:layout_gravity="bottom" android:background="@drawable/player_bottom_shade"
         android:paddingTop="24dp" android:paddingStart="14dp" android:paddingEnd="6dp"
         android:layoutDirection="ltr">
+        <TextView android:id="@+id/live_edge" style="@style/PlayerTime"
+            android:minWidth="64dp" android:paddingStart="0dp" android:paddingEnd="10dp" android:textStyle="bold"
+            android:contentDescription="@string/go_live" android:visibility="gone"
+            android:background="?android:attr/selectableItemBackground" />
         <TextView android:id="@id/exo_position" style="@style/PlayerTime" />
         <TextView android:id="@+id/time_separator" style="@style/PlayerTime"
             android:text="@string/time_separator" android:paddingHorizontal="6dp" />

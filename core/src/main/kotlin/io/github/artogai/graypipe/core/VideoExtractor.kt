@@ -43,6 +43,7 @@ sealed interface Extraction {
         override val expiresAt: Instant?,
         override val title: String? = null,
         override val author: String? = null,
+        val live: Boolean = false,
     ) : Source
 
     enum class Failure : Extraction {

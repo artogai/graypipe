@@ -26,6 +26,36 @@ class YouTubeExtractorTest {
         )
 
     @Test
+    fun rejectsSegmentedLiveTracksAsFiles() {
+        for (marker in listOf("source=yt_live_broadcast", "live=1")) {
+            val result = stream(video = "https://example.org/video?$marker").toDirect(id)
+            assertEquals<Extraction>(Failure.NO_STREAM, result)
+        }
+        assertIs<Extraction.Direct>(stream(video = "https://example.org/video?live=0").toDirect(id))
+    }
+
+    @Test
+    fun validatesManifestAndDistinguishesLiveFromArchivedStreams() {
+        val body = """{
+            "playabilityStatus":{"status":"OK"},
+            "videoDetails":{"videoId":"${id.value}","isLiveContent":true,"isLive":true},
+            "streamingData":{"hlsManifestUrl":"https://manifest.googlevideo.com/private","expiresInSeconds":"600"}
+        }"""
+        val live = assertIs<Extraction.Hls>(visionManifest(body, id))
+        assertTrue(live.live)
+        assertNotNull(live.expiresAt)
+        assertFalse(live.toString().contains("private"))
+        val archived = body.replace(""""isLive":true""", """"isLive":false""")
+        assertFalse(assertIs<Extraction.Hls>(visionManifest(archived, id)).live)
+        assertEquals<Extraction>(Failure.NO_STREAM, visionManifest(body, VideoId("other")))
+        assertEquals<Extraction>(Failure.RESTRICTED, visionManifest(body.replace("OK", "LOGIN_REQUIRED"), id))
+        for (url in listOf("http://manifest.googlevideo.com", "https://googlevideo.com.evil.org",
+            "https://manifest.googlevideo.com:8080", "https://user@manifest.googlevideo.com")) {
+            assertEquals<Extraction>(Failure.NO_STREAM, visionManifest(body.replace("https://manifest.googlevideo.com", url), id))
+        }
+    }
+
+    @Test
     fun mapsSeparateTracksWithoutLoggingSecrets() {
         val result = assertIs<Extraction.Direct>(stream().toDirect(id))
         assertEquals(YouTubeExtractor.visionOsDirect, result.profile)

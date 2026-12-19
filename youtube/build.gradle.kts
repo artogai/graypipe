@@ -33,6 +33,7 @@ tasks.register<Test>("liveTest") {
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("live") }
     systemProperty("graypipe.live", "true")
+    providers.gradleProperty("broadcastId").orNull?.let { systemProperty("graypipe.broadcast", it) }
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }

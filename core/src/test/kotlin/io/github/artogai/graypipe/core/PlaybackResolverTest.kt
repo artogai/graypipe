@@ -93,25 +93,43 @@ class PlaybackResolverTest {
     }
 
     @Test
-    fun recoveryUsesOnlyRemainingProfilesAndCannotLoop() = runBlocking {
+    fun refreshesEachProfileOnceThenMovesForwardOrStops() = runBlocking {
         val resolver = resolver { source(it) }
-        assertTrue(resolver.canRecover(source(first), 403))
-        assertTrue(resolver.canRecover(source(first), null, stalled = true))
-        assertFalse(resolver.canRecover(source(backup), null, stalled = true))
-        assertFalse(resolver.canRecover(source(first), 429))
-        assertFalse(resolver.canRecover(source(first), 500))
-        val result = resolver.resolve(video, 720, after = first)
-        assertEquals(backup, assertIs<Extraction.Direct>(result).profile)
-        assertFalse(resolver.canRecover(result, 403))
-        assertEquals<Extraction>(Failure.NO_STREAM, resolver.resolve(video, 720, after = backup))
-        assertEquals(listOf(backup), calls)
+        var current = source(first)
+        var refreshed: ProfileId? = null
+        repeat(3) {
+            val next = assertNotNull(resolver.recoveryProfile(current, 403, refreshed))
+            if (next == current.profile) refreshed = next
+            current = assertIs<Extraction.Direct>(resolver.resolve(video, 720, startAt = next))
+        }
+        assertEquals(listOf(first, backup, backup), calls)
+        assertNull(resolver.recoveryProfile(current, 403, refreshed))
+        assertEquals(backup, resolver.recoveryProfile(source(first), null, stalled = true))
+        assertNull(resolver.recoveryProfile(current, null, stalled = true))
+        assertNull(resolver.recoveryProfile(source(first), 429))
+        assertNull(resolver.recoveryProfile(source(first), 500))
+        assertNull(resolver.recoveryProfile(source(ProfileId("unknown")), 403))
+    }
+
+    @Test
+    fun refreshMayFallThroughAndReportsOnlyProfileOutcomeAndDuration() = runBlocking {
+        val outcomes = mutableListOf<Pair<ProfileId, Failure?>>()
+        val resolver = OrderedPlaybackResolver(VideoExtractor { _, p, _ ->
+            if (p == first) Failure.NO_STREAM else source(p)
+        }, listOf(first, backup)) { p, failure, elapsed ->
+            assertTrue(elapsed >= 0)
+            outcomes += p to failure
+        }
+        resolver.resolve(video, 720, first)
+        assertEquals(listOf(first to Failure.NO_STREAM, backup to null), outcomes)
     }
 
     @Test
     fun expiredSourceCanRecoverUnlessRateLimited() {
         val resolver = resolver { source(it) }
         val expired = Extraction.Hls(video, first, "manifest", emptyMap(), kotlin.time.Instant.fromEpochSeconds(0))
-        assertTrue(resolver.canRecover(expired, null))
-        assertFalse(resolver.canRecover(expired, 429))
+        assertEquals(first, resolver.recoveryProfile(expired, null))
+        assertEquals(backup, resolver.recoveryProfile(expired, null, first))
+        assertNull(resolver.recoveryProfile(expired, 429))
     }
 }

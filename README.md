@@ -11,7 +11,9 @@ Drag the timeline to preview the time, chapter and a thumbnail when available. S
 
 Audio continues when the screen is off or GrayPipe is in the background. Use headset buttons or Android media controls to pause and resume. Closing the video or swiping GrayPipe away from recent apps stops playback. Background playback can still use video data.
 
-This prototype targets public videos on demand. It ignores link timestamps and playlists. Auto prefers up to 1080p. The quality menu also offers individual resolutions when available. If both profiles fail, **Retry** starts a new attempt from the saved position.
+Public live broadcasts open in the same player. A red dot beside **LIVE** on the timeline marks the current broadcast. After rewinding, a gray dot and negative time show how far behind you are. Tap **LIVE** to catch up. If YouTube provides a rewind window you can seek within it. Live playback currently uses the default audio and omits captions, chapter markers and preview thumbnails. Holding Copy on a broadcast opens the share sheet.
+
+This prototype plays public videos without sign-in. It ignores link timestamps and playlists. Auto prefers up to 1080p. The quality menu also offers individual resolutions when available. If all profiles fail, **Retry** starts a new attempt from the saved position.
 
 See [Architecture](architecture.md) for the current milestone, playback flow and testing strategy.
 
@@ -35,6 +37,10 @@ The default tests run without contacting YouTube. To check a public video agains
 ```sh
 ./gradlew -PjvmOnly :youtube:liveTest
 ```
+
+The network checks include an active broadcast. If it goes offline, pass another public broadcast ID with `-PbroadcastId=VIDEO_ID`. To run only that check, use `./gradlew -PjvmOnly :youtube:liveTest --tests "*readsActiveBroadcastThroughResolver"`.
+
+For Android playback diagnostics use `adb logcat -s GrayPipePlayback`. The app logs profile attempts, timing, playback errors and recovery choices without media URLs or headers.
 
 ## Build the Android app
 

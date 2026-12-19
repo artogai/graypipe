@@ -41,4 +41,6 @@
     <string name="link_options">Video link</string>
     <string name="copy_at">Copy link at %1$s</string>
     <string name="more">More options</string>
+    <string name="live">LIVE</string>
+    <string name="go_live">Return to live playback</string>
 </resources>

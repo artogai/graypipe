@@ -22,12 +22,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
     companion object {
         val visionOsDirect = ProfileId("visionos-direct")
+        val visionOsHls = ProfileId("visionos-hls")
         val iosProducerHls = ProfileId("ios-producer-hls")
-        val playbackProfiles = listOf(visionOsDirect, iosProducerHls)
+        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls)
     }
 
     private val lock = Mutex()
@@ -57,7 +59,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         require(maxHeight > 0)
         val client = when (profile) {
-            visionOsDirect -> "VISIONOS"
+            visionOsDirect, visionOsHls -> "VISIONOS"
             iosProducerHls -> "IOS_PRODUCER"
             else -> return Failure.UNSUPPORTED_PROFILE
         }
@@ -66,6 +68,10 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
                 if (policy.limited()) return@withLock Failure.RATE_LIMITED
                 policy.begin()
                 val result = attempt {
+                    if (profile == visionOsHls) {
+                        val body = playerDetails(videoId) ?: return@attempt Failure.NETWORK
+                        return@attempt visionManifest(body, videoId)
+                    }
                     val hints = ContentHints(
                         wantVideo = true,
                         playbackClientOverrideId = client,
@@ -176,6 +182,11 @@ internal fun ExtractedStream.toDirect(id: VideoId): Extraction {
     if (videoId != id.value || video.isNullOrBlank() || audioUrl.isBlank() ||
         video == audioUrl || height == null || height <= 0
     ) return Failure.NO_STREAM
+    // Live adaptive formats require segment sequencing, not byte-range file reads.
+    if (listOf(video, audioUrl).any { url ->
+            val parsed = url.toHttpUrlOrNull()
+            parsed?.queryParameter("source") == "yt_live_broadcast" || parsed?.queryParameter("live") == "1"
+        }) return Failure.NO_STREAM
     return Extraction.Direct(
         id, YouTubeExtractor.visionOsDirect, video, audioUrl, headers.toMap(),
         height, availableVideoHeights.toList(), expiresAt,

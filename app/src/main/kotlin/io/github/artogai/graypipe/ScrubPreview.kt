@@ -48,14 +48,14 @@ internal class ScrubPreview(
         ).apply { bottomMargin = bubble.dp(46) })
     }
 
-    fun show(positionMs: Long, duration: Long, chapter: String?) {
+    fun show(positionMs: Long, duration: Long, chapter: String?, behindSeconds: Long?) {
         position = positionMs
         center.visibility = View.INVISIBLE
         header.visibility = View.INVISIBLE
         buttons.visibility = View.INVISIBLE
         footer.background.alpha = 0
         bubble.visibility = View.VISIBLE
-        bubble.caption(positionMs + 500L, chapter) // Match Media3 rounding to the nearest second.
+        bubble.caption((positionMs + 500L) / 1000, chapter, behindSeconds)
         playerView.getLocationInWindow(location)
         val left = location[0]
         bar.getLocationInWindow(location)
@@ -65,7 +65,9 @@ internal class ScrubPreview(
         bubble.translationX = (x - width / 2).coerceIn(
             padding.toFloat(), (playerView.width - width - padding).coerceAtLeast(padding).toFloat(),
         ) - (playerView.width - width) / 2f
-        if (board != null) frame() else preload()
+        if (behindSeconds == null) {
+            if (board != null) frame() else preload()
+        }
     }
 
     fun preload() {
@@ -165,10 +167,15 @@ private class PreviewBubble(context: Context) : View(context) {
     private var title: String? = null
     private var chapter = ""
 
-    fun caption(ms: Long, name: String?) {
-        if (seconds != ms / 1000) {
-            seconds = ms / 1000
-            timestamp = time(ms)
+    fun caption(positionSeconds: Long, name: String?, behindSeconds: Long?) {
+        val value = behindSeconds ?: positionSeconds
+        if (seconds != value) {
+            seconds = value
+            timestamp = when (behindSeconds) {
+                null -> time(value * 1000)
+                0L -> context.getString(R.string.live)
+                else -> "−" + time(value * 1000)
+            }
         }
         if (title != name) {
             title = name
