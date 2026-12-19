@@ -80,7 +80,7 @@ internal fun LinkScreen(shared: String?, open: (VideoId) -> Unit) {
 @UnstableApi
 @Composable
 internal fun PlaybackScreen(
-    player: ExoPlayer?, failure: String?, chapters: List<Chapter>, height: Int?,
+    player: ExoPlayer?, failure: String?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
     retry: () -> Unit,
@@ -100,6 +100,7 @@ internal fun PlaybackScreen(
                 val reason = when (failure) {
                     "RATE_LIMITED", "HTTP 429" -> stringResource(R.string.rate_limit)
                     "RESTRICTED" -> stringResource(R.string.restricted)
+                    "DECODER" -> stringResource(R.string.decoder_failure)
                     "NETWORK" -> stringResource(R.string.network_failure)
                     else -> stringResource(R.string.unavailable, failure)
                 }
@@ -110,7 +111,8 @@ internal fun PlaybackScreen(
                 TextButton(onClick = anotherLink) { Text(stringResource(R.string.other_link), color = Color.White) }
             }
             player == null -> {
-                CircularProgressIndicator()
+                if (waitingForNetwork) Text(stringResource(R.string.waiting_network), color = Color.White)
+                else CircularProgressIndicator()
                 TextButton(onClick = anotherLink, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text(stringResource(R.string.back), color = Color.White)
                 }

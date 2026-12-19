@@ -35,6 +35,17 @@ sealed interface Extraction {
         override val author: String? = null,
     ) : Source
 
+    class Combined(
+        override val videoId: VideoId,
+        override val profile: ProfileId,
+        val url: String,
+        override val headers: Map<String, String>,
+        val bytes: Long?,
+        override val expiresAt: Instant?,
+        override val title: String?,
+        override val author: String?,
+    ) : Source
+
     class Hls(
         override val videoId: VideoId,
         override val profile: ProfileId,

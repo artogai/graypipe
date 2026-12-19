@@ -42,6 +42,21 @@ The network checks include an active broadcast. If it goes offline, pass another
 
 For Android playback diagnostics use `adb logcat -s GrayPipePlayback`. The app logs profile attempts, timing, playback errors and recovery choices without media URLs or headers.
 
+### Check a specific video
+
+The optional Linux decoder uses Python 3 and PyAV. It receives temporary media URLs through a pipe. Activate the environment in the same shell as Gradle.
+
+```sh
+python3 -m venv /tmp/graypipe-av
+source /tmp/graypipe-av/bin/activate
+python3 -m pip install av==19.1.0
+./gradlew -PjvmOnly :youtube:diagnose '-Pvideo=https://youtu.be/16MMUCSy2s0'
+```
+
+Pass a URL or video ID with `-Pvideo`. The default check plays up to 120 seconds in real time and samples three seek positions on recorded videos. HLS checks decode selected segments and follow playlist updates on active broadcasts. Shorten the run with `-Pseconds=15` or set a duration from 1 to 600 seconds. Each profile can consume substantial bandwidth.
+
+By default the check stops at the first playable source. Use `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct` or `ios-combined` to isolate a source. The stricter `-Pprofile=all` checks each profile in turn and requires every one to pass. Some videos only work on a subset. Restrictions and rate limits can end a run early. Android playback and network handover still need device checks.
+
 ## Build the Android app
 
 Install Android SDK Platform 37.2 and Android SDK Build Tools 37.0.0.

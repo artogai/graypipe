@@ -37,3 +37,12 @@ tasks.register<Test>("liveTest") {
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }
+
+// Explicit network diagnostic. Never wired to test, check or the Android artifact.
+tasks.register<JavaExec>("diagnose") {
+    group = "verification"
+    description = "Decode a public YouTube video or broadcast and verify seeks."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.artogai.graypipe.youtube.DiagnoseKt")
+    args(listOf("video", "profile", "seconds").map { providers.gradleProperty(it).orNull.orEmpty() })
+}

@@ -26,6 +26,12 @@ internal fun Throwable.httpStatus(): Int? = generateSequence(this) { it.cause }
     .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
     .firstOrNull()?.responseCode
 
+@UnstableApi
+internal fun Throwable.retryAfter(): String? = generateSequence(this) { it.cause }
+    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+    .firstOrNull()?.headerFields?.entries?.firstOrNull { it.key.equals("Retry-After", true) }
+    ?.value?.firstOrNull()
+
 // Pass access failures to the resolver without retrying the same signed URL.
 @UnstableApi
 private object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
@@ -86,6 +92,11 @@ internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?): andro
             track(source.videoUrl, source.videoBytes, source.headers),
             alternate ?: track(source.audioUrl, source.audioBytes, source.headers),
         )
+        is Extraction.Combined -> {
+            val combined = track(source.url, source.bytes, source.headers)
+            if (alternate == null) combined
+            else MergingMediaSource(FilteringMediaSource(combined, C.TRACK_TYPE_VIDEO), alternate)
+        }
         is Extraction.Hls -> {
             val hls = HlsMediaSource.Factory(http(source.headers))
                 .setLoadErrorHandlingPolicy(MediaLoadPolicy)

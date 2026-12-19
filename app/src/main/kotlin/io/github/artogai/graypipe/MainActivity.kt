@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 if (service.video == null) {
                     LinkScreen(shared, ::select)
                 } else {
-                    PlaybackScreen(service.player, service.failure, service.chapters, service.height,
+                    PlaybackScreen(service.player, service.failure, service.waitingForNetwork, service.chapters, service.height,
                         { view, player ->
                             PlayerControls(view, window, player, { service.source }, service::quality,
                                 youtube, service.subtitles, service::audio, ::back, ::rotate) { service.speed = it }

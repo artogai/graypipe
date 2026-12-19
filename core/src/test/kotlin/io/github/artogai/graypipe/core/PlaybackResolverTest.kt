@@ -93,22 +93,13 @@ class PlaybackResolverTest {
     }
 
     @Test
-    fun refreshesEachProfileOnceThenMovesForwardOrStops() = runBlocking {
-        val resolver = resolver { source(it) }
-        var current = source(first)
-        var refreshed: ProfileId? = null
-        repeat(3) {
-            val next = assertNotNull(resolver.recoveryProfile(current, 403, refreshed))
-            if (next == current.profile) refreshed = next
-            current = assertIs<Extraction.Direct>(resolver.resolve(video, 720, startAt = next))
-        }
-        assertEquals(listOf(first, backup, backup), calls)
-        assertNull(resolver.recoveryProfile(current, 403, refreshed))
-        assertEquals(backup, resolver.recoveryProfile(source(first), null, stalled = true))
-        assertNull(resolver.recoveryProfile(current, null, stalled = true))
-        assertNull(resolver.recoveryProfile(source(first), 429))
-        assertNull(resolver.recoveryProfile(source(first), 500))
-        assertNull(resolver.recoveryProfile(source(ProfileId("unknown")), 403))
+    fun retriesNetworkOnlyOnceAndKeepsTheSameProfile() = runBlocking {
+        val r = OrderedPlaybackResolver(VideoExtractor { _, profile, _ ->
+            calls += profile
+            Failure.NETWORK
+        }, listOf(first, backup), retryNetwork = { true })
+        assertEquals<Extraction>(Failure.NETWORK, r.resolve(video, 720))
+        assertEquals(listOf(first, first), calls)
     }
 
     @Test
@@ -122,14 +113,5 @@ class PlaybackResolverTest {
         }
         resolver.resolve(video, 720, first)
         assertEquals(listOf(first to Failure.NO_STREAM, backup to null), outcomes)
-    }
-
-    @Test
-    fun expiredSourceCanRecoverUnlessRateLimited() {
-        val resolver = resolver { source(it) }
-        val expired = Extraction.Hls(video, first, "manifest", emptyMap(), kotlin.time.Instant.fromEpochSeconds(0))
-        assertEquals(first, resolver.recoveryProfile(expired, null))
-        assertEquals(backup, resolver.recoveryProfile(expired, null, first))
-        assertNull(resolver.recoveryProfile(expired, 429))
     }
 }

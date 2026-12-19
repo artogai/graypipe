@@ -14,16 +14,40 @@ import kotlinx.coroutines.runBlocking
 class YouTubeExtractorTest {
     private val id = VideoId("a1234567890")
 
-    private fun stream(profile: String = "VISIONOS__nopo", video: String? = "https://example.org/video", mime: String? = null) =
+    private fun stream(
+        profile: String = "VISIONOS__nopo", video: String? = "https://example.org/video",
+        mime: String? = null, audio: String = "https://example.org/audio", itag: Int = 140,
+    ) =
         ExtractedStream(
             videoId = id.value, profileId = profile, clientName = "VISIONOS",
-            audioUrl = "https://example.org/audio", videoUrl = video,
+            audioUrl = audio, videoUrl = video,
             headers = mapOf("User-Agent" to "private"), videoHeight = 720,
-            availableVideoHeights = listOf(360, 720), itag = 140,
+            availableVideoHeights = listOf(360, 720), itag = itag,
             requireBoundedRange = false, rangeChunkSizeBytes = 0,
             loudnessDb = null, expiresAt = null, contentLengthBytes = null,
             mimeType = mime, codecs = null, bitrate = null, sampleRate = null,
         )
+
+    @Test
+    fun requiresMatchingSamsungProfile() {
+        val profile = YouTubeExtractor.samsungDirect
+        assertEquals<Extraction>(Failure.PROFILE_MISMATCH, stream().toDirect(id, profile))
+        val source = stream("TVHTML5_SAMSUNG__nopo").toDirect(id, profile)
+        assertEquals(profile, assertIs<Extraction.Direct>(source).profile)
+    }
+
+    @Test
+    fun combinedRequiresTrustedVideoWithAudioAndMatchingId() {
+        fun combined(host: String = "r1.googlevideo.com", tag: Int = 18, type: String = "video/mp4") =
+            stream("IOS_PRODUCER__nopo", null, type, "https://$host/media?private", tag)
+        val result = assertIs<Extraction.Combined>(combined().toCombined(id))
+        assertFalse(result.toString().contains("private"))
+        assertEquals<Extraction>(Failure.NO_STREAM, combined("googlevideo.com.example.org").toCombined(id))
+        assertEquals<Extraction>(Failure.NO_STREAM, combined(tag = 140).toCombined(id))
+        assertEquals<Extraction>(Failure.NO_STREAM, combined(type = "audio/mp4").toCombined(id))
+        assertEquals<Extraction>(Failure.NO_STREAM, combined().toCombined(VideoId("other")))
+        assertEquals<Extraction>(Failure.PROFILE_MISMATCH, stream().toCombined(id))
+    }
 
     @Test
     fun rejectsSegmentedLiveTracksAsFiles() {

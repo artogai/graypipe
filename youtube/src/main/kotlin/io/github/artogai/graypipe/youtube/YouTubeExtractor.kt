@@ -29,15 +29,23 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         val visionOsDirect = ProfileId("visionos-direct")
         val visionOsHls = ProfileId("visionos-hls")
         val iosProducerHls = ProfileId("ios-producer-hls")
-        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls)
+        val samsungDirect = ProfileId("samsung-direct")
+        val iosCombined = ProfileId("ios-combined")
+        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls, samsungDirect, iosCombined)
     }
 
     private val lock = Mutex()
     private val policy = ApiPolicy()
+    private val pool = okhttp3.ConnectionPool()
+
+    // Discard stale sockets after a handover without resetting the API rate limiter.
+    suspend fun discardIdleConnections() = withContext(Dispatchers.IO) { pool.evictAll() }
+
     private val http = HttpClient(OkHttp) {
         followRedirects = false
         engine {
             config {
+                connectionPool(pool)
                 retryOnConnectionFailure(false)
                 followRedirects(false)
                 followSslRedirects(false)
@@ -60,7 +68,8 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         require(maxHeight > 0)
         val client = when (profile) {
             visionOsDirect, visionOsHls -> "VISIONOS"
-            iosProducerHls -> "IOS_PRODUCER"
+            iosProducerHls, iosCombined -> "IOS_PRODUCER"
+            samsungDirect -> "TVHTML5_SAMSUNG"
             else -> return Failure.UNSUPPORTED_PROFILE
         }
         return withContext(Dispatchers.IO) {
@@ -69,19 +78,25 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
                 policy.begin()
                 val result = attempt {
                     if (profile == visionOsHls) {
-                        val body = playerDetails(videoId) ?: return@attempt Failure.NETWORK
+                        val body = playerDetails(videoId) ?: return@attempt Failure.NO_STREAM
                         return@attempt visionManifest(body, videoId)
                     }
                     val hints = ContentHints(
-                        wantVideo = true,
+                        wantVideo = profile != iosCombined,
                         playbackClientOverrideId = client,
                         maxVideoHeight = maxHeight,
                     ).withStreamCapabilities(
                         allowHls = profile == iosProducerHls,
+                        allowProgressive = profile == iosCombined,
                         allowSabr = false,
                     )
-                    extractor.extract(videoId.value, hints, audioQuality = AudioQuality.HIGH)
-                        ?.let { if (profile == iosProducerHls) it.toHls(videoId) else it.toDirect(videoId) } ?: Failure.NO_STREAM
+                    val stream = extractor.extract(videoId.value, hints, audioQuality = AudioQuality.HIGH)
+                        ?: return@attempt Failure.NO_STREAM
+                    when (profile) {
+                        iosProducerHls -> stream.toHls(videoId)
+                        iosCombined -> stream.toCombined(videoId)
+                        else -> stream.toDirect(videoId, profile)
+                    }
                 }
                 if (policy.received429) Failure.RATE_LIMITED else result
             }
@@ -94,9 +109,13 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
     }.orEmpty()
 
     private suspend fun playerDetails(videoId: VideoId): String? {
-        val visitor = tube.fetchFreshVisitorData() ?: return null
+        val visitor = tube.fetchFreshVisitorData() ?: throw IOException("Visitor data unavailable")
         val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
-        return if (response.status.value == 200) response.bodyAsText() else null
+        return when (response.status.value) {
+            200 -> response.bodyAsText()
+            408, in 500..599 -> throw IOException("Transient player request failure")
+            else -> null
+        }
     }
 
     private val details: PlayerDetailsCache = PlayerDetailsCache { id ->
@@ -107,6 +126,10 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
             }, ::loadSheet)
         }
     }
+
+    suspend fun invalidateDetails(videoId: VideoId) = details.invalidate(videoId)
+
+    fun pauseForRateLimit(retryAfter: String?) = policy.pause(retryAfter)
 
     override suspend fun audioTracks(videoId: VideoId) = details.get(videoId)?.audio.orEmpty()
 
@@ -126,7 +149,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
     private suspend fun loadSheet(url: String) = metadata(timeoutMs = 3500) {
         http.prepareGet(url).execute { response ->
             if (response.status.value != 200) return@execute null
-            response.bodyAsChannel().readBuffer(1_000_001).readByteArray().takeIf { it.size in 1..1_000_000 }
+            response.bodyAsChannel().readBuffer(1_000_001L).readByteArray().takeIf { it.size in 1..1_000_000 }
         }
     }
 
@@ -175,8 +198,13 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
     }
 }
 
-internal fun ExtractedStream.toDirect(id: VideoId): Extraction {
-    if (profileId != "VISIONOS__nopo") return Failure.PROFILE_MISMATCH
+internal fun ExtractedStream.toDirect(id: VideoId, profile: ProfileId = YouTubeExtractor.visionOsDirect): Extraction {
+    val expected = when (profile) {
+        YouTubeExtractor.visionOsDirect -> "VISIONOS__nopo"
+        YouTubeExtractor.samsungDirect -> "TVHTML5_SAMSUNG__nopo"
+        else -> return Failure.UNSUPPORTED_PROFILE
+    }
+    if (profileId != expected) return Failure.PROFILE_MISMATCH
     val video = videoUrl
     val height = videoHeight
     if (videoId != id.value || video.isNullOrBlank() || audioUrl.isBlank() ||
@@ -188,7 +216,7 @@ internal fun ExtractedStream.toDirect(id: VideoId): Extraction {
             parsed?.queryParameter("source") == "yt_live_broadcast" || parsed?.queryParameter("live") == "1"
         }) return Failure.NO_STREAM
     return Extraction.Direct(
-        id, YouTubeExtractor.visionOsDirect, video, audioUrl, headers.toMap(),
+        id, profile, video, audioUrl, headers.toMap(),
         height, availableVideoHeights.toList(), expiresAt,
         videoBytes = videoContentLengthBytes, audioBytes = contentLengthBytes,
         title = mediaMetadata?.title, author = mediaMetadata?.author,
@@ -201,4 +229,16 @@ internal fun ExtractedStream.toHls(id: VideoId): Extraction {
         !audioUrl.startsWith("https://") || audioUrl != videoUrl
     ) return Failure.NO_STREAM
     return Extraction.Hls(id, YouTubeExtractor.iosProducerHls, audioUrl, headers.toMap(), expiresAt, mediaMetadata?.title, mediaMetadata?.author)
+}
+
+// iOS itag 18 carries both audio and video in the URL returned as the audio selection.
+internal fun ExtractedStream.toCombined(id: VideoId): Extraction {
+    if (profileId != "IOS_PRODUCER__nopo") return Failure.PROFILE_MISMATCH
+    val url = audioUrl.toHttpUrlOrNull() ?: return Failure.NO_STREAM
+    if (videoId != id.value || itag != 18 || mimeType?.substringBefore(';') != "video/mp4" ||
+        !url.isHttps || url.port != 443 || !url.host.endsWith(".googlevideo.com") ||
+        url.username.isNotEmpty() || url.password.isNotEmpty()
+    ) return Failure.NO_STREAM
+    return Extraction.Combined(id, YouTubeExtractor.iosCombined, audioUrl, headers.toMap(), contentLengthBytes,
+        expiresAt, mediaMetadata?.title, mediaMetadata?.author)
 }

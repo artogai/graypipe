@@ -43,4 +43,6 @@
     <string name="more">More options</string>
     <string name="live">LIVE</string>
     <string name="go_live">Return to live playback</string>
+    <string name="decoder_failure">This device could not decode the video.</string>
+    <string name="waiting_network">Waiting for a connection…</string>
 </resources>
