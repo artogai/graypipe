@@ -1,13 +1,9 @@
 package io.github.artogai.graypipe
 
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.*
 import android.widget.FrameLayout
-import android.widget.TextView
-import androidx.core.view.isVisible
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -27,6 +23,7 @@ internal class PlayerGestures(
     private var brightness = false
     private var start = 0f
     private var maxVolume = 1
+    private var volume = 0
     private var vertical: Boolean? = null
     private var released = false
     private var previousSpeed: Float? = null
@@ -38,28 +35,10 @@ internal class PlayerGestures(
         if (!released) view.performClick()
     }
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
-    private val playButton = view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
-    private var currentIcon = 0
-    private val indicator = TextView(context).apply {
-        isVisible = false
-        gravity = Gravity.CENTER
-        compoundDrawablePadding = dp(4)
-        minWidth = dp(76)
-        textSize = 16f
-        setTextColor(Color.WHITE)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            setColor(0xDF18181B.toInt())
-        }
-    }
-    private val hide = Runnable {
-        indicator.isVisible = false
-        playButton.isVisible = true
-    }
+    private val indicator = GestureIndicator(context)
 
     init {
-        view.addView(indicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        view.addView(indicator, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
         val detector = GestureDetector(context, this).apply { setOnDoubleTapListener(null) }
         // PlayerView dispatches to buttons and the time bar before this listener.
         @Suppress("ClickableViewAccessibility") // Single taps call performClick via singleTap.
@@ -69,10 +48,11 @@ internal class PlayerGestures(
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
                 event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
             ) {
+                if (vertical == true || event.pointerCount > 1) indicator.hide()
                 previousSpeed?.let {
                     player.setPlaybackSpeed(it)
                     previousSpeed = null
-                    hide.run()
+                    indicator.hide()
                 }
             }
             true
@@ -89,8 +69,8 @@ internal class PlayerGestures(
         resetTaps()
         previousSpeed = player.playbackParameters.speed
         player.setPlaybackSpeed(2f)
-        feedback(context.getString(R.string.boost), icon = 0, y = -view.height * .22f)
-        indicator.removeCallbacks(hide)
+        view.hideController()
+        indicator.message(context.getString(R.string.boost))
     }
 
     private fun resetTaps() {
@@ -125,11 +105,8 @@ internal class PlayerGestures(
         if (right) player.seekForward() else player.seekBack()
         skippedMs += if (right) player.seekForwardIncrement else player.seekBackIncrement
         val label = if (right) R.string.skip_forward else R.string.skip_back
-        feedback(
-            context.getString(label, skippedMs / 1000),
-            if (right) R.drawable.ic_seek_forward else R.drawable.ic_seek_back,
-            x = view.width * .27f * side,
-        )
+        view.hideController()
+        indicator.message(context.getString(label, skippedMs / 1000), side)
         return true
     }
 
@@ -139,13 +116,15 @@ internal class PlayerGestures(
         if (vertical == null) {
             resetTaps()
             vertical = abs(distance) > abs(first.x - event.x) * 1.2f
+            if (vertical == true) view.hideController()
             brightness = first.x < view.width / 2
             start = if (brightness) {
                 window.attributes.screenBrightness.takeIf { it >= 0f }
                     ?: (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
             } else {
                 maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                volume.toFloat() / maxVolume
             }
         }
         if (vertical != true) return false
@@ -157,15 +136,16 @@ internal class PlayerGestures(
             (value * 100).roundToInt()
         } else {
             val target = (level * maxVolume).roundToInt()
-            if (!audio.isVolumeFixed && target != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) {
+            if (target != volume && !audio.isVolumeFixed) {
                 try {
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                    volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                 } catch (_: SecurityException) {
                     // System policy can restrict volume changes.
                     return false
                 }
             }
-            (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maxVolume).roundToInt()
+            (volume * 100f / maxVolume).roundToInt()
         }
         val icon = when {
             brightness -> R.drawable.ic_brightness
@@ -173,33 +153,15 @@ internal class PlayerGestures(
             else -> R.drawable.ic_volume
         }
         val description = if (brightness) R.string.brightness_level else R.string.volume_level
-        feedback(context.getString(R.string.level_percent, percent), icon,
-            description = context.getString(description, percent))
+        indicator.level(icon, percent, description)
         return true
-    }
-
-    private fun feedback(
-        label: String, icon: Int, x: Float = 0f, y: Float = 0f, description: String = label,
-    ) {
-        if (currentIcon != icon) {
-            indicator.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
-            currentIcon = icon
-        }
-        playButton.isVisible = x != 0f || y != 0f
-        indicator.contentDescription = description
-        indicator.text = label
-        indicator.translationX = x
-        indicator.translationY = y
-        indicator.isVisible = true
-        indicator.removeCallbacks(hide)
-        indicator.postDelayed(hide, 800)
     }
 
     fun release() {
         released = true
         resetTaps()
         view.setOnTouchListener(null)
-        indicator.removeCallbacks(hide)
+        indicator.hide()
         view.removeView(indicator)
         if (changedBrightness) window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
     }

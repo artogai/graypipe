@@ -1,7 +1,13 @@
 # GrayPipe
 
 GrayPipe is a minimal YouTube client for Android that requires no sign-in.
-Paste a YouTube video link and tap **Play video**, or share the link to GrayPipe from another app. Tap the video for playback controls. Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. Swipe vertically on the left to adjust brightness for this player or on the right to change device media volume. Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. Tap Copy to copy the video link without a timestamp. Hold Copy to copy a link at the displayed time or share the plain link through Android. Tap CC to select an available subtitle language or turn subtitles off. The speaker mutes just this video. The waveform opens audio tracks. When chapters are available, tap the current chapter name to jump to another one. Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the link field. Playback requires internet access.
+Paste a YouTube video link and tap **Play video**, or share the link to GrayPipe from another app. Tap the video for playback controls.
+
+Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. Swipe vertically on the left to adjust brightness for this player or on the right to change device media volume.
+
+Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. Tap Copy to copy the video link without a timestamp. Hold Copy to copy a link at the displayed time or share the plain link through Android. Tap CC to select an available subtitle language or turn subtitles off. The speaker mutes just this video. Open **⋮** to choose an audio track or jump to a chapter. Tap a truncated title to expand it.
+
+Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the link field. Playback requires internet access.
 
 Audio continues when the screen is off or GrayPipe is in the background. Use headset buttons or Android media controls to pause and resume. Closing the video or swiping GrayPipe away from recent apps stops playback. Background playback can still use video data.
 

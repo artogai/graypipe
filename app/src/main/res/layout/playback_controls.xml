@@ -2,12 +2,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <View android:id="@id/exo_controls_background"
         android:layout_width="match_parent" android:layout_height="match_parent"
-        android:background="@drawable/player_shade" />
+        android:background="@android:color/transparent" />
 
     <io.github.artogai.graypipe.PlayerHeader android:id="@id/exo_top_controls"
         android:baselineAligned="false"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center_vertical" android:padding="8dp">
+        android:gravity="center_vertical" android:paddingHorizontal="6dp"
+        android:paddingTop="4dp" android:paddingBottom="18dp" android:background="@drawable/player_shade">
         <LinearLayout android:id="@+id/title_row"
             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:gravity="center_vertical">
@@ -27,7 +28,7 @@
                     android:textSize="13sp" android:ellipsize="end" android:maxLines="1" />
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        <LinearLayout android:id="@+id/player_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="end|center_vertical" android:gravity="center_vertical">
             <ImageButton android:id="@+id/copy_link" android:layout_width="48dp" android:layout_height="48dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
@@ -37,14 +38,17 @@
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="12dp" android:scaleType="center"
                 android:src="@drawable/ic_captions" android:contentDescription="@string/captions" />
-            <TextView android:id="@+id/quality" android:layout_marginStart="4dp" android:layout_width="wrap_content"
+            <TextView android:id="@+id/quality" android:layout_width="wrap_content"
                 android:layout_height="48dp" android:minWidth="56dp" android:gravity="center"
                 android:paddingHorizontal="10dp" android:textColor="#FFFFFF" android:textStyle="bold"
-                android:background="@drawable/quality_chip" />
+                android:background="?android:attr/selectableItemBackground" />
             <TextView android:id="@+id/speed" android:layout_width="wrap_content"
                 android:layout_height="48dp" android:minWidth="48dp" android:gravity="center"
                 android:textColor="#FFFFFF" android:textStyle="bold"
                 android:background="?android:attr/selectableItemBackground" />
+            <ImageButton android:id="@+id/more" android:layout_width="48dp" android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_more" android:contentDescription="@string/more" />
         </LinearLayout>
     </io.github.artogai.graypipe.PlayerHeader>
 
@@ -55,44 +59,35 @@
             style="@style/ExoStyledControls.Button.Center.PlayPause"
             android:layout_width="64dp" android:layout_height="64dp"
             android:padding="5dp" android:scaleType="fitCenter"
-            android:background="@drawable/play_circle"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/play_video" />
     </FrameLayout>
 
-    <LinearLayout android:id="@id/exo_bottom_bar"
+    <io.github.artogai.graypipe.PlayerFooter android:id="@id/exo_bottom_bar"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:orientation="vertical"
-        android:paddingHorizontal="8dp" android:layoutDirection="ltr">
-        <LinearLayout android:id="@+id/playback_info"
-            android:layout_width="match_parent" android:layout_height="48dp"
-            android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="0dp"
-            android:layout_marginBottom="-10dp">
-            <TextView android:id="@id/exo_position" style="@style/ExoStyledControls.TimeText.Position"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="@string/time_separator" android:paddingHorizontal="5dp" android:textColor="#AAFFFFFF" />
-            <TextView android:id="@id/exo_duration" style="@style/ExoStyledControls.TimeText.Duration"/>
-            <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent">
-                <TextView android:id="@+id/chapter" android:layout_width="wrap_content"
-                    android:layout_height="match_parent" android:paddingHorizontal="12dp" android:gravity="center_vertical"
-                    android:ellipsize="end" android:maxLines="1" android:textColor="#FFFFFF" android:textStyle="bold"
-                    android:background="?android:attr/selectableItemBackground" />
-            </FrameLayout>
+        android:layout_gravity="bottom" android:background="@drawable/player_bottom_shade"
+        android:paddingTop="24dp" android:paddingStart="14dp" android:paddingEnd="6dp"
+        android:layoutDirection="ltr">
+        <TextView android:id="@id/exo_position" style="@style/PlayerTime" />
+        <TextView android:id="@+id/time_separator" style="@style/PlayerTime"
+            android:text="@string/time_separator" android:paddingHorizontal="6dp" />
+        <TextView android:id="@id/exo_duration" style="@style/PlayerTime" />
+        <LinearLayout android:id="@+id/playback_buttons"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_gravity="top|end" android:gravity="center_vertical">
             <ImageButton android:id="@+id/mute"
                 android:layout_width="48dp" android:layout_height="48dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume" android:contentDescription="@string/mute" />
-            <ImageButton android:id="@+id/audio_tracks"
-                android:layout_width="48dp" android:layout_height="48dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_audio" android:contentDescription="@string/audio_tracks" />
-            <ImageButton android:id="@id/exo_fullscreen" android:contentDescription="@string/fullscreen" style="@style/ExoStyledControls.Button.Bottom.FullScreen" />
+            <ImageButton android:id="@id/exo_fullscreen" android:contentDescription="@string/fullscreen"
+                style="@style/ExoStyledControls.Button.Bottom.FullScreen" />
         </LinearLayout>
         <androidx.media3.ui.DefaultTimeBar android:id="@id/exo_progress"
             android:layout_width="match_parent" android:layout_height="48dp"
-            android:layout_marginHorizontal="2dp" app:bar_height="4dp"
+            app:bar_height="3dp" app:touch_target_height="36dp"
             app:played_color="@color/playback_red" app:scrubber_color="@color/playback_red"
-            app:unplayed_color="#55FFFFFF" app:buffered_color="#99FFFFFF"
-            app:ad_marker_width="1.6dp" app:ad_marker_color="#101318"
-            app:played_ad_marker_color="#101318" />
-    </LinearLayout>
+            app:unplayed_color="#DD929292" app:buffered_color="#E6D6D6D6"
+            app:ad_marker_width="1.5dp" app:ad_marker_color="#99000000"
+            app:played_ad_marker_color="#99000000" />
+    </io.github.artogai.graypipe.PlayerFooter>
 </merge>

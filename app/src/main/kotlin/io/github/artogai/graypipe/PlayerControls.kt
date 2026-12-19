@@ -14,7 +14,6 @@ import android.widget.LinearLayout
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
 import io.github.artogai.graypipe.core.Chapter
@@ -25,6 +24,17 @@ import androidx.media3.ui.R as MediaR
 /** Measure the title and actions together, including when the controller starts hidden. */
 internal class PlayerHeader(context: android.content.Context, attrs: android.util.AttributeSet) :
     LinearLayout(context, attrs) {
+    private val name by lazy { findViewById<TextView>(R.id.video_title) }
+    private var expanded = false
+
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        name.setOnClickListener {
+            expanded = !expanded
+            requestLayout()
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val compact = MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
         val target = if (compact) VERTICAL else HORIZONTAL
@@ -34,6 +44,8 @@ internal class PlayerHeader(context: android.content.Context, attrs: android.uti
             title.layoutParams = LayoutParams(if (compact) LayoutParams.MATCH_PARENT else 0,
                 LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
         }
+        val lines = if (expanded) Int.MAX_VALUE else if (compact) 2 else 1
+        if (name.maxLines != lines) name.maxLines = lines
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
@@ -57,16 +69,14 @@ internal class PlayerControls(
     private val mute = view.findViewById<android.widget.ImageButton>(R.id.mute)
     private val quality = view.findViewById<TextView>(R.id.quality)
     private val speed = view.findViewById<TextView>(R.id.speed)
-    private val chapter = view.findViewById<TextView>(R.id.chapter)
-    private val controller = view.findViewById<PlayerControlView>(MediaR.id.exo_controller)
     private var chapters = emptyList<Chapter>()
-    private var active: Chapter? = null
-    private var scrubbing = false
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
-    private val menu = PlayerMenu(view) { view.hideController() }
+    private val menu = PlayerMenu(view)
     private val subtitles = SubtitleControls(view, player, source.videoId, subtitleState, menu)
     private val gestures = PlayerGestures(view, window, player)
     private var preferredHeight: Int? = null
+    private var buffering = false
+    private val showBuffering = Runnable { view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) }
 
     init {
         view.findViewById<android.widget.ProgressBar>(MediaR.id.exo_buffering).indeterminateTintList =
@@ -77,9 +87,18 @@ internal class PlayerControls(
         view.findViewById<TextView>(R.id.video_title).text = source.title ?: context.getString(R.string.app_name)
         view.findViewById<TextView>(R.id.channel).text = source.author
         view.findViewById<View>(R.id.close_video).setOnClickListener { onBack() }
-        view.findViewById<View>(R.id.audio_tracks).setOnClickListener { onAudio(menu) }
+        view.findViewById<View>(R.id.more).setOnClickListener {
+            val options = mutableListOf(context.getString(R.string.audio_tracks))
+            if (chapters.isNotEmpty()) options += context.getString(R.string.chapters)
+            menu.show(R.string.more, options, -1) { index ->
+                if (index == 0) onAudio(menu) else showChapters()
+            }
+        }
         val link = view.findViewById<View>(R.id.copy_link)
-        link.setOnClickListener { copyLink(YouTubeLink.publicUrl(source.videoId)) }
+        link.setOnClickListener {
+            menu.dismiss()
+            copyLink(YouTubeLink.publicUrl(source.videoId))
+        }
         link.setOnLongClickListener {
             val position = player.currentPosition.coerceAtLeast(0) + 500L // Match the Media3 time display.
             val options = listOf(
@@ -115,24 +134,14 @@ internal class PlayerControls(
                 player.setPlaybackSpeed(speeds[it])
             }
         }
-        chapter.visibility = View.GONE
-        chapter.setOnClickListener {
-            menu.show(R.string.chapters, chapters.map { "${time(it.startMs)}   ${it.title}" }, chapters.indexOf(active)) {
-                player.seekTo(chapters[it].startMs)
-            }
-        }
-        controller.setProgressUpdateListener { position, _ -> if (!scrubbing) showChapter(position) }
         (view.findViewById<View>(MediaR.id.exo_progress) as TimeBar).addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(bar: TimeBar, position: Long) {
-                scrubbing = true
                 scrub(position)
             }
             override fun onScrubMove(bar: TimeBar, position: Long) = scrub(position)
             override fun onScrubStop(bar: TimeBar, position: Long, canceled: Boolean) {
-                scrubbing = false
                 preview.value.hide()
-                chapter.visibility = if (chapters.isEmpty()) View.GONE else View.VISIBLE
-                showChapter(if (canceled) player.currentPosition else position)
+                if (player.playWhenReady) view.hideController()
             }
         })
         player.addListener(this)
@@ -163,22 +172,18 @@ internal class PlayerControls(
         chapters = items
         val times = items.map { it.startMs }.filter { it > 0 }.toLongArray()
         view.setExtraAdGroupMarkers(times, BooleanArray(times.size))
-        chapter.visibility = if (scrubbing || items.isEmpty()) View.GONE else View.VISIBLE
-        showChapter(player.currentPosition)
+    }
+
+    private fun showChapters() {
+        val items = chapters
+        val selected = items.indexOfLast { it.startMs <= player.currentPosition }
+        menu.show(R.string.chapters, items.map { "${time(it.startMs)}   ${it.title}" }, selected) {
+            player.seekTo(items[it].startMs)
+        }
     }
 
     private fun scrub(position: Long) {
-        showChapter(position)
-        chapter.visibility = View.GONE
-        preview.value.show(position, player.duration, active?.title)
-    }
-
-    private fun showChapter(position: Long) {
-        if (chapters.isEmpty()) return
-        val next = chapters.lastOrNull { it.startMs <= position }
-        if (active == next && chapter.text.isNotEmpty()) return
-        active = next
-        chapter.text = context.getString(R.string.chapter_label, next?.title ?: context.getString(R.string.chapters))
+        preview.value.show(position, player.duration, chapters.lastOrNull { it.startMs <= position }?.title)
     }
 
     private fun labels() {
@@ -188,6 +193,13 @@ internal class PlayerControls(
         mute.setImageResource(if (muted) R.drawable.ic_muted else R.drawable.ic_volume)
         mute.contentDescription = context.getString(if (muted) R.string.unmute else R.string.mute)
         speed.text = speedText(player.playbackParameters.speed)
+        val waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+        if (waiting != buffering) {
+            buffering = waiting
+            view.removeCallbacks(showBuffering)
+            if (waiting) view.postDelayed(showBuffering, 400)
+            else view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+        }
         view.keepScreenOn = player.playWhenReady && player.playbackState != Player.STATE_ENDED
     }
 
@@ -201,6 +213,7 @@ internal class PlayerControls(
     fun release() {
         if (preview.isInitialized()) preview.value.release()
         subtitles.release()
+        view.removeCallbacks(showBuffering)
         gestures.release()
         menu.dismiss()
         player.removeListener(this)

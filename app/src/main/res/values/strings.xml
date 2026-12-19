@@ -11,14 +11,11 @@
     <string name="quality">Video quality</string>
     <string name="auto_quality">Auto</string>
     <string name="audio_default">Prefer original</string>
-    <string name="loading_audio">Checking available audio tracks…</string>
     <string name="no_audio_options">No other audio tracks available</string>
     <string name="switch_failed">Couldn’t load this option. Current playback continues.</string>
-    <string name="chapter_label">%1$s  ›</string>
     <string name="speed">Playback speed</string>
     <string name="audio_fallback">Playback interrupted. Trying original audio.</string>
     <string name="fullscreen">Toggle fullscreen</string>
-    <string name="level_percent">%1$d%%</string>
     <string name="brightness_level">Brightness  %1$d%%</string>
     <string name="volume_level">Volume  %1$d%%</string>
     <string name="skip_forward">+%1$d s</string>
@@ -43,4 +40,5 @@
     <string name="link_copied">Link copied</string>
     <string name="link_options">Video link</string>
     <string name="copy_at">Copy link at %1$s</string>
+    <string name="more">More options</string>
 </resources>

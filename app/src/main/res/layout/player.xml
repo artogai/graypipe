@@ -2,5 +2,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     app:controller_layout_id="@layout/playback_controls"
-    app:show_timeout="3500" app:animation_enabled="false"
-    app:show_buffering="when_playing" />
+    app:show_timeout="2500" app:animation_enabled="false"
+    app:play_icon="@drawable/ic_play" app:pause_icon="@drawable/ic_pause"
+    app:show_buffering="never" />

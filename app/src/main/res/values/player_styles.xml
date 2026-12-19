@@ -1,0 +1,12 @@
+<resources>
+    <style name="PlayerTime">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:shadowColor">#DD000000</item>
+        <item name="android:shadowRadius">4</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

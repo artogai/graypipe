@@ -265,11 +265,13 @@ class PlaybackService : MediaSessionService() {
         if (switching?.isActive == true) return
         switching = scope.launch {
             if (tracks.isEmpty() || tracks.first().expiresAt <= Clock.System.now()) {
-                notifyUser(R.string.loading_audio)
+                val stillOpen = menu.loading(R.string.audio_tracks)
                 tracks = youtube.audioTracks(source.videoId)
+                if (!stillOpen()) return@launch
             }
             if (player !== current) return@launch
             if (tracks.size < 2 && audioId == null) {
+                menu.dismiss()
                 notifyUser(R.string.no_audio_options)
                 return@launch
             }

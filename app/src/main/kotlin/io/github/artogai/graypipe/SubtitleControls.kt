@@ -73,14 +73,20 @@ internal class SubtitleControls(
         if (loading?.isActive == true) return
         loading = scope.launch {
             val options = state.tracks ?: run {
-                button.alpha = .45f
+                val stillOpen = menu.loading(R.string.captions)
                 val tracks = state.provider.captions(videoId)
-                button.alpha = 1f
-                if (tracks == null) return@launch errorMessage(R.string.captions_failed)
+                if (!stillOpen()) return@launch
+                if (tracks == null) {
+                    menu.dismiss()
+                    return@launch errorMessage(R.string.captions_failed)
+                }
                 state.tracks = tracks
                 tracks
             }
-            if (options.isEmpty()) return@launch errorMessage(R.string.no_captions)
+            if (options.isEmpty()) {
+                menu.dismiss()
+                return@launch errorMessage(R.string.no_captions)
+            }
             val labels = options.map {
                 if (it.automatic && !it.label.contains("auto-generated", true))
                     view.context.getString(R.string.captions_auto, it.label) else it.label

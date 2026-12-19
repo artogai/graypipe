@@ -25,7 +25,9 @@ internal class ScrubPreview(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val bar = playerView.findViewById<View>(MediaR.id.exo_progress)
     private val center = playerView.findViewById<View>(MediaR.id.exo_center_controls)
-    private val info = playerView.findViewById<View>(R.id.playback_info)
+    private val header = playerView.findViewById<View>(MediaR.id.exo_top_controls)
+    private val footer = playerView.findViewById<View>(MediaR.id.exo_bottom_bar)
+    private val buttons = playerView.findViewById<View>(R.id.playback_buttons)
     private val bubble = PreviewBubble(playerView.context)
     private val sheets = object : LruCache<Int, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
@@ -42,14 +44,16 @@ internal class ScrubPreview(
 
     init {
         playerView.addView(bubble, FrameLayout.LayoutParams(
-            bubble.dp(164), bubble.dp(146), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-        ).apply { bottomMargin = bubble.dp(60) })
+            bubble.dp(196), bubble.dp(122), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+        ).apply { bottomMargin = bubble.dp(46) })
     }
 
     fun show(positionMs: Long, duration: Long, chapter: String?) {
         position = positionMs
         center.visibility = View.INVISIBLE
-        info.visibility = View.INVISIBLE
+        header.visibility = View.INVISIBLE
+        buttons.visibility = View.INVISIBLE
+        footer.background.alpha = 0
         bubble.visibility = View.VISIBLE
         bubble.caption(positionMs + 500L, chapter) // Match Media3 rounding to the nearest second.
         playerView.getLocationInWindow(location)
@@ -128,7 +132,9 @@ internal class ScrubPreview(
 
     fun hide() {
         center.visibility = View.VISIBLE
-        info.visibility = View.VISIBLE
+        header.visibility = View.VISIBLE
+        buttons.visibility = View.VISIBLE
+        footer.background.alpha = 255
         bubble.visibility = View.GONE
         if (metadata?.isActive == true && !started) metadata?.cancel()
         request?.cancel()
@@ -147,7 +153,7 @@ private class PreviewBubble(context: Context) : View(context) {
     fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        color = Color.rgb(24, 28, 35)
+        color = Color.argb(170, 0, 0, 0)
     }
     private val text = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = dp(13).toFloat()
@@ -169,7 +175,7 @@ private class PreviewBubble(context: Context) : View(context) {
         if (title != name) {
             title = name
             chapter = android.text.TextUtils.ellipsize(
-                name.orEmpty(), text, dp(148).toFloat(), android.text.TextUtils.TruncateAt.END,
+                name.orEmpty(), text, dp(184).toFloat(), android.text.TextUtils.TruncateAt.END,
             ).toString()
         }
         invalidate()
@@ -185,23 +191,27 @@ private class PreviewBubble(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val center = width / 2f
-        val captionHeight = dp(if (chapter.isEmpty()) 30 else 48)
-        val pictureHeight = if (image == null) 0 else dp(90)
-        val top = (height - captionHeight - pictureHeight - dp(2)).toFloat()
+        val captionHeight = dp(if (chapter.isEmpty()) 24 else 42)
+        val pictureHeight = if (image == null) 0 else dp(72)
+        val top = (height - captionHeight - pictureHeight - dp(6)).toFloat()
         val radius = dp(8).toFloat()
-        canvas.drawRoundRect(0f, top, width.toFloat(), height.toFloat(), radius, radius, fill)
+        val captionWidth = maxOf(text.measureText(timestamp), text.measureText(chapter)) / 2f + dp(5)
+        canvas.drawRoundRect(center - captionWidth, height - captionHeight.toFloat(),
+            center + captionWidth, height.toFloat(), radius, radius, fill)
         image?.let {
-            val scale = minOf(dp(160).toFloat() / src.width(), pictureHeight.toFloat() / src.height())
+            val scale = minOf(dp(128).toFloat() / src.width(), pictureHeight.toFloat() / src.height())
             val half = src.width() * scale / 2
-            val middle = top + dp(2) + pictureHeight / 2f
+            val middle = top + pictureHeight / 2f
             dst.set(center - half, middle - src.height() * scale / 2, center + half, middle + src.height() * scale / 2)
+            fill.alpha = 255
             canvas.drawBitmap(it, src, dst, fill)
+            fill.alpha = 170
         }
         if (chapter.isNotEmpty()) {
             text.color = Color.WHITE
-            canvas.drawText(chapter, center, (height - dp(29)).toFloat(), text)
+            canvas.drawText(chapter, center, (height - dp(26)).toFloat(), text)
         }
         text.color = Color.WHITE
-        canvas.drawText(timestamp, center, (height - dp(10)).toFloat(), text)
+        canvas.drawText(timestamp, center, (height - dp(7)).toFloat(), text)
     }
 }
