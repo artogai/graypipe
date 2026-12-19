@@ -1,0 +1,73 @@
+package io.github.artogai.graypipe.core
+
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+interface SearchProvider {
+    suspend fun suggestions(query: String): List<String>
+    suspend fun page(feed: Feed, continuation: String? = null): SearchPage
+}
+
+enum class SearchFilter { ALL, VIDEOS, CHANNELS }
+
+sealed interface Feed {
+    data class Query(val text: String, val filter: SearchFilter = SearchFilter.ALL) : Feed
+    data class Uploads(val channel: Channel) : Feed
+}
+
+sealed interface SearchItem {
+    val title: String
+    val image: String?
+    val key: String
+}
+
+data class Channel(
+    val id: String, override val title: String, override val image: String? = null, val detail: String? = null,
+) : SearchItem {
+    override val key get() = "channel:$id"
+}
+
+data class SearchVideo(
+    val id: VideoId, override val title: String, override val image: String?,
+    val author: String?, val channel: Channel?, val duration: String?, val live: Boolean, val detail: String?,
+) : SearchItem {
+    override val key get() = "video:${id.value}"
+}
+
+data class SearchPage(val items: List<SearchItem>, val next: String?, val correction: String? = null)
+
+enum class SearchProblem { NETWORK, RATE_LIMIT, FORMAT }
+class SearchFailure(val problem: SearchProblem) : Exception(problem.name)
+
+fun looksLikeLink(text: String) = text.trimStart().let {
+    it.startsWith("https:", true) || it.startsWith("http:", true) ||
+        it.startsWith("www.", true) || it.startsWith("youtu.be/", true) ||
+        it.startsWith("youtube.com/", true) || it.startsWith("m.youtube.com/", true) ||
+        it.startsWith("music.youtube.com/", true)
+}
+
+// One instance per submitted query or channel. Call from a single UI thread.
+class SearchResults(val feed: Feed) {
+    private val seen = mutableSetOf<String>()
+    var page: SearchPage? = null
+        private set
+    private var fetching = false
+
+    suspend fun load(provider: SearchProvider) {
+        if (fetching || page?.next == null && page != null) return
+        fetching = true
+        try {
+            val next = page?.next
+            val response = provider.page(feed, next)
+            currentCoroutineContext().ensureActive()
+            if (next != null) seen += next
+            page = SearchPage(
+                (page?.items.orEmpty() + response.items).distinctBy { it.key },
+                response.next?.takeUnless { it in seen },
+                page?.correction ?: response.correction,
+            )
+        } finally {
+            fetching = false
+        }
+    }
+}

@@ -6,38 +6,8 @@ import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.sabr.*
 import io.github.artogai.graypipe.core.*
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
 import java.io.IOException
 import kotlinx.coroutines.flow.*
-import okhttp3.ConnectionPool
-
-internal fun segmentClient(pool: ConnectionPool, policy: ApiPolicy) = HttpClient(OkHttp) {
-    followRedirects = false
-    engine {
-        config {
-            connectionPool(pool)
-            retryOnConnectionFailure(false)
-            followRedirects(false)
-            followSslRedirects(false)
-            addInterceptor { chain ->
-                if (policy.limited()) throw SegmentFailure(PlaybackProblem.RATE_LIMIT)
-                val response = chain.proceed(chain.request())
-                if (response.code == 429) {
-                    policy.pause(response.header("Retry-After"))
-                    response.close()
-                    throw SegmentFailure(PlaybackProblem.RATE_LIMIT)
-                }
-                response
-            }
-        }
-    }
-    install(HttpTimeout) {
-        requestTimeoutMillis = 20_000
-        connectTimeoutMillis = 10_000
-        socketTimeoutMillis = 15_000
-    }
-}
 
 internal fun ExtractedStream.toSegmented(id: VideoId, client: HttpClient): Extraction {
     if (profileId != "VISIONOS_SABR__nopo") return Extraction.Failure.PROFILE_MISMATCH
@@ -82,6 +52,7 @@ private fun track(client: HttpClient, bootstrap: SabrBootstrap, video: Boolean) 
 
 internal fun segmentProblem(cause: Throwable): PlaybackProblem {
     val causes = generateSequence(cause) { it.cause }
+    if (causes.any { it is ApiRateLimit }) return PlaybackProblem.RATE_LIMIT
     causes.filterIsInstance<SegmentFailure>().firstOrNull()?.let { return it.problem }
     val protocol = causes.filterIsInstance<SabrProtocolException>().firstOrNull()
     if (protocol != null) {

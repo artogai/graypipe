@@ -26,12 +26,20 @@ tasks.test {
     useJUnitPlatform { excludeTags("live") }
 }
 
+val extendedLive = providers.gradleProperty("extendedLive").isPresent
+
 tasks.register<Test>("liveTest") {
     group = "verification"
-    description = "Check both media tracks against YouTube explicitly."
+    description = "Run the explicit YouTube smoke checks. Add -PextendedLive for alternate sources."
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags("live") }
+    maxParallelForks = 1
+    forkEvery = 0
+    systemProperty("junit.jupiter.execution.parallel.enabled", "false")
+    useJUnitPlatform {
+        includeTags("live")
+        if (!extendedLive) excludeTags("extended")
+    }
     systemProperty("graypipe.live", "true")
     providers.gradleProperty("broadcastId").orNull?.let { systemProperty("graypipe.broadcast", it) }
     outputs.upToDateWhen { false }

@@ -4,22 +4,17 @@ import io.github.artogai.graypipe.core.Extraction
 import io.github.artogai.graypipe.core.OrderedPlaybackResolver
 import io.github.artogai.graypipe.core.ProfileId
 import io.github.artogai.graypipe.core.VideoId
-import io.github.artogai.graypipe.core.VideoExtractor
-import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.jupiter.api.Tag
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 
-@Tag("live")
-@EnabledIfSystemProperty(named = "graypipe.live", matches = "true")
-class LivePlaybackTest {
+class LivePlaybackTest : LiveChecks() {
     @Test
     fun readBothTracks() = runBlocking {
-        val extractor = YouTubeExtractor()
+        val extractor = YouTubeExtractor(budget)
         try {
             val id = VideoId("arj7oStGLkU")
             val profile = YouTubeExtractor.visionOsDirect
@@ -29,11 +24,6 @@ class LivePlaybackTest {
             check(source.profile == profile && source.videoId == id)
             check(source.height in 1..1080)
             println("VisionOS Direct ${source.height}p")
-            val media = OkHttpClient.Builder()
-                .callTimeout(20, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false)
-                .followRedirects(false)
-                .build()
             readTrack(media, source.audioUrl, source.headers, "audio")
             readTrack(media, source.videoUrl, source.headers, "video")
         } finally {
@@ -64,20 +54,13 @@ class LivePlaybackTest {
     }
 
     @Test
-    fun readsHlsAfterSimulatedDirectFailure() = runBlocking {
-        val extractor = YouTubeExtractor()
+    @Tag("extended")
+    fun readsIosProducerHls() = runBlocking {
+        val extractor = YouTubeExtractor(budget)
         try {
             val id = VideoId("arj7oStGLkU")
-            val simulated = mutableListOf<ProfileId>()
-            val fallback = VideoExtractor { video, profile, height ->
-                if (profile != YouTubeExtractor.iosProducerHls) {
-                    simulated += profile
-                    Extraction.Failure.NO_STREAM
-                } else extractor.extract(video, profile, height)
-            }
-            val result = OrderedPlaybackResolver(fallback, YouTubeExtractor.playbackProfiles).resolve(id, 1080)
+            val result = extractor.extract(id, YouTubeExtractor.iosProducerHls, 1080)
             val hls = assertIs<Extraction.Hls>(result, "HLS extraction returned $result")
-            check(simulated == listOf(YouTubeExtractor.visionOsDirect, YouTubeExtractor.visionOsHls))
             check(hls.profile == YouTubeExtractor.iosProducerHls && hls.videoId == id)
             checkHls(hls)
         } finally {
@@ -86,8 +69,9 @@ class LivePlaybackTest {
     }
 
     @Test
+    @Tag("extended")
     fun readsVisionHlsForReportedVideo() = runBlocking {
-        val extractor = YouTubeExtractor()
+        val extractor = YouTubeExtractor(budget)
         try {
             val id = VideoId("16MMUCSy2s0")
             val source = extractor.extract(id, YouTubeExtractor.visionOsHls, 1080)
@@ -101,7 +85,7 @@ class LivePlaybackTest {
 
     @Test
     fun readsActiveBroadcastThroughResolver() = runBlocking {
-        val extractor = YouTubeExtractor()
+        val extractor = YouTubeExtractor(budget)
         try {
             val id = VideoId(System.getProperty("graypipe.broadcast", "4xDzrJKXOOY"))
             val resolver = OrderedPlaybackResolver(extractor, YouTubeExtractor.playbackProfiles) { p, failure, ms ->
@@ -117,8 +101,6 @@ class LivePlaybackTest {
     }
 
     private fun checkHls(source: Extraction.Hls, live: Boolean = false) {
-        val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false).followSslRedirects(false).build()
         var stage = "master"
         var status = 0
         fun read(url: String, segment: Boolean = false): List<String> {
@@ -126,7 +108,7 @@ class LivePlaybackTest {
                 source.headers.forEach { (name, value) -> header(name, value) }
             }.build()
             check(request.url.isHttps)
-            return client.newCall(request).execute().use { response ->
+            return media.newCall(request).execute().use { response ->
                 status = response.code
                 check(response.isSuccessful)
                 val body = response.body.source()
@@ -165,14 +147,15 @@ class LivePlaybackTest {
     }
 
     @Test
+    @Tag("extended")
     fun alternateAudioIsReadable() = runBlocking {
-        val extractor = YouTubeExtractor()
+        val extractor = YouTubeExtractor(budget)
         try {
             val tracks = extractor.audioTracks(VideoId("0e3GPea1Tyg"))
             println("Audio tracks: ${tracks.size}")
             check(tracks.size > 1)
             val track = tracks.firstOrNull { it.id.startsWith("ru.") } ?: tracks.first()
-            readTrack(OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build(), track.url, track.headers, "audio")
+            readTrack(media, track.url, track.headers, "audio")
         } finally {
             extractor.close()
         }

@@ -1,0 +1,94 @@
+package io.github.artogai.graypipe.youtube
+
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.YouTubeLocale
+import io.github.artogai.graypipe.core.*
+import io.ktor.client.HttpClient
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.utils.io.readBuffer
+import java.util.Locale
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.readByteArray
+import kotlinx.serialization.json.*
+
+internal class YouTubeSearch(private val http: HttpClient, private val policy: ApiPolicy) : SearchProvider {
+    private val web = InnerTube(http)
+    private val pages = Mutex()
+    private fun locale() = Locale.getDefault().let {
+        YouTubeLocale(it.country.ifBlank { "US" }, it.language.ifBlank { "en" })
+    }
+
+    fun close() = web.close()
+
+    override suspend fun suggestions(query: String): List<String> {
+        if (query.isBlank() || looksLikeLink(query) || query.length > 200) return emptyList()
+        return request(3500) {
+            val locale = locale()
+            http.prepareGet("https://suggestqueries-clients6.youtube.com/complete/search") {
+                parameter("client", "youtube")
+                parameter("ds", "yt")
+                parameter("xhr", "t")
+                // Otherwise autocomplete may return ISO-8859-1 with numeric HTML references.
+                parameter("ie", "UTF-8")
+                parameter("oe", "UTF-8")
+                parameter("hl", locale.hl)
+                parameter("gl", locale.gl)
+                parameter("q", query)
+            }.execute {
+                if (it.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+                val data = it.bodyAsChannel().readBuffer(65537L).readByteArray()
+                if (data.size > 65536) throw SearchFailure(SearchProblem.FORMAT)
+                parseSuggestions(data.decodeToString())
+            }
+        }
+    }
+
+    override suspend fun page(feed: Feed, continuation: String?) = request(15000) {
+        pages.withLock {
+            web.locale = locale()
+            val client = YouTubeClient.WEB
+            val response = when (feed) {
+                is Feed.Query -> web.search(
+                    client, query = feed.text.takeIf { continuation == null },
+                    params = if (continuation != null) null else when (feed.filter) {
+                        SearchFilter.ALL -> "8AEB"
+                        SearchFilter.VIDEOS -> "EgIQAfABAQ%3D%3D"
+                        SearchFilter.CHANNELS -> "EgIQAvABAQ%3D%3D"
+                    },
+                    continuation = continuation, setLogin = false,
+                )
+                is Feed.Uploads -> web.browse(
+                    client, browseId = feed.channel.id.takeIf { continuation == null },
+                    params = "EgZ2aWRlb3PyBgQKAjoA".takeIf { continuation == null },
+                    continuation = continuation, setLogin = false,
+                )
+            }
+            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+            parseSearch(response.bodyAsText(), feed)
+        }
+    }
+
+    private suspend fun <T : Any> request(timeout: Long, block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
+        try {
+            withTimeoutOrNull(timeout) { block() } ?: throw SearchFailure(SearchProblem.NETWORK)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw when {
+                policy.limited() -> SearchFailure(SearchProblem.RATE_LIMIT)
+                e is SearchFailure -> e
+                e is IllegalArgumentException -> SearchFailure(SearchProblem.FORMAT)
+                else -> SearchFailure(SearchProblem.NETWORK)
+            }
+        }
+    }
+}
+
+internal fun parseSuggestions(body: String): List<String> =
+    (Json.parseToJsonElement(body).jsonArray.getOrNull(1) as? JsonArray).orEmpty().mapNotNull {
+        ((it as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    }.distinct().take(10)

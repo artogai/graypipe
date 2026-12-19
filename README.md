@@ -1,13 +1,17 @@
 # GrayPipe
 
 GrayPipe is a minimal YouTube client for Android that requires no sign-in.
-Paste a YouTube video link and tap **Play video**, or share the link to GrayPipe from another app. Tap the video for playback controls.
+Open **Search YouTube** to search for a video or channel. Tap a suggestion to search immediately or its arrow to edit the text. The filter offers **All**, **Videos** and **Channels**. Tap a video to play it or a channel name to browse its uploads. GrayPipe keeps your place while you watch. It stores no local search history. YouTube receives text as you type for suggestions.
+
+You can also paste a YouTube video link in the search field and tap **Play video**, or share it from another app. The **Subscriptions** screen is currently empty. Tap its title to find channels. Following channels and the subscription feed are planned.
+
+Tap the video for playback controls.
 
 Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. Swipe vertically on the left to adjust brightness for this player or on the right to change device media volume.
 
 Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. Tap Copy to copy the video link without a timestamp. Hold Copy to copy a link at the displayed time or share the plain link through Android. Tap CC to select an available subtitle language or turn subtitles off. The speaker mutes just this video. Open **⋮** to choose an audio track or jump to a chapter. Tap a truncated title to expand it.
 
-Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the link field. Playback requires internet access.
+Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the previous screen. Playback requires internet access.
 
 Audio continues when the screen is off or GrayPipe is in the background. Use headset buttons or Android media controls to pause and resume. Closing the video or swiping GrayPipe away from recent apps stops playback. Background playback can still use video data.
 
@@ -32,13 +36,15 @@ The first Gradle run requires internet access to download dependencies.
 ./gradlew -PjvmOnly test
 ```
 
-The default tests run without contacting YouTube. To check a public video against YouTube explicitly, run the following task. It checks direct tracks, HLS playlists and segments after a simulated primary failure, chapter discovery, subtitle tracks and text, preview images and an alternate audio stream. The live tests use real YouTube traffic and do not decode the streams.
+Default tests do not contact YouTube. Run the following task explicitly for four live checks covering direct audio and video, an active HLS broadcast, player metadata and search with channel uploads. They sample media without decoding it.
 
 ```sh
 ./gradlew -PjvmOnly :youtube:liveTest
 ```
 
-The network checks include an active broadcast. If it goes offline, pass another public broadcast ID with `-PbroadcastId=VIDEO_ID`. To run only that check, use `./gradlew -PjvmOnly :youtube:liveTest --tests "*readsActiveBroadcastThroughResolver"`.
+Add `-PextendedLive` for three additional checks covering iOS Producer HLS, VisionOS HLS on a reported video and alternate audio. Prefer a method filter when investigating a single feature, for example `./gradlew -PjvmOnly -PextendedLive :youtube:liveTest --tests "*readsIosProducerHls"`. To replace an offline broadcast fixture pass `-PbroadcastId=VIDEO_ID`.
+
+Each live run shares a 40-request limit, spaces request starts by at least one second and stops sending requests after HTTP 429. Separate invocations reset this limit. Avoid concurrent runs and respect Retry-After before rerunning. Gradle's `--offline` controls dependency resolution only. Use `:youtube:liveTest --test-dry-run` to inspect selection without executing the checks.
 
 For Android playback diagnostics use `adb logcat -s GrayPipePlayback`. The app logs profile attempts, timing, playback errors and recovery choices without media URLs or headers.
 

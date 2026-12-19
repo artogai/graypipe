@@ -1,0 +1,19 @@
+<resources>
+    <string name="subscriptions">Subscriptions</string>
+    <string name="your_channels">Your channels</string>
+    <string name="no_channels">No subscriptions yet</string>
+    <string name="home_hint">Find videos and channels on YouTube or paste a video link.</string>
+    <string name="search_youtube">Search YouTube</string>
+    <string name="search_hint">Search or paste a link</string>
+    <string name="clear_search">Clear search</string>
+    <string name="filter_search">Filter results</string>
+    <string name="all_results">All</string>
+    <string name="videos">Videos</string>
+    <string name="channels">Channels</string>
+    <string name="find_channels">Find channels</string>
+    <string name="edit_suggestion">Edit suggestion</string>
+    <string name="no_results">No results found</string>
+    <string name="load_more">Load more</string>
+    <string name="search_failed">Couldn’t read results from YouTube.</string>
+    <string name="corrected">Showing results for %1$s</string>
+</resources>

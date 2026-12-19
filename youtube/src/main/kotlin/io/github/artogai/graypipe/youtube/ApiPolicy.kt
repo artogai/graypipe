@@ -1,5 +1,11 @@
 package io.github.artogai.graypipe.youtube
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import okhttp3.ConnectionPool
 import java.io.IOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -74,3 +80,34 @@ internal class ApiPolicy(
         return response
     }
 }
+
+internal fun auxiliaryClient(pool: ConnectionPool, policy: ApiPolicy, networkGuard: Interceptor?) = HttpClient(OkHttp) {
+    followRedirects = false
+    engine {
+        config {
+            connectionPool(pool)
+            retryOnConnectionFailure(false)
+            followRedirects(false)
+            followSslRedirects(false)
+            networkGuard?.let { addNetworkInterceptor(it) }
+            addInterceptor { chain ->
+                if (policy.limited()) throw ApiRateLimit()
+                val response = chain.proceed(chain.request())
+                if (response.code == 429) {
+                    policy.pause(response.header("Retry-After"))
+                    response.close()
+                    throw ApiRateLimit()
+                }
+                response
+            }
+        }
+    }
+    install(ContentNegotiation) { json() }
+    install(HttpTimeout) {
+        requestTimeoutMillis = 20_000
+        connectTimeoutMillis = 10_000
+        socketTimeoutMillis = 15_000
+    }
+}
+
+internal class ApiRateLimit : IOException("API rate limited")

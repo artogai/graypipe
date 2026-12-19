@@ -4,7 +4,19 @@ Start here for the design and current milestone. See the [README](README.md) for
 
 ## Current state
 
-The Android prototype accepts a pasted or shared YouTube link. [YouTubeLink](core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) extracts a video ID locally. Only the ID goes to the resolver. Shorts open in the same player. There is no search, account, queue or history.
+[MainActivity](app/src/main/kotlin/io/github/artogai/graypipe/MainActivity.kt) opens an empty Subscriptions screen. Its header opens a channel sheet with a shortcut to channel search. [Browser](app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps the current search and optional channel list in activity memory while the player is visible. Back returns to the previous list and its scroll position. Closing search drops the results. No search history is persisted. The subscription store and feed are pending.
+
+[YouTubeLink](core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) parses pasted and shared links locally. A recognized video URL opens the player directly on submission. Search results also pass only a video ID to playback. Shorts links use the regular player.
+
+### Search and channel uploads
+
+- [SearchProvider](core/src/main/kotlin/io/github/artogai/graypipe/core/Search.kt) exposes suggestions and paged results. Each submitted query or channel gets its own cursor, duplicate suppression and scroll state. A failed page leaves earlier items and the cursor intact. Repeated cursors stop pagination.
+- Suggestions start 120 ms after the last edit from the first nonblank character. Editing cancels pending work. Submitting or selecting a suggestion runs the search immediately. The suggestion service receives query text. Recognized URLs skip suggestions.
+- [YouTubeSearch](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeSearch.kt) uses anonymous WEB search and browse requests via a separate InnerTubeX session with the device language and country. Suggestions use YouTube autocomplete. These requests share the HTTP 429 cooldown with playback and have independent timeouts. They do not consume the playback extraction budget.
+- [SearchParser](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) preserves top-level order, accepts videos, broadcasts and channels, and skips shelves including dedicated Shorts sections. All uses the standard search parameter. Videos and Channels request explicit filters. The channel page shows its Videos tab. Coil loads visible thumbnails with disk caching disabled.
+- Offline tests cover parsing, cancellation and continuation handling. The opt-in LiveSearchTest checks autocomplete and two pages each of search results and channel uploads. Rankings vary across requests.
+
+### Playback
 
 Android and the opt-in Linux tests share [OrderedPlaybackResolver](core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackResolver.kt) and [YouTubeExtractor](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeExtractor.kt). The adapter uses InnerTubeX v0.14.0 with remote configuration disabled. It verifies the video and profile returned by the library. VisionOS Direct provides separate tracks. The resolver also supports HLS, Samsung TV Direct and a combined MP4.
 
@@ -30,7 +42,7 @@ The flows below include planned behavior.
 
 ## Scope
 
-The first end-to-end prototype opens a YouTube link and plays the video without sign-in. Keep the interface lightweight. Later, add search, a home screen of local subscriptions, related videos and audio/video downloads. Preserve YouTube's search order and respect the user's language and region. Shorts use the regular player. A separate Shorts feed and YouTube's home feed are out of scope. Cast is optional and comes last.
+The first end-to-end prototype opens a YouTube link and plays the video without sign-in. Keep the interface lightweight. Later, add a feed of local subscriptions, related videos and audio/video downloads. Preserve YouTube's search order and respect the user's language and region. Shorts use the regular player. A separate Shorts feed and YouTube's home feed are out of scope. Cast is optional and comes last.
 
 ## Module boundaries
 
@@ -100,7 +112,11 @@ Keep media buffering and range requests separate from API throttling. Never log 
 | Live smoke test | Explicit request or scheduled CI | Selected formats and readable media from real YouTube |
 | Live playback matrix | Scheduled or targeted investigation | Per-profile behavior over at least 120 seconds, forward and backward seeks, recovery |
 
-Default `test` and `build` must never contact YouTube. The opt-in Linux tests check HTTP 206, range, MIME type and 16 KiB from each direct track. Simulated profile failures exercise iOS Producer HLS. Separate cases verify VisionOS HLS for a reported video and an active broadcast. Each case reads 4 KiB per selected segment. The optional [Linux diagnostic](README.md#check-a-specific-video) uses the same extractor with PyAV for paced decoding and seek checks. It tests sources individually without simulating Media3 recovery. Offline fixtures exercise metadata parsing and failure handling. Test actual Android decoding, synchronization and lifecycle separately.
+Default `test` and `build` must never contact YouTube. Keep fallback decisions, URL handling, UTF-8 autocomplete parameters and parser edge cases offline. The four explicit smoke checks sample direct tracks (HTTP 206, range, MIME type and 16 KiB per track), an active HLS broadcast (4 KiB per selected segment), search and channel pagination, and metadata. Chapters, subtitle text and a preview sheet share one player lookup. The extended suite adds two VOD HLS profiles and an alternate audio track.
+
+[LiveChecks](youtube/src/test/kotlin/io/github/artogai/graypipe/youtube/LiveChecks.kt) shares one network interceptor across API, discovery and media clients in a single sequential Gradle worker. It limits a run to 40 HTTP exchanges, including redirects, with at least one second between starts. A 429 or an attempt beyond the budget fails the current check and skips the rest. This budget is local to the test worker. Independent runs and the separate diagnostic have no shared budget.
+
+The optional [Linux diagnostic](README.md#check-a-specific-video) uses the same extractor with PyAV for paced decoding and seek checks. It tests sources individually without simulating Media3 recovery. Offline fixtures exercise metadata parsing and failure handling. Test actual Android decoding, synchronization and lifecycle separately.
 
 For a recurring live failure, first distinguish a service change from a runner network or IP restriction. The eventual CI agent should reproduce the failure, add a regression case, verify the fix and open a PR for review. Keep the extractor version pinned. Consider a fork or remote configuration only when a concrete failure warrants it.
 

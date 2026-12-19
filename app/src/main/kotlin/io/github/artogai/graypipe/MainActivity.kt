@@ -21,7 +21,8 @@ import io.github.artogai.graypipe.core.YouTubeLink
 @UnstableApi
 class MainActivity : ComponentActivity(), ServiceConnection {
     private var playback by mutableStateOf<PlaybackService?>(null)
-    private var shared by mutableStateOf<String?>(null)
+    private var shared: String? = null
+    private val browser = BrowserState()
     private var pending: Bundle? = null
 
     private fun link(intent: Intent) = when (intent.action) {
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val url = link(intent) ?: return
         setIntent(intent)
         shared = url
+        browser.receive(url)
         pending = null
         YouTubeLink.parse(url)?.let(::select)
     }
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         shared = link(intent)
+        if (savedInstanceState == null) shared?.let(browser::receive)
         pending = savedInstanceState
         bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL), this, BIND_AUTO_CREATE)
         setContent {
@@ -67,7 +70,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val service = playback ?: return@MaterialTheme
                 BackHandler(enabled = service.video != null, onBack = ::back)
                 if (service.video == null) {
-                    LinkScreen(shared, ::select)
+                    Browser(browser, youtube.search, ::select)
                 } else {
                     PlaybackScreen(service.player, service.failure, service.waitingForNetwork, service.chapters, service.height,
                         { view, player ->
@@ -90,6 +93,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     }
 
     private fun select(id: VideoId?) {
+        if (playback != null) shared = null
         playback?.select(id)
         systemBars()
     }

@@ -24,7 +24,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
+class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoExtractor, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
+    constructor() : this(null)
+
     companion object {
         val visionOsDirect = ProfileId("visionos-direct")
         val visionOsHls = ProfileId("visionos-hls")
@@ -51,6 +53,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
                 followRedirects(false)
                 followSslRedirects(false)
                 addInterceptor(policy)
+                networkGuard?.let { addNetworkInterceptor(it) }
             }
         }
         install(HttpTimeout) {
@@ -60,8 +63,10 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    // Segment requests belong to the playback session, outside the extraction request budget.
-    private val media = lazy { segmentClient(pool, policy) }
+    // Search and playback segments share the 429 cooldown without consuming extraction attempts.
+    private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
+    private val discovery = lazy { YouTubeSearch(auxiliary.value, policy) }
+    val search: SearchProvider get() = discovery.value
     private val tube = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
     private val cipher = YouTubeCipherService(http, config)
@@ -97,7 +102,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
                     val stream = extractor.extract(videoId.value, hints, audioQuality = AudioQuality.HIGH)
                         ?: return@attempt Failure.NO_STREAM
                     when (profile) {
-                        visionSabr -> stream.toSegmented(videoId, media.value)
+                        visionSabr -> stream.toSegmented(videoId, auxiliary.value)
                         iosProducerHls -> stream.toHls(videoId)
                         iosCombined -> stream.toCombined(videoId)
                         else -> stream.toDirect(videoId, profile)
@@ -176,7 +181,8 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
     suspend fun close() = withContext(NonCancellable) {
         lock.withLock {
             try {
-                if (media.isInitialized()) media.value.close()
+                if (discovery.isInitialized()) discovery.value.close()
+                if (auxiliary.isInitialized()) auxiliary.value.close()
                 cipher.dispose()
             } finally {
                 tube.close()
