@@ -126,6 +126,7 @@ internal class PlayerControls(
         quality.setOnClickListener {
             val heights = when (val source = sourceProvider()) {
                 is Extraction.Combined -> listOf(player.videoFormat?.height ?: 360)
+                is Extraction.Segmented -> source.availableHeights + source.height
                 is Extraction.Direct -> source.availableHeights + source.height
                 is Extraction.Hls -> player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                     .flatMap { group ->

@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
 import io.github.artogai.graypipe.core.PlaybackProblem
 import io.github.artogai.graypipe.core.classifyHttp
+import io.github.artogai.graypipe.core.SegmentFailure
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
@@ -41,6 +42,7 @@ internal suspend fun ConnectivityManager.awaitConnection(): Boolean = withTimeou
 
 @UnstableApi
 internal fun PlaybackException.problem(): PlaybackProblem {
+    generateSequence(cause) { it.cause }.filterIsInstance<SegmentFailure>().firstOrNull()?.let { return it.problem }
     classifyHttp(httpStatus())?.let { return it }
     if (generateSequence(cause) { it.cause }.any {
             it is HlsPlaylistTracker.PlaylistStuckException || it is HlsPlaylistTracker.PlaylistResetException

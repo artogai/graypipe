@@ -66,6 +66,7 @@ class PlaybackService : MediaSessionService() {
     internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
     private var metadataJob: Job? = null
     private var switching: Job? = null
+    @Volatile private var segmentPosition = 0L
     private var position = 0L
     private var play = true
     private var startAt: ProfileId? = null
@@ -147,7 +148,8 @@ class PlaybackService : MediaSessionService() {
         startAt = null
         refreshed = null
         budget = RecoveryBudget()
-        profiles = profileHistory.order(YouTubeExtractor.playbackProfiles, SystemClock.elapsedRealtime())
+        val regular = YouTubeExtractor.playbackProfiles - YouTubeExtractor.visionSabr
+        profiles = profileHistory.order(regular, SystemClock.elapsedRealtime()) + YouTubeExtractor.visionSabr
         failure = null
         if (id != null) load() else stopSelf()
     }
@@ -189,7 +191,8 @@ class PlaybackService : MediaSessionService() {
         startAt = initial.profile
         val live = (initial as? Extraction.Hls)?.live == true
         Log.i(TAG, "prepare profile=${initial.profile.value} positionMs=$position live=$live")
-        val current = createPlayer(this, source, selectedAudio())
+        segmentPosition = position
+        val current = createPlayer(this, source, selectedAudio()) { segmentPosition }
         configure(current)
         current.setPlaybackSpeed(speed)
         current.volume = if (muted) 0f else 1f
@@ -203,6 +206,10 @@ class PlaybackService : MediaSessionService() {
         player = current
         current.addListener(object : Player.Listener {
             private var rejoinedLive = false
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (player === current) segmentPosition = newPosition.positionMs
+            }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 if (player === current && source is Extraction.Hls && audioId == null) {
@@ -250,6 +257,7 @@ class PlaybackService : MediaSessionService() {
             while (player === current) {
                 delay(1000)
                 if (player !== current) break
+                segmentPosition = current.currentPosition
                 val expected = current.playWhenReady &&
                     current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                     (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING)
@@ -263,7 +271,11 @@ class PlaybackService : MediaSessionService() {
 
     private fun recover(cause: PlaybackProblem, message: String) {
         val profile = source.profile
-        val problem = if (cause != PlaybackProblem.RATE_LIMIT && !network.online()) PlaybackProblem.OFFLINE else cause
+        val problem = when {
+            cause == PlaybackProblem.RATE_LIMIT || cause == PlaybackProblem.ATTESTATION -> cause
+            !network.online() -> PlaybackProblem.OFFLINE
+            else -> cause
+        }
         Log.w(TAG, "failure profile=${profile.value} cause=$message group=$problem positionMs=${player?.currentPosition}")
         val invalidLink = problem == PlaybackProblem.ACCESS || problem == PlaybackProblem.MISSING
         val dropAudio = when (problem) {
@@ -289,6 +301,8 @@ class PlaybackService : MediaSessionService() {
                 Log.i(TAG, "recover action=stop")
                 release()
                 failure = when (problem) {
+                    PlaybackProblem.RATE_LIMIT -> "RATE_LIMITED"
+                    PlaybackProblem.ATTESTATION -> "ATTESTATION"
                     PlaybackProblem.CONNECTION -> "NETWORK"
                     PlaybackProblem.DECODER -> "DECODER"
                     else -> message
@@ -354,25 +368,35 @@ class PlaybackService : MediaSessionService() {
         val current = player ?: return
         switching?.cancel()
         if (request == height) return
-        val direct = source as? Extraction.Direct
-        if (direct == null || direct.height == (request ?: MAX_HEIGHT)) {
+        val original = source
+        val fixed = when (original) {
+            is Extraction.Direct -> original.height
+            is Extraction.Segmented -> original.height
+            else -> null
+        }
+        if (fixed == null || fixed == (request ?: MAX_HEIGHT)) {
             height = request
             configure(current)
             return
         }
         switching = scope.launch {
             val started = SystemClock.elapsedRealtime()
-            val result = youtube.extract(direct.videoId, direct.profile, request ?: MAX_HEIGHT)
+            val result = youtube.extract(original.videoId, original.profile, request ?: MAX_HEIGHT)
             val outcome = (result as? Extraction.Failure)?.name ?: "OK"
-            Log.i(TAG, "quality profile=${direct.profile.value} outcome=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
-            if (result !is Extraction.Direct || (request != null && result.height != request)) {
+            Log.i(TAG, "quality profile=${original.profile.value} outcome=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
+            val resolvedHeight = when (result) {
+                is Extraction.Direct -> result.height
+                is Extraction.Segmented -> result.height
+                else -> null
+            }
+            if (result !is Extraction.Source || resolvedHeight == null || (request != null && resolvedHeight != request)) {
                 notifyUser(R.string.switch_failed)
             } else {
                 height = request
                 source = result
                 configure(current)
                 current.stop() // Release the previous decoder before changing frame dimensions.
-                current.setMediaSource(playbackMedia(result, selectedAudio()), current.currentPosition)
+                current.setMediaSource(playbackMedia(result, selectedAudio()) { segmentPosition }, current.currentPosition)
                 current.prepare()
             }
         }

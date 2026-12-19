@@ -99,6 +99,7 @@ internal fun PlaybackScreen(
                 Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge, color = Color.White)
                 val reason = when (failure) {
                     "RATE_LIMITED", "HTTP 429" -> stringResource(R.string.rate_limit)
+                    "ATTESTATION" -> stringResource(R.string.session_rejected)
                     "RESTRICTED" -> stringResource(R.string.restricted)
                     "DECODER" -> stringResource(R.string.decoder_failure)
                     "NETWORK" -> stringResource(R.string.network_failure)

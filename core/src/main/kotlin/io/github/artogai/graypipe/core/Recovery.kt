@@ -3,7 +3,7 @@ package io.github.artogai.graypipe.core
 import kotlin.random.Random
 
 enum class PlaybackProblem {
-    RATE_LIMIT, OFFLINE, CONNECTION, SERVER, ACCESS, MISSING, STALLED, PLAYLIST, DECODER, FORMAT, OTHER
+    RATE_LIMIT, ATTESTATION, OFFLINE, CONNECTION, SERVER, ACCESS, MISSING, STALLED, PLAYLIST, DECODER, FORMAT, OTHER
 }
 
 fun classifyHttp(status: Int?): PlaybackProblem? = when (status) {
@@ -36,7 +36,7 @@ class RecoveryBudget(private val jitter: () -> Long = { Random.nextLong(251) }) 
         nowMs: Long,
     ): Recovery {
         val index = profiles.indexOf(source.profile)
-        if (index < 0 || problem == PlaybackProblem.RATE_LIMIT) return Recovery.Stop
+        if (index < 0 || problem == PlaybackProblem.RATE_LIMIT || problem == PlaybackProblem.ATTESTATION) return Recovery.Stop
         if (problem == PlaybackProblem.OFFLINE) return Recovery.WaitForNetwork
         val transport = problem == PlaybackProblem.CONNECTION || problem == PlaybackProblem.SERVER
         if (transport && !expired) {
@@ -49,7 +49,7 @@ class RecoveryBudget(private val jitter: () -> Long = { Random.nextLong(251) }) 
         }
         val refreshable = expired || problem == PlaybackProblem.ACCESS ||
             problem == PlaybackProblem.MISSING || problem == PlaybackProblem.PLAYLIST ||
-            (problem == PlaybackProblem.STALLED && source is Extraction.Hls)
+            (problem == PlaybackProblem.STALLED && (source is Extraction.Hls || source is Extraction.Segmented))
         if (refreshable && refreshed != source.profile) return Recovery.Resolve(source.profile)
         if (!refreshable && problem == PlaybackProblem.OTHER) return Recovery.Stop
         return profiles.getOrNull(index + 1)?.let { Recovery.Resolve(it) } ?: Recovery.Stop

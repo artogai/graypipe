@@ -35,6 +35,21 @@ sealed interface Extraction {
         override val author: String? = null,
     ) : Source
 
+    class Segmented(
+        override val videoId: VideoId,
+        override val profile: ProfileId,
+        val video: SegmentTrack,
+        val audio: SegmentTrack,
+        val durationMs: Long,
+        val height: Int,
+        val availableHeights: List<Int>,
+        override val expiresAt: Instant?,
+        override val title: String?,
+        override val author: String?,
+    ) : Source {
+        override val headers = emptyMap<String, String>()
+    }
+
     class Combined(
         override val videoId: VideoId,
         override val profile: ProfileId,

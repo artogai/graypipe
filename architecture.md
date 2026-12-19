@@ -62,7 +62,8 @@ Android and Linux diagnostics must use the same extraction implementation. Keep 
 | Connection error or HTTP 5xx | Retry after one and two seconds with up to 250 ms jitter. Reset after two minutes without a retry. Exhaustion stops on connection errors and advances on server errors. |
 | HTTP 403, 404, 410, expired link or stuck HLS playlist | Refresh once per profile, then move forward. Refresh signed alternate audio links on access failures. A repeated failure with alternate audio tries original audio first. |
 | Decoder or format error | Drop alternate audio if active, then try another source. |
-| No progress for 15 seconds while playback is expected | Refresh HLS once or move to the next profile. Pause and audio suppression reset the timer. |
+| No progress for 15 seconds while playback is expected | Refresh HLS or SABR once or move to the next profile. Pause and audio suppression reset the timer. |
+| SABR session verification required | Stop automatic recovery and explain the verification request. |
 | HTTP 429 | Stop automatic recovery and pause API requests using Retry-After. |
 | Other errors | Stop and offer manual retry unless an alternate audio track or expired source can be replaced. |
 
@@ -74,13 +75,15 @@ In a separate Linux experiment with [InnerTubeX 0.14.0](https://github.com/Metro
 
 ## Source selection
 
-The default order is VisionOS Direct, VisionOS HLS, iOS Producer HLS, Samsung TV Direct and finally iOS combined MP4. [VisionManifest](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/VisionManifest.kt) reads the VisionOS player response because the library can select segmented live formats as files. Validate playability, video identity and the HTTPS manifest host. Request the manifest afresh during recovery so cached metadata cannot return a stale link.
+The default order is VisionOS Direct, VisionOS HLS, iOS Producer HLS, Samsung TV Direct, iOS combined MP4 and finally VisionOS SABR. [VisionManifest](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/VisionManifest.kt) reads the VisionOS player response because the library can select segmented live formats as files. Validate playability, video identity and the HTTPS manifest host. Request the manifest afresh during recovery so cached metadata cannot return a stale link.
 
 For active broadcasts, reject direct file URLs marked with `live=1` or `source=yt_live_broadcast`. The HLS player starts at its default live position. The timeline replaces elapsed time and duration with a LIVE action that returns there after a pause or seek. The footer and scrub bubble show delay relative to the target live offset, falling back to the default window position. A five-second tolerance absorbs normal variation. The footer timer runs only while visible. A behind-window error gets one automatic rejoin per player. Media3 controls the moving seek window. Skip VOD metadata and preview requests. Archived broadcasts can play as ordinary videos.
 
-Samsung TV Direct takes longer to resolve. The final iOS fallback accepts only an HTTPS Googlevideo MP4 with itag 18. It carries both tracks, typically at 360p. An alternate audio selection replaces the embedded audio. A single-file fallback cannot provide other resolutions.
+Samsung TV Direct takes longer to resolve. The iOS combined fallback accepts only an HTTPS Googlevideo MP4 with itag 18. It carries both tracks, typically at 360p. An alternate audio selection replaces the embedded audio. A single-file fallback cannot provide other resolutions.
 
-Defer SABR, YouTube's session-based streaming protocol. Some sessions returned valid initial segments and later required attestation. A list of formats or a successful first request is insufficient evidence of sustained playback.
+VisionOS SABR is experimental and stays last even when profile history changes the order. [Sabr](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/Sabr.kt) validates the video and both track bootstraps. InnerTubeX manages separate audio and video sessions using the same playback clock. Its media client shares the API rate limit. A player reload request follows the access failure budget. A session can require verification after a successful start.
+
+[SegmentInput](core/src/main/kotlin/io/github/artogai/graypipe/core/SegmentInput.kt) passes each fragment to the blocking reader through a rendezvous channel. Closing the reader cancels its producer. [SegmentMedia](app/src/main/kotlin/io/github/artogai/graypipe/SegmentMedia.kt) feeds Media3 Matroska or fragmented MP4. Private seek positions represent milliseconds. Seeking outside the buffer starts a session at the target time and reuses the parsed header for nonzero seeks. The service owns retries because byte offsets cannot resume these sessions. Linux diagnostics send initialization and media fragments to PyAV for each seek.
 
 ## Network policy
 

@@ -44,7 +44,7 @@ For Android playback diagnostics use `adb logcat -s GrayPipePlayback`. The app l
 
 ### Check a specific video
 
-The optional Linux decoder uses Python 3 and PyAV. It receives temporary media URLs through a pipe. Activate the environment in the same shell as Gradle.
+The optional Linux decoder uses Python 3 and PyAV. It receives temporary media URLs or SABR fragments through a pipe. Activate the environment in the same shell as Gradle.
 
 ```sh
 python3 -m venv /tmp/graypipe-av
@@ -55,7 +55,9 @@ python3 -m pip install av==19.1.0
 
 Pass a URL or video ID with `-Pvideo`. The default check plays up to 120 seconds in real time and samples three seek positions on recorded videos. HLS checks decode selected segments and follow playlist updates on active broadcasts. Shorten the run with `-Pseconds=15` or set a duration from 1 to 600 seconds. Each profile can consume substantial bandwidth.
 
-By default the check stops at the first playable source. Use `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct` or `ios-combined` to isolate a source. The stricter `-Pprofile=all` checks each profile in turn and requires every one to pass. Some videos only work on a subset. Restrictions and rate limits can end a run early. Android playback and network handover still need device checks.
+By default the check stops at the first playable source. Use `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct`, `ios-combined` or `visionos-sabr` to isolate a source. The stricter `-Pprofile=all` checks each profile in turn and requires every one to pass. Some videos only work on a subset. Restrictions and rate limits can end a run early. Android playback and network handover still need device checks.
+
+VisionOS SABR is an experimental last resort for recorded videos. YouTube can request session verification after playback begins. GrayPipe stops automatic retries in that case. To check sustained playback and seeking on Linux, run `./gradlew -PjvmOnly :youtube:diagnose -Pvideo=arj7oStGLkU -Pprofile=visionos-sabr -Pseconds=120` with PyAV available.
 
 ## Build the Android app
 

@@ -29,6 +29,7 @@ class RecoveryTest {
 
     @Test
     fun rateLimitsTakePriorityEvenAfterExpiry() {
+        assertEquals(Recovery.Stop, plan(ATTESTATION, expired = true))
         assertEquals(RATE_LIMIT, classifyHttp(429))
         assertEquals(Recovery.Stop, plan(RATE_LIMIT, expired = true))
         assertEquals(ACCESS, classifyHttp(403))

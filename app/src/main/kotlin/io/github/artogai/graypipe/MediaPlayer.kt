@@ -51,7 +51,7 @@ private object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
 }
 
 @UnstableApi
-internal fun createPlayer(context: Context, source: Extraction.Source, audio: AudioTrack?): ExoPlayer {
+internal fun createPlayer(context: Context, source: Extraction.Source, audio: AudioTrack?, clock: () -> Long): ExoPlayer {
     return ExoPlayer.Builder(context)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setSeekBackIncrementMs(10_000)
@@ -59,12 +59,12 @@ internal fun createPlayer(context: Context, source: Extraction.Source, audio: Au
         .build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
-            setMediaSource(playbackMedia(source, audio))
+            setMediaSource(playbackMedia(source, audio, clock))
         }
 }
 
 @UnstableApi
-internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?): androidx.media3.exoplayer.source.MediaSource {
+internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?, clock: () -> Long): androidx.media3.exoplayer.source.MediaSource {
     fun item(url: String) = MediaItem.Builder()
         .setUri(url)
         .setMediaId(source.videoId.value)
@@ -91,6 +91,10 @@ internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?): andro
         is Extraction.Direct -> MergingMediaSource(
             track(source.videoUrl, source.videoBytes, source.headers),
             alternate ?: track(source.audioUrl, source.audioBytes, source.headers),
+        )
+        is Extraction.Segmented -> MergingMediaSource(
+            segmentMedia(item("graypipe://session/video"), source.video, source.durationMs, clock),
+            alternate ?: segmentMedia(item("graypipe://session/audio"), source.audio, source.durationMs, clock),
         )
         is Extraction.Combined -> {
             val combined = track(source.url, source.bytes, source.headers)

@@ -31,7 +31,8 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         val iosProducerHls = ProfileId("ios-producer-hls")
         val samsungDirect = ProfileId("samsung-direct")
         val iosCombined = ProfileId("ios-combined")
-        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls, samsungDirect, iosCombined)
+        val visionSabr = ProfileId("visionos-sabr")
+        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls, samsungDirect, iosCombined, visionSabr)
     }
 
     private val lock = Mutex()
@@ -59,6 +60,8 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
+    // Segment requests belong to the playback session, outside the extraction request budget.
+    private val media = lazy { segmentClient(pool, policy) }
     private val tube = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
     private val cipher = YouTubeCipherService(http, config)
@@ -69,6 +72,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         val client = when (profile) {
             visionOsDirect, visionOsHls -> "VISIONOS"
             iosProducerHls, iosCombined -> "IOS_PRODUCER"
+            visionSabr -> "VISIONOS_SABR"
             samsungDirect -> "TVHTML5_SAMSUNG"
             else -> return Failure.UNSUPPORTED_PROFILE
         }
@@ -88,11 +92,12 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
                     ).withStreamCapabilities(
                         allowHls = profile == iosProducerHls,
                         allowProgressive = profile == iosCombined,
-                        allowSabr = false,
+                        allowSabr = profile == visionSabr,
                     )
                     val stream = extractor.extract(videoId.value, hints, audioQuality = AudioQuality.HIGH)
                         ?: return@attempt Failure.NO_STREAM
                     when (profile) {
+                        visionSabr -> stream.toSegmented(videoId, media.value)
                         iosProducerHls -> stream.toHls(videoId)
                         iosCombined -> stream.toCombined(videoId)
                         else -> stream.toDirect(videoId, profile)
@@ -171,6 +176,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
     suspend fun close() = withContext(NonCancellable) {
         lock.withLock {
             try {
+                if (media.isInitialized()) media.value.close()
                 cipher.dispose()
             } finally {
                 tube.close()

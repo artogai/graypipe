@@ -25,7 +25,7 @@ fun main(args: Array<String>) = runBlocking {
             when (result) {
                 is Extraction.Failure -> if (!result.tryNextProfile()) break
                 is Extraction.Source -> {
-                    val status = decode(result, seconds)
+                    val status = if (result is Extraction.Segmented) checkSegments(result, seconds) else decode(result, seconds)
                     if (status == 0) {
                         successes++
                         if (requested == "auto") break
@@ -49,6 +49,7 @@ private fun decode(source: Extraction.Source, seconds: Int): Int {
                 put("video", source.videoUrl)
                 put("audio", source.audioUrl)
             }
+            is Extraction.Segmented -> error("Use segment check")
             is Extraction.Combined -> put("combined", source.url)
             is Extraction.Hls -> {
                 put("manifest", source.manifestUrl)
