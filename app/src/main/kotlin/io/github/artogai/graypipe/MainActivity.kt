@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                     PlaybackScreen(service.player, service.failure, service.chapters, service.height,
                         { view, player ->
                             PlayerControls(view, window, player, { service.source }, service::quality,
-                                youtube, service::audio, ::back, ::rotate) { service.speed = it }
+                                youtube, service.subtitles, service::audio, ::back, ::rotate) { service.speed = it }
                         }, { select(null) }, service::retry)
                 }
             }

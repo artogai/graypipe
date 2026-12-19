@@ -7,6 +7,11 @@ object YouTubeLink {
     )
     private val id = Regex("[A-Za-z0-9_-]{11}")
 
+    fun publicUrl(video: VideoId, positionMs: Long? = null): String {
+        val base = "https://youtu.be/${video.value}"
+        return if (positionMs == null) base else "$base?t=${positionMs.coerceAtLeast(0) / 1000}"
+    }
+
     fun parse(input: String): VideoId? {
         val (host, target) = link.matchEntire(input.trim())?.destructured ?: return null
         val path = target.substringBefore('?').removeSuffix("/")

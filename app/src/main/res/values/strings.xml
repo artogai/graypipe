@@ -33,4 +33,14 @@
     <string name="mute">Mute video</string>
     <string name="unmute">Unmute video</string>
     <string name="boost">2×</string>
+    <string name="share">Share video</string>
+    <string name="captions">Subtitles</string>
+    <string name="off">Off</string>
+    <string name="no_captions">No subtitles available</string>
+    <string name="captions_failed">Couldn’t load subtitles. Try again later.</string>
+    <string name="captions_auto">%1$s (auto-generated)</string>
+    <string name="copy_link">Copy video link</string>
+    <string name="link_copied">Link copied</string>
+    <string name="link_options">Video link</string>
+    <string name="copy_at">Copy link at %1$s</string>
 </resources>

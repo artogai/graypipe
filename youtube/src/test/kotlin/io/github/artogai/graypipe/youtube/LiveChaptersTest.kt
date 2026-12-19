@@ -11,6 +11,20 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 @EnabledIfSystemProperty(named = "graypipe.live", matches = "true")
 class LiveChaptersTest {
     @Test
+    fun readsCaptions() = runBlocking {
+        val extractor = YouTubeExtractor()
+        try {
+            val tracks = checkNotNull(extractor.captions(VideoId("rfscVS0vtbw")))
+            println("Caption tracks: " + tracks.map { it.label })
+            val cues = checkNotNull(tracks.first().load())
+            println("Caption count: " + cues.size)
+            assertTrue(cues.isNotEmpty())
+        } finally {
+            extractor.close()
+        }
+    }
+
+    @Test
     fun readsChapters() = runBlocking {
         val extractor = YouTubeExtractor()
         try {

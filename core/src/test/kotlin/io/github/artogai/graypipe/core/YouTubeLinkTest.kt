@@ -6,6 +6,14 @@ class YouTubeLinkTest {
     private val id = "arj7oStGLkU"
 
     @Test
+    fun publicLinkIncludesWholeSecondsOnlyWhenRequested() {
+        val video = VideoId(id)
+        assertEquals("https://youtu.be/$id", YouTubeLink.publicUrl(video))
+        assertEquals("https://youtu.be/$id?t=3672", YouTubeLink.publicUrl(video, 3_672_999))
+        assertEquals("https://youtu.be/$id?t=0", YouTubeLink.publicUrl(video, -1))
+    }
+
+    @Test
     fun parsesVideoLinksWithoutForwardingTrackingParameters() {
         for (url in listOf(
             " https://youtu.be/$id?si=test ",

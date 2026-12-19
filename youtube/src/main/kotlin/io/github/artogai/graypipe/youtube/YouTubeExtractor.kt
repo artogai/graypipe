@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
-class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, StoryboardProvider {
+class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
     companion object {
         val visionOsDirect = ProfileId("visionos-direct")
         val iosProducerHls = ProfileId("ios-producer-hls")
@@ -96,6 +96,19 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, St
     override suspend fun audioTracks(videoId: VideoId) = metadata {
         playerDetails(videoId)?.let { parseAudioTracks(it, videoId) }
     }.orEmpty()
+
+    override suspend fun captions(videoId: VideoId) = metadata {
+        playerDetails(videoId)?.let { parseCaptionTracks(it, videoId, ::loadCaptions) }
+    }
+
+    private suspend fun loadCaptions(url: String) = metadata {
+        http.prepareGet(url).execute { response ->
+            if (response.status.value != 200) return@execute null
+            val bytes = response.bodyAsChannel().readBuffer(8_000_001L).readByteArray()
+            if (bytes.size !in 1..8_000_000) return@execute null
+            parseCaptions(bytes.decodeToString()).ifEmpty { null }
+        }
+    }
 
     override suspend fun storyboard(videoId: VideoId) = metadata {
         playerDetails(videoId)?.let { parseStoryboard(it, videoId, ::loadSheet) }

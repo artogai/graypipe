@@ -61,6 +61,7 @@ class PlaybackService : MediaSessionService() {
     internal var speed = 1f
     private var audioId: String? = null
     private var tracks = emptyList<AudioTrack>()
+    internal var subtitles = SubtitleState(youtube)
     internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
     private var chapterJob: Job? = null
     private var switching: Job? = null
@@ -88,6 +89,7 @@ class PlaybackService : MediaSessionService() {
 
     internal fun select(id: VideoId?) {
         release()
+        subtitles = SubtitleState(youtube)
         chapters = emptyList()
         height = null
         audioId = null
@@ -224,6 +226,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun configure(current: ExoPlayer) {
         current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
             .setPreferredAudioLanguages()
             .setMinVideoSize(0, height ?: 0)
             .setMaxVideoSize(Int.MAX_VALUE, height ?: MAX_HEIGHT)

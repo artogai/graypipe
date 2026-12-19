@@ -1,8 +1,16 @@
 package io.github.artogai.graypipe
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.widget.Toast
+import io.github.artogai.graypipe.core.YouTubeLink
 import android.view.Window
 import android.view.View
 import android.widget.TextView
+import android.widget.LinearLayout
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -14,6 +22,22 @@ import io.github.artogai.graypipe.core.Extraction
 import java.util.Locale
 import androidx.media3.ui.R as MediaR
 
+/** Measure the title and actions together, including when the controller starts hidden. */
+internal class PlayerHeader(context: android.content.Context, attrs: android.util.AttributeSet) :
+    LinearLayout(context, attrs) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val compact = MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
+        val target = if (compact) VERTICAL else HORIZONTAL
+        if (orientation != target) {
+            orientation = target
+            val title = findViewById<View>(R.id.title_row)
+            title.layoutParams = LayoutParams(if (compact) LayoutParams.MATCH_PARENT else 0,
+                LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
 @UnstableApi
 internal class PlayerControls(
     private val view: PlayerView,
@@ -22,6 +46,7 @@ internal class PlayerControls(
     private val sourceProvider: () -> Extraction.Source,
     private val onQuality: (Int?) -> Unit,
     provider: io.github.artogai.graypipe.core.StoryboardProvider,
+    subtitleState: SubtitleState,
     onAudio: (PlayerMenu) -> Unit,
     onBack: () -> Unit,
     onFullscreen: () -> Unit,
@@ -39,6 +64,7 @@ internal class PlayerControls(
     private var scrubbing = false
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
     private val menu = PlayerMenu(view) { view.hideController() }
+    private val subtitles = SubtitleControls(view, player, source.videoId, subtitleState, menu)
     private val gestures = PlayerGestures(view, window, player)
     private var preferredHeight: Int? = null
 
@@ -52,6 +78,20 @@ internal class PlayerControls(
         view.findViewById<TextView>(R.id.channel).text = source.author
         view.findViewById<View>(R.id.close_video).setOnClickListener { onBack() }
         view.findViewById<View>(R.id.audio_tracks).setOnClickListener { onAudio(menu) }
+        val link = view.findViewById<View>(R.id.copy_link)
+        link.setOnClickListener { copyLink(YouTubeLink.publicUrl(source.videoId)) }
+        link.setOnLongClickListener {
+            val position = player.currentPosition.coerceAtLeast(0) + 500L // Match the Media3 time display.
+            val options = listOf(
+                context.getString(R.string.copy_at, time(position)),
+                context.getString(R.string.share),
+            )
+            menu.show(R.string.link_options, options, -1) { index ->
+                if (index == 0) copyLink(YouTubeLink.publicUrl(source.videoId, position))
+                else shareLink()
+            }
+            true
+        }
         view.setFullscreenButtonClickListener { onFullscreen() }
         quality.setOnClickListener {
             val heights = when (val source = sourceProvider()) {
@@ -99,6 +139,24 @@ internal class PlayerControls(
         labels()
     }
 
+    private fun copyLink(url: String) {
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText(context.getString(R.string.video_link), url))
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareLink() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, YouTubeLink.publicUrl(source.videoId))
+        }
+        val chooser = Intent.createChooser(send, context.getString(R.string.share))
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, MainActivity::class.java)))
+        context.startActivity(chooser)
+    }
+
     fun update(items: List<Chapter>, height: Int?) {
         preferredHeight = height
         if (items == chapters) return
@@ -133,12 +191,16 @@ internal class PlayerControls(
         view.keepScreenOn = player.playWhenReady && player.playbackState != Player.STATE_ENDED
     }
 
-    override fun onEvents(player: Player, events: Player.Events) = labels()
+    override fun onEvents(player: Player, events: Player.Events) {
+        labels()
+        subtitles.refresh()
+    }
 
     private fun speedText(value: Float) = value.toString().removeSuffix(".0") + "×"
 
     fun release() {
         if (preview.isInitialized()) preview.value.release()
+        subtitles.release()
         gestures.release()
         menu.dismiss()
         player.removeListener(this)

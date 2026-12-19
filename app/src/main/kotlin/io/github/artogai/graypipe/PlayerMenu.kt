@@ -28,7 +28,8 @@ internal class PlayerMenu(private val parent: FrameLayout, private val onOpen: (
         dismiss()
         if (!parent.isAttachedToWindow) return
         onOpen()
-        val wide = title == R.string.chapters || title == R.string.audio_tracks
+        val wide = title == R.string.chapters || title == R.string.audio_tracks ||
+            title == R.string.captions || title == R.string.link_options
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
