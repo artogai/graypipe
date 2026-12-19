@@ -3,6 +3,8 @@ package io.github.artogai.graypipe.youtube
 import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class CaptionsTest {
     private val id = VideoId("rfscVS0vtbw")
@@ -14,7 +16,7 @@ class CaptionsTest {
         val body = response("""{"baseUrl":"https://www.youtube.com/api/timedtext?v=sample&fmt=srv3",
             "name":{"runs":[{"text":"English"}]},"languageCode":"en","kind":"asr","vssId":"a.en"}""")
         var requested: String? = null
-        val track = assertNotNull(parseCaptionTracks(body, id) { requested = it; emptyList() }).single()
+        val track = assertNotNull(parseCaptionTracks(Json.parseToJsonElement(body).jsonObject, id) { requested = it; emptyList() }).single()
         assertTrue(track.automatic)
         assertEquals("English", track.label)
         assertNull(requested)
@@ -25,8 +27,8 @@ class CaptionsTest {
     @Test
     fun skipsForeignHostsAndWrongVideos() {
         val body = response("""{"baseUrl":"https://www.youtube.com.example.org/api/timedtext","languageCode":"en"}""")
-        assertTrue(parseCaptionTracks(body, id) { null }!!.isEmpty())
-        assertNull(parseCaptionTracks(body, VideoId("a1234567890")) { null })
+        assertTrue(parseCaptionTracks(Json.parseToJsonElement(body).jsonObject, id) { null }!!.isEmpty())
+        assertNull(parseCaptionTracks(Json.parseToJsonElement(body).jsonObject, VideoId("a1234567890")) { null })
     }
 
     @Test

@@ -8,11 +8,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.math.abs
 
 internal fun parseStoryboard(
-    body: String,
+    root: JsonObject,
     videoId: VideoId,
     fetch: suspend (String) -> ByteArray?,
 ): Storyboard? {
-    val root = Json.parseToJsonElement(body).jsonObject
     if (root["videoDetails"]?.jsonObject?.get("videoId")?.jsonPrimitive?.content != videoId.value) return null
     val spec = root["storyboards"]?.jsonObject?.get("playerStoryboardSpecRenderer")
         ?.jsonObject?.get("spec")?.jsonPrimitive?.content ?: return null
@@ -51,5 +50,5 @@ internal fun parseSpec(spec: String, durationMs: Long, fetch: suspend (String) -
         } else grid
     }.minByOrNull { abs(it.width - 160) }
     return if (detail != null) Storyboard(detail, overview)
-    else overview?.let { Storyboard(it, null) }
+    else overview?.let { Storyboard(it, it) }
 }

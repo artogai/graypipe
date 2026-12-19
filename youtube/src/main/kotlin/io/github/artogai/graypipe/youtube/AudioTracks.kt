@@ -7,14 +7,16 @@ import com.metrolist.innertubex.models.response.PlayerResponse
 import io.github.artogai.graypipe.core.AudioTrack
 import io.github.artogai.graypipe.core.VideoId
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 private val playerJson = Json { ignoreUnknownKeys = true }
 
-internal fun parseAudioTracks(json: String, videoId: VideoId): List<AudioTrack> {
-    val response = playerJson.decodeFromString<PlayerResponse>(json)
+internal fun parseAudioTracks(root: JsonObject, videoId: VideoId): List<AudioTrack> {
+    val response = playerJson.decodeFromJsonElement<PlayerResponse>(root)
     if (response.videoDetails?.videoId != videoId.value || response.playabilityStatus.status != "OK") {
         return emptyList()
     }

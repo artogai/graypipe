@@ -5,6 +5,8 @@ import com.metrolist.innertubex.extraction.selectBestAudioFormat
 import com.metrolist.innertubex.models.response.PlayerResponse.StreamingData.Format
 import io.github.artogai.graypipe.core.VideoId
 import kotlin.test.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class AudioTracksTest {
     private val id = VideoId("a1234567890")
@@ -25,10 +27,10 @@ class AudioTracksTest {
                 ${audio("example.org", "ru", 90000)}
             ]}
         }"""
-        val tracks = parseAudioTracks(json, id)
+        val tracks = parseAudioTracks(Json.parseToJsonElement(json).jsonObject, id)
         assertEquals("en", tracks.single().id)
         assertFalse(tracks.toString().contains("private"))
-        assertTrue(parseAudioTracks(json, VideoId("other")).isEmpty())
+        assertTrue(parseAudioTracks(Json.parseToJsonElement(json).jsonObject, VideoId("other")).isEmpty())
     }
 
     @Test

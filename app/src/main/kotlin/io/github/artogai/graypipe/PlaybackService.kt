@@ -63,7 +63,7 @@ class PlaybackService : MediaSessionService() {
     private var tracks = emptyList<AudioTrack>()
     internal var subtitles = SubtitleState(youtube)
     internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
-    private var chapterJob: Job? = null
+    private var metadataJob: Job? = null
     private var switching: Job? = null
     private var position = 0L
     private var play = true
@@ -144,9 +144,13 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onRenderedFirstFrame() {
-                if (player !== current || chapterJob != null || chapters.isNotEmpty()) return
-                chapterJob = scope.launch {
-                    val result = youtube.chapters(source.videoId)
+                if (player !== current || metadataJob != null) return
+                metadataJob = scope.launch {
+                    val id = initial.videoId
+                    tracks = youtube.audioTracks(id)
+                    subtitles.tracks = youtube.captions(id)
+                    if (chapters.isNotEmpty()) return@launch
+                    val result = youtube.chapters(id)
                     if (player === current) chapters = result.filter { current.duration <= 0 || it.startMs < current.duration }
                 }
             }
@@ -208,8 +212,8 @@ class PlaybackService : MediaSessionService() {
     private fun release() {
         loading?.cancel()
         switching?.cancel()
-        chapterJob?.cancel()
-        chapterJob = null
+        metadataJob?.cancel()
+        metadataJob = null
         player?.let {
             session?.let { active ->
                 removeSession(active)

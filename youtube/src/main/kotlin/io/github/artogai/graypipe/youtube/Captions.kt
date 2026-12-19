@@ -7,9 +7,8 @@ import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal fun parseCaptionTracks(
-    body: String, video: VideoId, fetch: suspend (String) -> List<Caption>?,
+    root: JsonObject, video: VideoId, fetch: suspend (String) -> List<Caption>?,
 ): List<CaptionTrack>? {
-    val root = Json.parseToJsonElement(body).jsonObject
     if (root["videoDetails"]?.jsonObject?.get("videoId")?.jsonPrimitive?.content != video.value) return null
     val tracks = root["captions"]?.jsonObject?.get("playerCaptionsTracklistRenderer")
         ?.jsonObject?.get("captionTracks")?.jsonArray ?: return emptyList()

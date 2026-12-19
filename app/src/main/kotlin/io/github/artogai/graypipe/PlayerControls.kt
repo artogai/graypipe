@@ -148,6 +148,10 @@ internal class PlayerControls(
         labels()
     }
 
+    override fun onRenderedFirstFrame() {
+        preview.value.preload()
+    }
+
     private fun copyLink(url: String) {
         context.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText(context.getString(R.string.video_link), url))

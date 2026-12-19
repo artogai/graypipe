@@ -4,6 +4,8 @@ import io.github.artogai.graypipe.core.PreviewFrame
 import io.github.artogai.graypipe.core.VideoId
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class StoryboardTest {
     private val base = "https://i.ytimg.com/sb/example/storyboard3_L\$L/\$N.jpg?source=test"
@@ -33,7 +35,7 @@ class StoryboardTest {
     @Test
     fun canUseOnlyTheOverview() {
         val board = assertNotNull(parseSpec("$base|$overview", 100_000) { null })
-        assertNull(board.overview)
+        assertSame(board.detail, board.overview)
         assertEquals(PreviewFrame(0, 9, 9), board.detail.frameAt(100_000))
         assertNull(parseSpec("$base|$overview", 0) { null })
     }
@@ -52,8 +54,8 @@ class StoryboardTest {
         val id = VideoId("a1234567890")
         val details = """{"videoId":"a1234567890","lengthSeconds":"100"}"""
         val body = """{"videoDetails":$details,"storyboards":{"playerStoryboardSpecRenderer":{"spec":"$base|$detail"}}}"""
-        assertNotNull(parseStoryboard(body, id) { null })
-        assertNull(parseStoryboard(body, VideoId("A1234567890")) { null })
-        assertNull(parseStoryboard("""{"videoDetails":$details}""", id) { null })
+        assertNotNull(parseStoryboard(Json.parseToJsonElement(body).jsonObject, id) { null })
+        assertNull(parseStoryboard(Json.parseToJsonElement(body).jsonObject, VideoId("A1234567890")) { null })
+        assertNull(parseStoryboard(Json.parseToJsonElement("""{"videoDetails":$details}""").jsonObject, id) { null })
     }
 }

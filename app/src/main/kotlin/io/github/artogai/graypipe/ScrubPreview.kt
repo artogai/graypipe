@@ -34,7 +34,6 @@ internal class ScrubPreview(
     }
     private var board: Storyboard? = null
     private var overview: Bitmap? = null
-    private var started = false
     private var metadata: Job? = null
     private var request: Job? = null
     private var pending: Int? = null
@@ -43,6 +42,7 @@ internal class ScrubPreview(
     private val location = IntArray(2)
 
     init {
+        bubble.visibility = View.GONE
         playerView.addView(bubble, FrameLayout.LayoutParams(
             bubble.dp(196), bubble.dp(122), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
         ).apply { bottomMargin = bubble.dp(46) })
@@ -65,24 +65,23 @@ internal class ScrubPreview(
         bubble.translationX = (x - width / 2).coerceIn(
             padding.toFloat(), (playerView.width - width - padding).coerceAtLeast(padding).toFloat(),
         ) - (playerView.width - width) / 2f
-        if (board != null) {
-            frame()
-        } else if (metadata?.isActive != true && SystemClock.elapsedRealtime() >= retryAt) {
-            started = false
-            metadata = scope.launch {
-                delay(100) // A quick tap seeks without a network request.
-                started = true
-                val result = provider.storyboard(videoId)
-                if (result == null) {
-                    retryAt = SystemClock.elapsedRealtime() + 30_000
-                    return@launch
-                }
-                overview = result.overview?.let { grid ->
-                    withContext(Dispatchers.IO) { grid.loadSheet(0)?.let(::decode) }
-                }
-                board = result
-                if (bubble.isVisible) frame()
+        if (board != null) frame() else preload()
+    }
+
+    fun preload() {
+        if (board != null || metadata?.isActive == true || SystemClock.elapsedRealtime() < retryAt) return
+        metadata = scope.launch {
+            val result = provider.storyboard(videoId)
+            if (result == null) {
+                retryAt = SystemClock.elapsedRealtime() + 5_000
+                return@launch
             }
+            overview = result.overview?.let { grid ->
+                withContext(Dispatchers.IO) { grid.loadSheet(0)?.let(::decode) }
+            }
+            if (result.overview === result.detail) overview?.let { sheets.put(0, it) }
+            board = result
+            if (bubble.isVisible) frame()
         }
     }
 
@@ -136,7 +135,6 @@ internal class ScrubPreview(
         buttons.visibility = View.VISIBLE
         footer.background.alpha = 255
         bubble.visibility = View.GONE
-        if (metadata?.isActive == true && !started) metadata?.cancel()
         request?.cancel()
         pending = null
     }

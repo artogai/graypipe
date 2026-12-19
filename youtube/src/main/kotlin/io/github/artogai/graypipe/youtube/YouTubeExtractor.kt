@@ -93,13 +93,18 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         return if (response.status.value == 200) response.bodyAsText() else null
     }
 
-    override suspend fun audioTracks(videoId: VideoId) = metadata {
-        playerDetails(videoId)?.let { parseAudioTracks(it, videoId) }
-    }.orEmpty()
-
-    override suspend fun captions(videoId: VideoId) = metadata {
-        playerDetails(videoId)?.let { parseCaptionTracks(it, videoId, ::loadCaptions) }
+    private val details: PlayerDetailsCache = PlayerDetailsCache { id ->
+        metadata {
+            val body = playerDetails(id) ?: return@metadata null
+            parsePlayerDetails(body, id, { url ->
+                loadCaptions(url).also { if (it == null) details.invalidate(id) }
+            }, ::loadSheet)
+        }
     }
+
+    override suspend fun audioTracks(videoId: VideoId) = details.get(videoId)?.audio.orEmpty()
+
+    override suspend fun captions(videoId: VideoId) = details.get(videoId)?.captions
 
     private suspend fun loadCaptions(url: String) = metadata {
         http.prepareGet(url).execute { response ->
@@ -110,9 +115,7 @@ class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, Ca
         }
     }
 
-    override suspend fun storyboard(videoId: VideoId) = metadata {
-        playerDetails(videoId)?.let { parseStoryboard(it, videoId, ::loadSheet) }
-    }
+    override suspend fun storyboard(videoId: VideoId) = details.get(videoId)?.storyboard
 
     private suspend fun loadSheet(url: String) = metadata(timeoutMs = 3500) {
         http.prepareGet(url).execute { response ->
