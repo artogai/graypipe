@@ -38,17 +38,25 @@ internal class PlayerGestures(
         if (!released) view.performClick()
     }
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
+    private val playButton = view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
+    private var currentIcon = 0
     private val indicator = TextView(context).apply {
         isVisible = false
+        gravity = Gravity.CENTER
+        compoundDrawablePadding = dp(4)
+        minWidth = dp(76)
         textSize = 16f
         setTextColor(Color.WHITE)
-        setPadding(dp(18), dp(12), dp(18), dp(12))
+        setPadding(dp(14), dp(12), dp(14), dp(12))
         background = GradientDrawable().apply {
-            cornerRadius = dp(28).toFloat()
+            cornerRadius = dp(20).toFloat()
             setColor(0xDF18181B.toInt())
         }
     }
-    private val hide = Runnable { indicator.isVisible = false }
+    private val hide = Runnable {
+        indicator.isVisible = false
+        playButton.isVisible = true
+    }
 
     init {
         view.addView(indicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -64,7 +72,7 @@ internal class PlayerGestures(
                 previousSpeed?.let {
                     player.setPlaybackSpeed(it)
                     previousSpeed = null
-                    indicator.isVisible = false
+                    hide.run()
                 }
             }
             true
@@ -81,11 +89,8 @@ internal class PlayerGestures(
         resetTaps()
         previousSpeed = player.playbackParameters.speed
         player.setPlaybackSpeed(2f)
+        feedback(context.getString(R.string.boost), icon = 0, y = -view.height * .22f)
         indicator.removeCallbacks(hide)
-        indicator.text = context.getString(R.string.boost)
-        indicator.translationX = 0f
-        indicator.translationY = -view.height * .22f
-        indicator.isVisible = true
     }
 
     private fun resetTaps() {
@@ -120,7 +125,11 @@ internal class PlayerGestures(
         if (right) player.seekForward() else player.seekBack()
         skippedMs += if (right) player.seekForwardIncrement else player.seekBackIncrement
         val label = if (right) R.string.skip_forward else R.string.skip_back
-        feedback(context.getString(label, skippedMs / 1000), right)
+        feedback(
+            context.getString(label, skippedMs / 1000),
+            if (right) R.drawable.ic_seek_forward else R.drawable.ic_seek_back,
+            x = view.width * .27f * side,
+        )
         return true
     }
 
@@ -158,14 +167,29 @@ internal class PlayerGestures(
             }
             (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maxVolume).roundToInt()
         }
-        feedback(context.getString(if (brightness) R.string.brightness_level else R.string.volume_level, percent), !brightness)
+        val icon = when {
+            brightness -> R.drawable.ic_brightness
+            percent == 0 -> R.drawable.ic_muted
+            else -> R.drawable.ic_volume
+        }
+        val description = if (brightness) R.string.brightness_level else R.string.volume_level
+        feedback(context.getString(R.string.level_percent, percent), icon,
+            description = context.getString(description, percent))
         return true
     }
 
-    private fun feedback(label: String, right: Boolean) {
+    private fun feedback(
+        label: String, icon: Int, x: Float = 0f, y: Float = 0f, description: String = label,
+    ) {
+        if (currentIcon != icon) {
+            indicator.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
+            currentIcon = icon
+        }
+        playButton.isVisible = x != 0f || y != 0f
+        indicator.contentDescription = description
         indicator.text = label
-        indicator.translationY = -dp(62).toFloat()
-        indicator.translationX = view.width * (if (right) .22f else -.22f)
+        indicator.translationX = x
+        indicator.translationY = y
         indicator.isVisible = true
         indicator.removeCallbacks(hide)
         indicator.postDelayed(hide, 800)

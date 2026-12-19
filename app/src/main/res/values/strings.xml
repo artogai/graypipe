@@ -18,6 +18,7 @@
     <string name="speed">Playback speed</string>
     <string name="audio_fallback">Playback interrupted. Trying original audio.</string>
     <string name="fullscreen">Toggle fullscreen</string>
+    <string name="level_percent">%1$d%%</string>
     <string name="brightness_level">Brightness  %1$d%%</string>
     <string name="volume_level">Volume  %1$d%%</string>
     <string name="skip_forward">+%1$d s</string>
