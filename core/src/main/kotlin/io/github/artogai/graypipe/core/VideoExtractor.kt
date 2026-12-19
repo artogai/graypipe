@@ -15,6 +15,8 @@ sealed interface Extraction {
         val profile: ProfileId
         val headers: Map<String, String>
         val expiresAt: Instant?
+        val title: String?
+        val author: String?
     }
 
     // Keep signed URLs and headers out of generated string representations.
@@ -29,6 +31,8 @@ sealed interface Extraction {
         override val expiresAt: Instant?,
         val videoBytes: Long? = null,
         val audioBytes: Long? = null,
+        override val title: String? = null,
+        override val author: String? = null,
     ) : Source
 
     class Hls(
@@ -37,6 +41,8 @@ sealed interface Extraction {
         val manifestUrl: String,
         override val headers: Map<String, String>,
         override val expiresAt: Instant?,
+        override val title: String? = null,
+        override val author: String? = null,
     ) : Source
 
     enum class Failure : Extraction {

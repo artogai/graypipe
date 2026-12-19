@@ -1,0 +1,293 @@
+package io.github.artogai.graypipe
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Binder
+import android.os.Bundle
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.compose.runtime.*
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import io.github.artogai.graypipe.core.*
+import io.github.artogai.graypipe.youtube.YouTubeExtractor
+import kotlinx.coroutines.*
+import kotlin.time.Clock
+
+private const val MAX_HEIGHT = 1080
+internal val youtube by lazy { YouTubeExtractor() }
+private val resolver: PlaybackResolver by lazy {
+    OrderedPlaybackResolver(youtube, YouTubeExtractor.playbackProfiles)
+}
+
+@UnstableApi
+class PlaybackService : MediaSessionService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    inner class LocalBinder : Binder() {
+        val playback get() = this@PlaybackService
+    }
+
+    override fun onBind(intent: Intent) =
+        if (intent.action == LOCAL) LocalBinder() else super.onBind(intent)
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        select(null)
+    }
+
+    override fun onDestroy() {
+        release()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val LOCAL = "io.github.artogai.graypipe.LOCAL_PLAYBACK"
+    }
+
+    internal var video by mutableStateOf<VideoId?>(null)
+    internal var player by mutableStateOf<ExoPlayer?>(null)
+    internal var failure by mutableStateOf<String?>(null)
+    private var loading: Job? = null
+    internal lateinit var source: Extraction.Source
+    internal var height by mutableStateOf<Int?>(null)
+    private var session: MediaSession? = null
+    private var muted = false
+    internal var speed = 1f
+    private var audioId: String? = null
+    private var tracks = emptyList<AudioTrack>()
+    internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
+    private var chapterJob: Job? = null
+    private var switching: Job? = null
+    private var position = 0L
+    private var play = true
+    private var after: ProfileId? = null
+
+    fun restore(savedInstanceState: Bundle) {
+        if (video != null) return
+        video = savedInstanceState.getString("video")?.let(::VideoId)
+        position = savedInstanceState.getLong("position")
+        height = savedInstanceState.getInt("height").takeIf { it > 0 }
+        muted = savedInstanceState.getBoolean("muted")
+        speed = savedInstanceState.getFloat("speed", 1f)
+        audioId = savedInstanceState.getString("audioId")
+        play = savedInstanceState.getBoolean("play")
+        after = savedInstanceState.getString("after")?.let(::ProfileId)
+        if (video != null) load()
+    }
+
+    fun retry() {
+        after = null
+        load()
+    }
+
+    internal fun select(id: VideoId?) {
+        release()
+        chapters = emptyList()
+        height = null
+        audioId = null
+        tracks = emptyList()
+        speed = 1f
+        muted = false
+        video = id
+        position = 0L
+        play = true
+        after = null
+        failure = null
+        if (id != null) load() else stopSelf()
+    }
+
+    private fun load() {
+        val id = video ?: return
+        release()
+        failure = null
+        loading = scope.launch {
+            when (val result = resolver.resolve(id, height ?: MAX_HEIGHT, after)) {
+                is Extraction.Failure -> failure = result.name
+                is Extraction.Source -> {
+                    if (audioId != null && selectedAudio() == null) {
+                        tracks = youtube.audioTracks(id)
+                        if (selectedAudio() == null) audioId = null
+                    }
+                    startPlayer(result)
+                }
+            }
+        }
+    }
+
+    private fun startPlayer(initial: Extraction.Source) {
+        source = initial
+        val current = createPlayer(this, source, selectedAudio())
+        configure(current)
+        current.setPlaybackSpeed(speed)
+        current.volume = if (muted) 0f else 1f
+        val openPlayer = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        session = MediaSession.Builder(this, current)
+            .setSessionActivity(openPlayer)
+            .build().also { addSession(it) }
+        player = current
+        current.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (player === current && source is Extraction.Hls && audioId == null) {
+                    current.preferOriginalAudio(tracks)
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (player !== current || chapterJob != null || chapters.isNotEmpty()) return
+                chapterJob = scope.launch {
+                    val result = youtube.chapters(source.videoId)
+                    if (player === current) chapters = result.filter { current.duration <= 0 || it.startMs < current.duration }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // Let Media3 finish dispatching the error before releasing it.
+                scope.launch {
+                    yield()
+                    if (player !== current) return@launch
+                    val status = error.httpStatus()
+                    recover(source, status, status?.let { "HTTP $it" } ?: error.errorCodeName)
+                }
+            }
+        })
+        current.seekTo(position)
+        current.playWhenReady = play
+        current.prepare()
+        val progress = PlaybackProgress()
+        scope.launch {
+            while (player === current) {
+                delay(1000)
+                if (player !== current) break
+                val expected = current.playWhenReady &&
+                    current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING)
+                if (progress.stalled(SystemClock.elapsedRealtime(), current.currentPosition, expected)) {
+                    recover(source, null, "PLAYBACK_STALLED", stalled = true)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun recover(source: Extraction.Source, status: Int?, message: String, stalled: Boolean = false) {
+        if (audioId != null && status != 429) {
+            audioId = null
+            notifyUser(R.string.audio_fallback)
+            replace(source)
+        } else if (resolver.canRecover(source, status, stalled)) {
+            after = source.profile
+            load()
+        } else {
+            release()
+            failure = message
+        }
+    }
+
+    fun save(outState: Bundle) {
+        outState.putInt("height", height ?: 0)
+        outState.putFloat("speed", speed)
+        outState.putBoolean("muted", player?.volume == 0f || (player == null && muted))
+        outState.putString("audioId", audioId)
+        outState.putString("video", video?.value)
+        outState.putString("after", after?.value)
+        outState.putLong("position", player?.currentPosition ?: position)
+        outState.putBoolean("play", player?.playWhenReady ?: play)
+    }
+
+    private fun release() {
+        loading?.cancel()
+        switching?.cancel()
+        chapterJob?.cancel()
+        chapterJob = null
+        player?.let {
+            session?.let { active ->
+                removeSession(active)
+                active.release()
+            }
+            session = null
+            muted = it.volume == 0f
+            position = it.currentPosition
+            play = it.playWhenReady
+            player = null
+            it.release()
+        }
+    }
+
+    private fun configure(current: ExoPlayer) {
+        current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguages()
+            .setMinVideoSize(0, height ?: 0)
+            .setMaxVideoSize(Int.MAX_VALUE, height ?: MAX_HEIGHT)
+            .build()
+    }
+
+    internal fun quality(request: Int?) {
+        val current = player ?: return
+        switching?.cancel()
+        if (request == height) return
+        val direct = source as? Extraction.Direct
+        if (direct == null || direct.height == (request ?: MAX_HEIGHT)) {
+            height = request
+            configure(current)
+            return
+        }
+        switching = scope.launch {
+            val result = youtube.extract(direct.videoId, direct.profile, request ?: MAX_HEIGHT)
+            if (result !is Extraction.Direct || (request != null && result.height != request)) {
+                notifyUser(R.string.switch_failed)
+            } else {
+                height = request
+                source = result
+                configure(current)
+                current.stop() // Release the previous decoder before changing frame dimensions.
+                current.setMediaSource(playbackMedia(result, selectedAudio()), current.currentPosition)
+                current.prepare()
+            }
+        }
+    }
+
+    private fun selectedAudio() = tracks.find { it.id == audioId && it.expiresAt > Clock.System.now() }
+
+    internal fun audio(menu: PlayerMenu) {
+        val current = player ?: return
+        if (switching?.isActive == true) return
+        switching = scope.launch {
+            if (tracks.isEmpty() || tracks.first().expiresAt <= Clock.System.now()) {
+                notifyUser(R.string.loading_audio)
+                tracks = youtube.audioTracks(source.videoId)
+            }
+            if (player !== current) return@launch
+            if (tracks.size < 2 && audioId == null) {
+                notifyUser(R.string.no_audio_options)
+                return@launch
+            }
+            val options = listOf(getString(R.string.audio_default)) + tracks.map { it.name }
+            menu.show(R.string.audio_tracks, options, tracks.indexOfFirst { it.id == audioId } + 1) { i ->
+                if (player !== current) return@show
+                val selected = tracks.getOrNull(i - 1)?.id
+                if (audioId != selected) {
+                    audioId = selected
+                    replace(source)
+                }
+            }
+        }
+    }
+
+    private fun replace(result: Extraction.Source) {
+        switching = null
+        release()
+        startPlayer(result)
+    }
+
+    private fun notifyUser(text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+}

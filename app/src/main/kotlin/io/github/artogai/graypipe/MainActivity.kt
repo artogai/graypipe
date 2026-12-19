@@ -1,161 +1,128 @@
 package io.github.artogai.graypipe
 
-import android.content.Intent
+import android.content.*
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
-import android.os.SystemClock
+import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
-import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import io.github.artogai.graypipe.core.*
-import io.github.artogai.graypipe.youtube.YouTubeExtractor
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
-
-private const val MAX_HEIGHT = 1080
-private val resolver: PlaybackResolver by lazy {
-    OrderedPlaybackResolver(YouTubeExtractor(), YouTubeExtractor.playbackProfiles)
-}
+import io.github.artogai.graypipe.core.VideoId
+import io.github.artogai.graypipe.core.YouTubeLink
 
 @UnstableApi
-class MainActivity : ComponentActivity() {
-    private var video by mutableStateOf<VideoId?>(null)
-    private var player by mutableStateOf<ExoPlayer?>(null)
-    private var failure by mutableStateOf<String?>(null)
-    private var loading: Job? = null
-    private var position = 0L
-    private var play = true
-    private var after: ProfileId? = null
+class MainActivity : ComponentActivity(), ServiceConnection {
+    private var playback by mutableStateOf<PlaybackService?>(null)
+    private var shared by mutableStateOf<String?>(null)
+    private var pending: Bundle? = null
+
+    private fun link(intent: Intent) = when (intent.action) {
+        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+        Intent.ACTION_VIEW -> intent.dataString
+        else -> null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val url = link(intent) ?: return
+        setIntent(intent)
+        shared = url
+        pending = null
+        YouTubeLink.parse(url)?.let(::select)
+    }
+
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        val service = (binder as PlaybackService.LocalBinder).playback
+        playback = service
+        val state = pending
+        pending = null
+        if (state != null) service.restore(state)
+        else shared?.let(YouTubeLink::parse)?.let { if (it != service.video) service.select(it) }
+        systemBars()
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+        playback = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val shared = when (intent.action) {
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-            Intent.ACTION_VIEW -> intent.dataString
-            else -> null
-        }
-        if (savedInstanceState == null) {
-            video = shared?.let(YouTubeLink::parse)
-        } else {
-            video = savedInstanceState.getString("video")?.let(::VideoId)
-            position = savedInstanceState.getLong("position")
-            play = savedInstanceState.getBoolean("play")
-            after = savedInstanceState.getString("after")?.let(::ProfileId)
-        }
+        shared = link(intent)
+        pending = savedInstanceState
+        bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL), this, BIND_AUTO_CREATE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                BackHandler(enabled = video != null) { select(null) }
-                if (video == null) {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = androidx.compose.ui.res.colorResource(R.color.playback_red),
+                onPrimary = androidx.compose.ui.graphics.Color.Black,
+                surface = androidx.compose.ui.graphics.Color(0xFF121214),
+            )) {
+                val service = playback ?: return@MaterialTheme
+                BackHandler(enabled = service.video != null, onBack = ::back)
+                if (service.video == null) {
                     LinkScreen(shared, ::select)
                 } else {
-                    PlaybackScreen(player, failure) {
-                        after = null
-                        load()
-                    }
+                    PlaybackScreen(service.player, service.failure, service.chapters, service.height,
+                        { view, player ->
+                            PlayerControls(view, window, player, { service.source }, service::quality,
+                                youtube, service::audio, ::back, ::rotate) { service.speed = it }
+                        }, { select(null) }, service::retry)
                 }
             }
-        }
-    }
-
-    private fun select(id: VideoId?) {
-        if (id == null) release()
-        video = id
-        position = 0L
-        play = true
-        after = null
-        failure = null
-        if (id != null) load()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        if (video != null && failure == null) load()
-    }
-
-    private fun load() {
-        val id = video ?: return
-        release()
-        failure = null
-        loading = lifecycleScope.launch {
-            when (val result = resolver.resolve(id, MAX_HEIGHT, after)) {
-                is Extraction.Failure -> failure = result.name
-                is Extraction.Source -> startPlayer(result)
-            }
-        }
-    }
-
-    private fun startPlayer(source: Extraction.Source) {
-        val current = createPlayer(this, source, MAX_HEIGHT)
-        player = current
-        current.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                // Let Media3 finish dispatching the error before releasing it.
-                lifecycleScope.launch {
-                    yield()
-                    if (player !== current) return@launch
-                    val status = error.httpStatus()
-                    recover(source, status, status?.let { "HTTP $it" } ?: error.errorCodeName)
-                }
-            }
-        })
-        current.seekTo(position)
-        current.playWhenReady = play
-        current.prepare()
-        val progress = PlaybackProgress()
-        lifecycleScope.launch {
-            while (player === current) {
-                delay(1000)
-                if (player !== current) break
-                val expected = current.playWhenReady &&
-                    current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
-                    (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING)
-                if (progress.stalled(SystemClock.elapsedRealtime(), current.currentPosition, expected)) {
-                    recover(source, null, "PLAYBACK_STALLED", stalled = true)
-                    break
-                }
-            }
-        }
-    }
-
-    private fun recover(source: Extraction.Source, status: Int?, message: String, stalled: Boolean = false) {
-        if (resolver.canRecover(source, status, stalled)) {
-            after = source.profile
-            load()
-        } else {
-            release()
-            failure = message
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("video", video?.value)
-        outState.putString("after", after?.value)
-        outState.putLong("position", player?.currentPosition ?: position)
-        outState.putBoolean("play", player?.playWhenReady ?: play)
+        playback?.save(outState)
         super.onSaveInstanceState(outState)
     }
 
-    override fun onStop() {
-        release()
-        super.onStop()
+    override fun onDestroy() {
+        unbindService(this)
+        super.onDestroy()
     }
 
-    private fun release() {
-        loading?.cancel()
-        player?.let {
-            position = it.currentPosition
-            play = it.playWhenReady
-            player = null
-            it.release()
+    private fun select(id: VideoId?) {
+        playback?.select(id)
+        systemBars()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        systemBars()
+    }
+
+    private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun rotate() {
+        requestedOrientation = if (landscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    private fun back() {
+        if (landscape() && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) rotate()
+        else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            select(null)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        systemBars()
+    }
+
+    private fun systemBars() {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (landscape() && playback?.video != null) bars.hide(WindowInsetsCompat.Type.systemBars())
+        else bars.show(WindowInsetsCompat.Type.systemBars())
     }
 }

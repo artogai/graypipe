@@ -7,6 +7,12 @@ import com.metrolist.innertubex.extraction.StreamResolveException.Reason
 import io.github.artogai.graypipe.core.*
 import io.github.artogai.graypipe.core.Extraction.Failure
 import io.ktor.client.HttpClient
+import com.metrolist.innertubex.models.YouTubeClient
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.request.prepareGet
+import io.ktor.utils.io.readBuffer
+import kotlinx.io.readByteArray
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -17,7 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
-class YouTubeExtractor : VideoExtractor {
+class YouTubeExtractor : VideoExtractor, ChapterProvider, AudioTrackProvider, StoryboardProvider {
     companion object {
         val visionOsDirect = ProfileId("visionos-direct")
         val iosProducerHls = ProfileId("ios-producer-hls")
@@ -76,6 +82,47 @@ class YouTubeExtractor : VideoExtractor {
         }
     }
 
+    override suspend fun chapters(videoId: VideoId) = metadata {
+        val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
+        if (response.status.value == 200) parseChapters(response.bodyAsText()) else emptyList()
+    }.orEmpty()
+
+    private suspend fun playerDetails(videoId: VideoId): String? {
+        val visitor = tube.fetchFreshVisitorData() ?: return null
+        val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
+        return if (response.status.value == 200) response.bodyAsText() else null
+    }
+
+    override suspend fun audioTracks(videoId: VideoId) = metadata {
+        playerDetails(videoId)?.let { parseAudioTracks(it, videoId) }
+    }.orEmpty()
+
+    override suspend fun storyboard(videoId: VideoId) = metadata {
+        playerDetails(videoId)?.let { parseStoryboard(it, videoId, ::loadSheet) }
+    }
+
+    private suspend fun loadSheet(url: String) = metadata(timeoutMs = 3500) {
+        http.prepareGet(url).execute { response ->
+            if (response.status.value != 200) return@execute null
+            response.bodyAsChannel().readBuffer(1_000_001).readByteArray().takeIf { it.size in 1..1_000_000 }
+        }
+    }
+
+    private suspend fun <T> metadata(timeoutMs: Long = 8_000, block: suspend () -> T?): T? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (policy.limited()) return@withLock null
+            policy.begin()
+            try {
+                withTimeoutOrNull(timeoutMs) { block() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+        }
+    }
+
     suspend fun close() = withContext(NonCancellable) {
         lock.withLock {
             try {
@@ -117,6 +164,7 @@ internal fun ExtractedStream.toDirect(id: VideoId): Extraction {
         id, YouTubeExtractor.visionOsDirect, video, audioUrl, headers.toMap(),
         height, availableVideoHeights.toList(), expiresAt,
         videoBytes = videoContentLengthBytes, audioBytes = contentLengthBytes,
+        title = mediaMetadata?.title, author = mediaMetadata?.author,
     )
 }
 
@@ -125,5 +173,5 @@ internal fun ExtractedStream.toHls(id: VideoId): Extraction {
     if (videoId != id.value || !mimeType.equals("application/x-mpegURL", ignoreCase = true) ||
         !audioUrl.startsWith("https://") || audioUrl != videoUrl
     ) return Failure.NO_STREAM
-    return Extraction.Hls(id, YouTubeExtractor.iosProducerHls, audioUrl, headers.toMap(), expiresAt)
+    return Extraction.Hls(id, YouTubeExtractor.iosProducerHls, audioUrl, headers.toMap(), expiresAt, mediaMetadata?.title, mediaMetadata?.author)
 }

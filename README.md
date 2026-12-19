@@ -1,9 +1,11 @@
 # GrayPipe
 
 GrayPipe is a minimal YouTube client for Android that requires no sign-in.
-Paste a YouTube video link and tap **Play video**, or share the link to GrayPipe from another app. Use the standard Media3 controls to pause and seek. Back returns to the link field. Playback requires internet access.
+Paste a YouTube video link and tap **Play video**, or share the link to GrayPipe from another app. Tap the video for playback controls. Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. Swipe vertically on the left to adjust brightness for this player or on the right to change device media volume. Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. The speaker mutes just this video. The waveform opens audio tracks. When chapters are available, tap the current chapter name to jump to another one. Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the link field. Playback requires internet access.
 
-This prototype targets public videos on demand. It ignores link timestamps and playlists. Video quality is automatic with a 1080p preference. If both profiles fail, **Retry** starts a new attempt from the saved position.
+Audio continues when the screen is off or GrayPipe is in the background. Use headset buttons or Android media controls to pause and resume. Closing the video or swiping GrayPipe away from recent apps stops playback. Background playback can still use video data.
+
+This prototype targets public videos on demand. It ignores link timestamps and playlists. Auto prefers up to 1080p. The quality menu also offers individual resolutions when available. If both profiles fail, **Retry** starts a new attempt from the saved position.
 
 See [Architecture](architecture.md) for the current milestone, playback flow and testing strategy.
 
@@ -22,7 +24,7 @@ The first Gradle run requires internet access to download dependencies.
 ./gradlew -PjvmOnly test
 ```
 
-The default tests run without contacting YouTube. To check a public video against YouTube explicitly, run the following task. It checks 16 KiB from each direct track, also tests HLS playlists and segment reads with a simulated primary failure. The live tests use real YouTube traffic and do not decode the streams.
+The default tests run without contacting YouTube. To check a public video against YouTube explicitly, run the following task. It checks direct tracks, HLS playlists and segments after a simulated primary failure, chapter discovery, preview images and an alternate audio stream. The live tests use real YouTube traffic and do not decode the streams.
 
 ```sh
 ./gradlew -PjvmOnly :youtube:liveTest

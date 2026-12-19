@@ -129,4 +129,18 @@ class LivePlaybackTest {
             error("HLS $stage failed, HTTP $status, ${e.javaClass.simpleName}")
         }
     }
+
+    @Test
+    fun alternateAudioIsReadable() = runBlocking {
+        val extractor = YouTubeExtractor()
+        try {
+            val tracks = extractor.audioTracks(VideoId("0e3GPea1Tyg"))
+            println("Audio tracks: ${tracks.size}")
+            check(tracks.size > 1)
+            val track = tracks.firstOrNull { it.id.startsWith("ru.") } ?: tracks.first()
+            readTrack(OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build(), track.url, track.headers, "audio")
+        } finally {
+            extractor.close()
+        }
+    }
 }

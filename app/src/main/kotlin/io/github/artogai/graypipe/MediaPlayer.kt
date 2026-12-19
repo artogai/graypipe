@@ -2,6 +2,9 @@ package io.github.artogai.graypipe
 
 import android.content.Context
 import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
+import io.github.artogai.graypipe.core.AudioRendition
+import io.github.artogai.graypipe.core.preferredRendition
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -10,10 +13,12 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.*
+import io.github.artogai.graypipe.core.AudioTrack
 import io.github.artogai.graypipe.core.Extraction
 
 @UnstableApi
@@ -40,32 +45,76 @@ private object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
 }
 
 @UnstableApi
-internal fun createPlayer(context: Context, source: Extraction.Source, maxHeight: Int): ExoPlayer {
-    val http = DefaultHttpDataSource.Factory()
-        .setDefaultRequestProperties(source.headers.filterKeys {
+internal fun createPlayer(context: Context, source: Extraction.Source, audio: AudioTrack?): ExoPlayer {
+    return ExoPlayer.Builder(context)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
+        .build().apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
+            setHandleAudioBecomingNoisy(true)
+            setMediaSource(playbackMedia(source, audio))
+        }
+}
+
+@UnstableApi
+internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?): androidx.media3.exoplayer.source.MediaSource {
+    fun item(url: String) = MediaItem.Builder()
+        .setUri(url)
+        .setMediaId(source.videoId.value)
+        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(source.title)
+            .setArtist(source.author)
+            .build())
+        .build()
+
+    fun http(headers: Map<String, String>) = DefaultHttpDataSource.Factory()
+        .setDefaultRequestProperties(headers.filterKeys {
             !it.equals("Range", true) && !it.equals("Accept-Encoding", true)
         })
-    val media = when (source) {
-        is Extraction.Direct -> {
-            fun track(url: String, bytes: Long?) = ProgressiveMediaSource.Factory(
-                DataSource.Factory {
-                    val upstream = http.createDataSource()
-                    if (bytes != null && bytes > 0) RangeDataSource(upstream, bytes) else upstream
-                },
-            ).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(MediaItem.fromUri(url))
 
-            MergingMediaSource(track(source.videoUrl, source.videoBytes), track(source.audioUrl, source.audioBytes))
+    fun track(url: String, bytes: Long?, headers: Map<String, String>) = ProgressiveMediaSource.Factory(
+        DataSource.Factory {
+            val upstream = http(headers).createDataSource()
+            if (bytes != null && bytes > 0) RangeDataSource(upstream, bytes) else upstream
+        },
+    ).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(item(url))
+
+    val alternate = audio?.let { track(it.url, it.bytes, it.headers) }
+    return when (source) {
+        is Extraction.Direct -> MergingMediaSource(
+            track(source.videoUrl, source.videoBytes, source.headers),
+            alternate ?: track(source.audioUrl, source.audioBytes, source.headers),
+        )
+        is Extraction.Hls -> {
+            val hls = HlsMediaSource.Factory(http(source.headers))
+                .setLoadErrorHandlingPolicy(MediaLoadPolicy)
+                .createMediaSource(item(source.manifestUrl))
+            if (alternate == null) hls
+            else MergingMediaSource(FilteringMediaSource(hls, C.TRACK_TYPE_VIDEO), alternate)
         }
-        is Extraction.Hls -> HlsMediaSource.Factory(http)
-            .setLoadErrorHandlingPolicy(MediaLoadPolicy)
-            .createMediaSource(MediaItem.fromUri(source.manifestUrl))
     }
-    return ExoPlayer.Builder(context).build().apply {
-        setAudioAttributes(AudioAttributes.DEFAULT, true)
-        setHandleAudioBecomingNoisy(true)
-        trackSelectionParameters = trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
-            .build()
-        setMediaSource(media)
+}
+
+// Avoid Media3's device-language tie breaker when a manifest contains several audio groups.
+@UnstableApi
+internal fun ExoPlayer.preferOriginalAudio(tracks: androidx.media3.common.Tracks) {
+    val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+    if (groups.sumOf { it.length } < 2) return
+    val candidates = groups.flatMap { group ->
+        (0 until group.length).filter { group.isTrackSupported(it) }.map { group to it }
     }
+    val index = preferredRendition(candidates.map { (group, i) ->
+        val format = group.getTrackFormat(i)
+        AudioRendition(
+            original = format.label?.contains(Regex("""\boriginal\b""", RegexOption.IGNORE_CASE)) == true,
+            dubbed = format.roleFlags and C.ROLE_FLAG_DUB != 0,
+            main = format.roleFlags and C.ROLE_FLAG_MAIN != 0,
+            default = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
+        )
+    }) ?: return
+    val (group, i) = candidates[index]
+    val selection = TrackSelectionOverride(group.mediaTrackGroup, i)
+    if (trackSelectionParameters.overrides[group.mediaTrackGroup] == selection) return
+    trackSelectionParameters = trackSelectionParameters.buildUpon().setOverrideForType(selection).build()
 }
