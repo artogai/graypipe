@@ -13,7 +13,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -50,28 +53,35 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
     LaunchedEffect(list, page, problem, endVisible, list.manual) {
         if (more && endVisible && problem == null && !list.manual) list.fetch(api)
     }
-    LazyColumn(modifier = Modifier.widthIn(max = 620.dp), state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
-        page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
-        items(page?.items.orEmpty(), key = { it.key }, contentType = { it is Channel }) { row ->
-            when (row) {
-                is Channel -> ChannelRow(row) { visit?.invoke(row) }
-                is SearchVideo -> VideoRow(row, { play(row.id) }, visit)
+    BoxWithConstraints(Modifier.widthIn(max = 620.dp)) {
+        // Keep two title lines and the metadata readable as system text grows.
+        val available = maxWidth - 24.dp
+        val minHeight = (if (visit == null) 56.dp else 74.dp) * LocalDensity.current.fontScale
+        val previewWidth = maxOf(available * .44f, minHeight * (16f / 9))
+            .takeIf { it <= available * .50f }
+        LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
+            page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
+            items(page?.items.orEmpty(), key = { it.key }, contentType = { it is Channel }) { row ->
+                when (row) {
+                    is Channel -> ChannelRow(row) { visit?.invoke(row) }
+                    is SearchVideo -> VideoRow(row, previewWidth, { play(row.id) }, visit)
+                }
             }
-        }
-        item {
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                when {
-                    problem != null -> {
-                        Text(stringResource(when (problem) {
-                            SearchProblem.RATE_LIMIT -> R.string.rate_limit
-                            SearchProblem.NETWORK -> R.string.network_failure
-                            SearchProblem.FORMAT -> R.string.search_failed
-                        }))
-                        TextButton(onClick = { list.problem = null; list.manual = false }) { Text(stringResource(R.string.retry)) }
+            item {
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    when {
+                        problem != null -> {
+                            Text(stringResource(when (problem) {
+                                SearchProblem.RATE_LIMIT -> R.string.rate_limit
+                                SearchProblem.NETWORK -> R.string.network_failure
+                                SearchProblem.FORMAT -> R.string.search_failed
+                            }))
+                            TextButton(onClick = { list.problem = null; list.manual = false }) { Text(stringResource(R.string.retry)) }
+                        }
+                        more && list.manual -> TextButton(onClick = { list.manual = false }) { Text(stringResource(R.string.load_more)) }
+                        more -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        page.items.isEmpty() -> Text(stringResource(R.string.no_results))
                     }
-                    more && list.manual -> TextButton(onClick = { list.manual = false }) { Text(stringResource(R.string.load_more)) }
-                    more -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    page.items.isEmpty() -> Text(stringResource(R.string.no_results))
                 }
             }
         }
@@ -106,26 +116,45 @@ private fun Detail(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun VideoRow(video: SearchVideo, open: () -> Unit, visit: ((Channel) -> Unit)?) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth(.44f).aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp))) {
-            Thumbnail(video.image, Modifier.matchParentSize())
-            val label = if (video.live) stringResource(R.string.live) else video.duration
-            if (label != null) {
-                Text(label, Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                    .background(if (video.live) Color(0xFFBC142B) else Color.Black.copy(.84f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
-            }
+private fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: ((Channel) -> Unit)?) {
+    val modifier = Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 7.dp)
+    if (width == null) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VideoPreview(video, Modifier.fillMaxWidth())
+            VideoInfo(video, visit, Modifier.fillMaxWidth(), stacked = true)
         }
-        Column(Modifier.weight(1f)) {
-            Text(video.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val channel = video.channel
-            if (channel != null && visit != null) {
-                Detail(channel.title, Modifier.clickable { visit(channel) }.padding(vertical = 4.dp))
-            } else if (visit != null) video.author?.let { Detail(it, Modifier.padding(vertical = 4.dp)) }
-            video.detail?.let { Detail(it) }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VideoPreview(video, Modifier.width(width))
+            VideoInfo(video, visit, Modifier.weight(1f).height(width * (9f / 16)))
         }
+    }
+}
+
+@Composable
+private fun VideoPreview(video: SearchVideo, modifier: Modifier) {
+    Box(modifier.aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp))) {
+        Thumbnail(video.image, Modifier.matchParentSize())
+        val label = if (video.live) stringResource(R.string.live) else video.duration
+        if (label != null) {
+            Text(label, Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                .background(if (video.live) Color(0xFFBC142B) else Color.Black.copy(.84f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 1.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun VideoInfo(video: SearchVideo, visit: ((Channel) -> Unit)?, modifier: Modifier, stacked: Boolean = false) {
+    Column(modifier, verticalArrangement = Arrangement.Center) {
+        // Measure the channel and date first. Ellipsize the title within the remaining space.
+        val title = if (stacked) Modifier else Modifier.weight(1f, fill = false)
+        Text(video.title, title, style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val channel = video.channel
+        if (channel != null && visit != null) {
+            Detail(channel.title, Modifier.clickable { visit(channel) }.padding(top = 3.dp))
+        } else if (visit != null) video.author?.let { Detail(it, Modifier.padding(top = 3.dp)) }
+        video.detail?.let { Detail(it) }
     }
 }
