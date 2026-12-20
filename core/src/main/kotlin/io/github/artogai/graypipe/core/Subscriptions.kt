@@ -42,6 +42,8 @@ data class ChannelUpdate(
     val videos: List<Publication>,
     val reconciled: Boolean,
     val atom: AtomStatus = AtomStatus.OK,
+    /** Videos to drop from the feed, such as scheduled streams that an earlier version saved. */
+    val withdrawn: List<VideoId> = emptyList(),
 )
 
 interface SubscriptionStore {

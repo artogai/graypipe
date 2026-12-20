@@ -61,6 +61,9 @@ interface FeedDao {
 
     @Upsert suspend fun save(rows: List<Upload>)
 
+    @Query("DELETE FROM videos WHERE creator = :id AND videoId IN (:ids)")
+    suspend fun forget(id: String, ids: List<String>)
+
     @Query("DELETE FROM videos WHERE published < :before")
     suspend fun prune(before: Long)
 }
@@ -115,6 +118,7 @@ class RoomSubscriptions(private val db: SubscriptionDatabase) : SubscriptionStor
                         time, item.exact || prior?.exact == true).takeUnless { it == prior }
                 }
                 if (changes.isNotEmpty()) dao.save(changes)
+                if (update.withdrawn.isNotEmpty()) dao.forget(row.creator, update.withdrawn.map { it.value })
             }
             dao.update(row.copy(checked = subscription.checked, next = subscription.next, failures = subscription.failures,
                 latest = subscription.latest, reconciled = subscription.reconciled))

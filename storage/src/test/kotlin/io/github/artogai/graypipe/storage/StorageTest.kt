@@ -241,4 +241,19 @@ class StorageTest {
             assertEquals("b", store.videos.first().single().video.channel?.id)
         } finally { db.close() }
     }
+
+    // A scheduled stream saved before upcoming entries were filtered stays until the feed withdraws it.
+    @Test
+    fun withdrawnVideosLeaveTheFeed() = runBlocking {
+        val db = open()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf(a))
+            val sub = store.channels.first().single()
+            store.save(sub.copy(checked = now), ChannelUpdate(a, listOf(video(a, now, "kept"), video(a, now - 1, "soon")), false))
+            val soon = store.videos.first().single { it.video.title == "soon" }.video.id
+            store.save(sub.copy(checked = now), ChannelUpdate(a, emptyList(), false, withdrawn = listOf(soon)))
+            assertEquals(listOf("kept"), store.videos.first().map { it.video.title })
+        } finally { db.close() }
+    }
 }

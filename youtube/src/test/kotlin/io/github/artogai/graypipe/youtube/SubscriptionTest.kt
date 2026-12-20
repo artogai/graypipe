@@ -223,4 +223,44 @@ class SubscriptionTest {
             client.close()
         }
     }
+
+    // Atom lists scheduled streams and premieres with no views. The Videos tab omits them.
+    @Test
+    fun skipsScheduledStreamsThatTheVideosTabOmits() = runBlocking {
+        val upcoming = """<entry><yt:videoId>upcoming001</yt:videoId><yt:channelId>${channel.id}</yt:channelId>
+        <title>Live in two days</title><published>2026-11-07T04:23:00+00:00</published>
+        <media:group><media:community><media:statistics views="0"/></media:community></media:group></entry></feed>"""
+        val xml = feed().replace("</feed>", upcoming)
+        val routes = mutableListOf<String>()
+        val client = HttpClient(OkHttp) {
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        val route = chain.request().url.encodedPath
+                        routes += route
+                        val page = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{
+                          "richGridRenderer":{"contents":[]}}}}]}}}"""
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                            .body((if (route == "/feeds/videos.xml") xml else page).toResponseBody()).build()
+                    }
+                }
+            }
+            install(ContentNegotiation) { json() }
+        }
+        val source = YouTubeFeed(client, ApiPolicy(), pause = {})
+        try {
+            // A new entry loads the Videos tab, which does not list the stream.
+            val update = source.load(Subscription(channel, 1), emptyList())
+            assertEquals(listOf("abcdefghijk"), update.videos.map { it.video.id.value })
+            assertEquals(listOf(VideoId("upcoming001")), update.withdrawn)
+            // Without a browse call the entry is still left out.
+            val latest = Instant.parse("2026-11-07T04:23:00Z").toEpochMilli()
+            val quiet = source.load(Subscription(channel, 1, latest = latest, reconciled = System.currentTimeMillis()), emptyList())
+            assertEquals(listOf("abcdefghijk"), quiet.videos.map { it.video.id.value })
+            assertEquals(listOf(VideoId("upcoming001")), quiet.withdrawn)
+        } finally {
+            source.close()
+            client.close()
+        }
+    }
 }

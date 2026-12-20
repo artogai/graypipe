@@ -93,12 +93,23 @@ internal class YouTubeFeed(
                 atom = if (e.problem == SearchProblem.FORMAT) AtomStatus.REJECTED else AtomStatus.MISSING
                 null
             }
+            // Atom lists scheduled streams and premieres among uploads, with no views. The Videos tab
+            // omits them, so keep an unwatched entry only when that tab confirms it as an upload.
+            val unwatched = rss?.videos.orEmpty().filter { it.video.detail == "0 views" }.map { it.video.id }.toSet()
+            fun atomOnly(update: ChannelUpdate) = update.copy(
+                videos = update.videos.filter { it.video.id !in unwatched }, withdrawn = unwatched.toList())
             if (rateLimitUntil() > initialLimit) {
-                return@withContext rss ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
+                return@withContext rss?.let(::atomOnly) ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
             }
             val author = rss?.channel ?: channel
-            val changed = rss == null || rss.videos.any { it.published > subscription.latest }
-            if (rss != null && !changed && now - subscription.reconciled < reconcileEvery(channel.id)) return@withContext rss
+            // An unwatched entry asks for the Videos tab once. Repeating it would browse on every pass
+            // while a stream waits to start.
+            val changed = rss == null || rss.videos.any {
+                it.published > subscription.latest && (it.video.id !in unwatched || it.published > subscription.reconciled)
+            }
+            if (rss != null && !changed && now - subscription.reconciled < reconcileEvery(channel.id)) {
+                return@withContext atomOnly(rss)
+            }
             val seeded = if (author.image == null) emptyList() else datedUploads(seed, now)
             val page = if (seeded.isNotEmpty() && rss != null) {
                 ChannelUpdate(author, seeded, true, atom)
@@ -114,7 +125,7 @@ internal class YouTubeFeed(
                 }
             } catch (e: SearchFailure) {
                 if (rss == null) throw e
-                return@withContext rss
+                return@withContext atomOnly(rss)
             }
             val exact = rss?.videos.orEmpty().associateBy { it.video.id }
             val known = seed.associateBy { it.id }
@@ -122,8 +133,11 @@ internal class YouTubeFeed(
                 val match = exact[item.video.id]
                 if (match == null) item else Publication(item.video, match.published)
             }
-            val additional = exact.values.map { it.copy(video = known[it.video.id] ?: it.video) }
-            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true, atom)
+            val listed = page.videos.map { it.video.id }.toSet()
+            val additional = exact.values.filter { it.video.id !in unwatched }
+                .map { it.copy(video = known[it.video.id] ?: it.video) }
+            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true, atom,
+                withdrawn = (unwatched - listed).toList())
         }
 }
 
