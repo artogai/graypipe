@@ -32,9 +32,14 @@ data class Channel(
 data class SearchVideo(
     val id: VideoId, override val title: String, override val image: String?,
     val author: String?, val channel: Channel?, val duration: String?, val live: Boolean, val detail: String?,
+    /** A scheduled stream or premiere. It cannot play until it starts. */
+    val upcoming: Boolean = false,
 ) : SearchItem {
     override val key get() = "video:${id.value}"
 }
+
+/** Search language and country. Unset fields follow the device. */
+data class SearchRegion(val language: String? = null, val country: String? = null)
 
 data class SearchPage(
     val items: List<SearchItem>, val next: String?, val correction: String? = null,

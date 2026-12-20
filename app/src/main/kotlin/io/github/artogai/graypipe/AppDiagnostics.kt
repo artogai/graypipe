@@ -33,8 +33,6 @@ internal object AppDiagnostics {
         writer.execute { recordExitReasons(context) }
     }
 
-    fun read(): String = writer.submit<String> { log.read() }.get()
-
     // Android 11+ keeps why earlier processes ended: crash, ANR, low memory, user or system stop.
     private fun recordExitReasons(context: Context) {
         if (Build.VERSION.SDK_INT < 30) return

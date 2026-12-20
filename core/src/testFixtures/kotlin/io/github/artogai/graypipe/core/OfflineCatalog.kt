@@ -19,6 +19,7 @@ class OfflineCatalog(
     private val shorts = listOf(videos.first().copy(id = VideoId("orbitclip01"), title = "Quick launch", duration = null))
     private val broadcast = streams.first().copy(id = VideoId("radiolive01"), title = "Radio broadcast",
         channel = radio, author = radio.title)
+    private val soon = broadcast.copy(id = VideoId("radiosoon01"), title = "Next broadcast", live = false, upcoming = true)
     private val playable = videos + streams + shorts + broadcast
 
     override val search get() = this
@@ -39,7 +40,7 @@ class OfflineCatalog(
                 onBrowse(feed.copy(tab = tab))
                 when (tab) {
                     ChannelTab.VIDEOS -> videos
-                    ChannelTab.LIVE -> streams + broadcast
+                    ChannelTab.LIVE -> streams + broadcast + soon
                     ChannelTab.SHORTS -> shorts
                 }.filter { it.channel?.id == feed.channel.id }
             }
@@ -56,6 +57,7 @@ class OfflineCatalog(
     }
 
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
+        if (videoId == soon.id) return Extraction.Failure.UPCOMING
         val video = playable.first { it.id == videoId }
         return Extraction.Combined(videoId, profile, mediaUrl, emptyMap(), null, null, video.title, video.author)
     }

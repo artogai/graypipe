@@ -38,7 +38,8 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
 
 /** Application-wide dependencies. Activities and services read them through [graph]. */
 internal class AppGraph(app: Application) {
-    val catalog = Flavor.catalog()
+    val settings = SettingsStore(app)
+    val catalog = Flavor.catalog { settings.value.region }
     val network = Flavor.network(app)
     // Demotions apply across videos for the lifetime of the process.
     val profileHistory = ProfileHistory()

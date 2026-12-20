@@ -37,6 +37,7 @@ class PlaybackControllerTest {
     private class FakeCatalog : VideoCatalog {
         var extractor: suspend (ProfileId, Int) -> Extraction = { _, _ -> Extraction.Failure.NO_STREAM }
         var tracks: List<AudioTrack>? = emptyList()
+        var lookups = 0
         val extractions = mutableListOf<Pair<ProfileId, Int>>()
         var invalidations = 0
         var discards = 0
@@ -48,7 +49,7 @@ class PlaybackControllerTest {
             return extractor(profile, maxHeight)
         }
         override suspend fun watchInfo(videoId: VideoId): WatchInfo? = null
-        override suspend fun audioTracks(videoId: VideoId) = tracks
+        override suspend fun audioTracks(videoId: VideoId) = tracks.also { lookups++ }
         override suspend fun captions(videoId: VideoId): List<CaptionTrack>? = emptyList()
         override suspend fun storyboard(videoId: VideoId): Storyboard? = null
         override suspend fun invalidateDetails(videoId: VideoId) { invalidations++ }
@@ -79,6 +80,7 @@ class PlaybackControllerTest {
     private fun track(id: String) = AudioTrack(id, id, "audio-$id", null, emptyMap(), future)
 
     private val scopes = mutableListOf<CoroutineScope>()
+    private var preferences = PlaybackPreferences()
 
     // Unlike backgroundScope, this work counts for advanceUntilIdle.
     private fun test(body: suspend TestScope.() -> Unit) = runTest {
@@ -94,7 +96,48 @@ class PlaybackControllerTest {
         elapsed = { testScheduler.currentTime },
         now = { Instant.fromEpochMilliseconds(0) },
         notify = { notices += it },
+        preferences = { preferences },
     )
+
+    @Test
+    fun autoQualityFollowsThePreferenceForTheNextVideo() = test {
+        catalog.extractor = { profile, height -> direct(profile, height) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        preferences = PlaybackPreferences(autoHeight = 720)
+        playback.select(video)
+        runCurrent()
+        assertEquals(listOf(a to 1080, a to 720), catalog.extractions)
+        assertEquals(720, players.last().start.autoHeight)
+    }
+
+    // The default keeps the original audio and starts without a lookup.
+    @Test
+    fun localAudioPreferenceStartsWithADubInThatLanguage() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.tracks = listOf(AudioTrack("en.4", "English original", "en", null, emptyMap(), future, original = true),
+            AudioTrack("ru.3", "Russian", "ru", null, emptyMap(), future))
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        assertNull(players.last().audio)
+        assertEquals(0, catalog.lookups)
+        preferences = PlaybackPreferences(audioLanguage = "ru")
+        playback.select(video)
+        runCurrent()
+        assertEquals("ru.3", players.last().audio?.id)
+        // A recovery keeps the choice without another lookup, and a manual choice wins.
+        playback.selectAudio(null)
+        players.last().events.failed(PlaybackProblem.DECODER, "DECODER")
+        runCurrent()
+        assertNull(players.last().audio)
+        assertEquals(1, catalog.lookups)
+        preferences = PlaybackPreferences(audioLanguage = "en")
+        playback.select(video)
+        runCurrent()
+        assertNull(players.last().audio)
+    }
 
     @Test
     fun lateQualityResultCannotTouchTheReplacementPlayer() = test {

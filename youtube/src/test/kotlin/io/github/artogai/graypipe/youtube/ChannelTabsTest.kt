@@ -43,7 +43,8 @@ class ChannelTabsTest {
         assertTrue(page.items.isEmpty())
     }
 
-    @Test fun filtersAnnouncementsAndKeepsLiveAndReplay() {
+    // Announcements stay in the list, marked, so a setting can show them.
+    @Test fun marksAnnouncementsAndKeepsLiveAndReplay() {
         fun card(id: String, text: String, style: String) = """{"lockupViewModel":{
             "contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
             "metadata":{"lockupMetadataViewModel":{"title":{"content":"Example"}}},
@@ -55,8 +56,10 @@ class ChannelTabsTest {
             """{"videoRenderer":{"videoId":"abcdefghijl","title":{"simpleText":"Soon"},"upcomingEventData":{}}}""",
         )
         val videos = parseSearch(menu(tab("streams", items.joinToString())), live).items.filterIsInstance<SearchVideo>()
-        assertEquals(listOf(true, false), videos.map { it.live })
-        assertEquals("1:02:00", videos.last().duration)
+        assertEquals(listOf(true, false, false, true), videos.map { it.upcoming })
+        assertEquals(listOf(false, true, false, false), videos.map { it.live })
+        assertEquals("1:02:00", videos[2].duration)
+        assertNull(videos[0].duration)
     }
 
     @Test fun shortContinuationUsesOrdinaryVideoIdsOnlyOnShortsTab() {

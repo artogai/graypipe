@@ -10,7 +10,18 @@ class AudioTrack(
     val bytes: Long?,
     val headers: Map<String, String>,
     val expiresAt: Instant,
-)
+    /** The track Direct sources play, as opposed to a dub. */
+    val original: Boolean = false,
+) {
+    /** YouTube track IDs start with the language, as in "en-US.4" or "ru.3". */
+    val language get() = id.substringBefore('.').substringBefore('-').lowercase()
+}
+
+/** A dub in [language], unless the original is already in that language. */
+fun localDub(tracks: List<AudioTrack>, language: String): AudioTrack? {
+    val local = tracks.filter { it.language == language.lowercase() }
+    return if (local.any { it.original }) null else local.firstOrNull()
+}
 
 fun interface AudioTrackProvider {
     /** Null when the lookup failed, empty when the video has no alternate audio. */

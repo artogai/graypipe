@@ -16,6 +16,7 @@ internal fun visionManifest(body: String, id: VideoId): Extraction {
     when (status) {
         "OK" -> Unit
         "LOGIN_REQUIRED", "AGE_CHECK_REQUIRED", "CONTENT_CHECK_REQUIRED" -> return Failure.RESTRICTED
+        "LIVE_STREAM_OFFLINE" -> return Failure.UPCOMING
         else -> {
             val reason = root["playabilityStatus"]?.jsonObject?.get("reason")?.jsonPrimitive?.content
             Diagnostics.info("extract",

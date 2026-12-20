@@ -21,11 +21,17 @@ internal val ChannelTab.browseParams: String get() = when (this) {
     ChannelTab.SHORTS -> "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"
 }
 
-internal class YouTubeSearch(private val http: HttpClient, private val policy: ApiPolicy) : SearchProvider {
+internal class YouTubeSearch(
+    private val http: HttpClient,
+    private val policy: ApiPolicy,
+    private val region: () -> SearchRegion = { SearchRegion() },
+) : SearchProvider {
     private val web = InnerTube(http)
     private val pages = Mutex()
-    private fun locale() = Locale.getDefault().let {
-        YouTubeLocale(it.country.ifBlank { "US" }, it.language.ifBlank { "en" })
+    // Read the device locale on each request, so an unset choice follows system changes.
+    private fun locale() = Locale.getDefault().let { device ->
+        val chosen = region()
+        YouTubeLocale(chosen.country ?: device.country.ifBlank { "US" }, chosen.language ?: device.language.ifBlank { "en" })
     }
 
     fun close() = web.close()

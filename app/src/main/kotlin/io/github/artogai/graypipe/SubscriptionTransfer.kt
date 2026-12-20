@@ -3,7 +3,8 @@ package io.github.artogai.graypipe
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
-import androidx.compose.foundation.layout.Box
+import android.widget.Toast
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -14,12 +15,18 @@ import io.github.artogai.graypipe.core.Diagnostics
 import io.github.artogai.graypipe.youtube.SubscriptionFiles
 import kotlinx.coroutines.*
 
+/** Import and export rows of the settings screen. */
 @Composable
-internal fun SubscriptionMenu(channels: List<Channel>, model: SubscriptionModel) {
-    val resolver = LocalContext.current.contentResolver
+internal fun SubscriptionTransfer(model: SubscriptionModel) {
+    val channels by model.channels.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val message by model.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); model.message.value = null }
+    }
+    val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(emptyList<Channel>()) }
-    var menu by remember { mutableStateOf(false) }
     val read = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             try {
@@ -37,7 +44,7 @@ internal fun SubscriptionMenu(channels: List<Channel>, model: SubscriptionModel)
                     }
                     SubscriptionFiles.decode(bytes)
                 }
-                val ids = channels.mapTo(mutableSetOf()) { it.id }
+                val ids = channels.orEmpty().mapTo(mutableSetOf()) { it.id }
                 pending = imported.filterNot { it.id in ids }
                 if (pending.isEmpty()) model.message.value = R.string.already_imported
             } catch (e: Exception) {
@@ -52,7 +59,7 @@ internal fun SubscriptionMenu(channels: List<Channel>, model: SubscriptionModel)
             try {
                 withContext(Dispatchers.IO) {
                     checkNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                        it.write(SubscriptionFiles.encode(channels))
+                        it.write(SubscriptionFiles.encode(channels.orEmpty()))
                     }
                 }
                 model.message.value = R.string.exported
@@ -63,30 +70,9 @@ internal fun SubscriptionMenu(channels: List<Channel>, model: SubscriptionModel)
             }
         }
     }
-    val diagnostics = rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    checkNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(AppDiagnostics.read()) }
-                }
-                model.message.value = R.string.diagnostics_exported
-            } catch (e: Exception) {
-                ensureActive()
-                model.message.value = R.string.export_failed_generic
-            }
-        }
-    }
-    Box {
-        Action(R.drawable.ic_more, R.string.manage_channels) { menu = true }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.import_channels)) },
-                onClick = { menu = false; read.launch(arrayOf("*/*")) })
-            DropdownMenuItem(text = { Text(stringResource(R.string.export_channels)) }, enabled = channels.isNotEmpty(),
-                onClick = { menu = false; write.launch("graypipe-subscriptions.json") })
-            // Logs hold no video or channel identities and no signed links.
-            DropdownMenuItem(text = { Text(stringResource(R.string.export_diagnostics)) },
-                onClick = { menu = false; diagnostics.launch("graypipe-diagnostics.txt") })
-        }
+    Entry(stringResource(R.string.import_channels), null) { read.launch(arrayOf("*/*")) }
+    Entry(stringResource(R.string.export_channels), null, enabled = !channels.isNullOrEmpty()) {
+        write.launch("graypipe-subscriptions.json")
     }
     if (pending.isNotEmpty()) AlertDialog(
         onDismissRequest = { pending = emptyList() },

@@ -91,6 +91,7 @@ class PlaybackService : MediaSessionService() {
                 Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
             },
             log = { Diagnostics.info("playback", it) },
+            preferences = { graph.settings.value.playback() },
         )
         scope.launch {
             playback.state.collect { state ->

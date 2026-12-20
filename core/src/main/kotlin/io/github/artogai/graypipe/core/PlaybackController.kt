@@ -58,7 +58,7 @@ fun interface PlayerHost {
 }
 
 data class PlaybackFailure(val kind: Kind, val detail: String? = null) {
-    enum class Kind { NETWORK, RATE_LIMITED, ATTESTATION, RESTRICTED, DECODER, UNAVAILABLE }
+    enum class Kind { NETWORK, RATE_LIMITED, ATTESTATION, RESTRICTED, DECODER, UNAVAILABLE, UPCOMING }
     val retryable get() = kind != Kind.RATE_LIMITED
 
     companion object {
@@ -66,6 +66,7 @@ data class PlaybackFailure(val kind: Kind, val detail: String? = null) {
             Failure.NETWORK -> PlaybackFailure(Kind.NETWORK)
             Failure.RATE_LIMITED -> PlaybackFailure(Kind.RATE_LIMITED)
             Failure.RESTRICTED -> PlaybackFailure(Kind.RESTRICTED)
+            Failure.UPCOMING -> PlaybackFailure(Kind.UPCOMING)
             else -> PlaybackFailure(Kind.UNAVAILABLE, failure.name)
         }
     }
@@ -73,8 +74,16 @@ data class PlaybackFailure(val kind: Kind, val detail: String? = null) {
 
 enum class PlaybackNotice { AUDIO_FALLBACK, SWITCH_FAILED }
 
-data class PlaybackSettings(val profiles: List<ProfileId>, val lastResort: ProfileId? = null, val autoHeight: Int = 1080) {
-    init { require(profiles.isNotEmpty() && autoHeight > 0) }
+data class PlaybackSettings(val profiles: List<ProfileId>, val lastResort: ProfileId? = null) {
+    init { require(profiles.isNotEmpty()) }
+}
+
+/**
+ * Viewer choices, read when each video starts. The defaults keep the behavior from before settings existed.
+ * [audioLanguage] asks for a dub in that language when the original is in another one.
+ */
+data class PlaybackPreferences(val autoHeight: Int = 1080, val audioLanguage: String? = null) {
+    init { require(autoHeight > 0) }
 }
 
 data class PlaybackState(
@@ -133,6 +142,7 @@ class PlaybackController(
     private val now: () -> Instant = { Clock.System.now() },
     private val notify: (PlaybackNotice) -> Unit = {},
     private val log: (String) -> Unit = {},
+    private val preferences: () -> PlaybackPreferences = { PlaybackPreferences() },
 ) {
     private val published = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = published.asStateFlow()
@@ -155,6 +165,8 @@ class PlaybackController(
     private var attemptStart = 0L
     private var muted = false
     private var selectedAudioId: String? = null
+    // Set once the viewer or the language preference has chosen the audio for this video.
+    private var audioDecided = false
     private var tracks = emptyList<AudioTrack>()
     private var position = 0L
     private var play = true
@@ -175,6 +187,7 @@ class PlaybackController(
         captions = CaptionState(catalog)
         publish { PlaybackState(video = id) }
         selectedAudioId = null
+        audioDecided = false
         tracks = emptyList()
         speed = 1f
         muted = false
@@ -196,6 +209,7 @@ class PlaybackController(
         muted = snapshot.muted
         speed = snapshot.speed
         selectedAudioId = snapshot.audioId
+        audioDecided = true
         play = snapshot.play
         val saved = snapshot.profiles
         if (saved.size == profiles.size && saved.toSet() == profiles.toSet()) profiles = saved
@@ -291,9 +305,18 @@ class PlaybackController(
                     }
                     stage = "resolve"
                     trace("stage=resolve")
-                    val resolved = resolver().resolve(id, current.height ?: settings.autoHeight, startAt)
+                    val resolved = resolver().resolve(id, current.height ?: preferences().autoHeight, startAt)
                     if (resolved is Extraction.Source) {
-                        if (resolved is Extraction.Hls && resolved.live) selectedAudioId = null
+                        val live = resolved is Extraction.Hls && resolved.live
+                        if (live) selectedAudioId = null
+                        val language = preferences().audioLanguage
+                        if (language != null && !audioDecided && !live) {
+                            // Dubs are known only from the details lookup. Menus reuse its result later.
+                            stage = "audio"
+                            audioDecided = true
+                            tracks = catalog.audioTracks(id).orEmpty()
+                            selectedAudioId = localDub(tracks, language)?.id
+                        }
                         if (selectedAudioId != null && selectedAudio() == null) {
                             stage = "audio"
                             tracks = catalog.audioTracks(id).orEmpty()
@@ -378,7 +401,7 @@ class PlaybackController(
         val live = (initial as? Extraction.Hls)?.live == true
         trace("prepare profile=${initial.profile.value} positionMs=$position live=$live")
         val attempt = Attempt(initial)
-        val start = PlayerStart(if (live) 0L else position, play, speed, muted, current.height, settings.autoHeight)
+        val start = PlayerStart(if (live) 0L else position, play, speed, muted, current.height, preferences().autoHeight)
         val handle = players.create(initial, selectedAudio(), start, attempt)
         attempt.handle = handle
         publish { copy(player = handle, page = initial) }
@@ -489,14 +512,14 @@ class PlaybackController(
         switching?.cancel()
         if (request == current.height) return
         val fixed = original.fixedHeight
-        if (fixed == null || fixed == (request ?: settings.autoHeight)) {
+        if (fixed == null || fixed == (request ?: preferences().autoHeight)) {
             publish { copy(height = request) }
-            handle.constrain(request, settings.autoHeight)
+            handle.constrain(request, preferences().autoHeight)
             return
         }
         switching = scope.launch {
             val started = elapsed()
-            val result = catalog.extract(original.videoId, original.profile, request ?: settings.autoHeight)
+            val result = catalog.extract(original.videoId, original.profile, request ?: preferences().autoHeight)
             val outcome = (result as? Failure)?.name ?: "OK"
             trace("quality profile=${original.profile.value} outcome=$outcome elapsedMs=${elapsed() - started}")
             // A recovery may have replaced the player or its source in the meantime.
@@ -507,7 +530,7 @@ class PlaybackController(
             } else {
                 publish { copy(height = request) }
                 source = result
-                handle.constrain(request, settings.autoHeight)
+                handle.constrain(request, preferences().autoHeight)
                 handle.switchTo(result, selectedAudio())
             }
         }
@@ -534,6 +557,7 @@ class PlaybackController(
         val playing = source ?: return
         if (current.player == null || selectedAudioId == id) return
         selectedAudioId = id
+        audioDecided = true
         replace(playing)
     }
 

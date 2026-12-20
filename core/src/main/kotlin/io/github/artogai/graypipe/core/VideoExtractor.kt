@@ -73,6 +73,8 @@ sealed interface Extraction {
     ) : Source
 
     enum class Failure : Extraction {
-        UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NO_STREAM, RESTRICTED, NETWORK, RATE_LIMITED, UNKNOWN
+        UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NO_STREAM, RESTRICTED, NETWORK, RATE_LIMITED, UNKNOWN,
+        /** The stream is scheduled or has ended. Every client reports it offline. */
+        UPCOMING,
     }
 }

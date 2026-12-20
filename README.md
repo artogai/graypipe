@@ -9,9 +9,16 @@ You can also paste a YouTube video link in the search field and tap **Play video
 
 Open a channel and tap **Subscribe**. Tap **Subscribed** to remove it. On the home screen, tap **Subscriptions** to filter and open your channels. Swipe left on a channel to unsubscribe with confirmation. Automatic refresh checks up to 100 channels at a time. Pull down to check all eligible channels while keeping the current list available. Depending on channel activity, manual checks are available 5–60 minutes after the last successful check. Tap **New videos** to jump to recent uploads.
 
-A channel page shows **Videos**, **Live** and **Shorts** when YouTube offers them. Tap a tab or swipe sideways. Each tab loads when you first open it and keeps its place while the channel is open. Live lists current broadcasts and replays and hides scheduled streams. Shorts play in the regular player.
+A channel page shows **Videos**, **Live** and **Shorts** when YouTube offers them. Tap a tab or swipe sideways. Each tab loads when you first open it and keeps its place while the channel is open. Live lists current broadcasts and replays. Scheduled streams stay hidden unless **Show upcoming streams** is on. Shorts play in the regular player.
 
-Use **⋮** on the home screen to import a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data. **Export diagnostics** saves a text log of recent refreshes, playback steps, decoders and errors. It contains no video or channel IDs and no links with signatures.
+Open **Settings** with the gear on the home screen. Each setting starts with the app's original behavior:
+
+- **Auto quality limit** caps Auto at 720p, 1080p (default), 1440p or the best available.
+- **Audio language** plays the original (default) or a dub in the device language when the video has one. Finding dubs takes one lookup before playback starts.
+- **Language** and **Country** affect search, suggestions and channel pages. **Device** (default) follows the phone, including later changes.
+- **Show upcoming streams** (off by default) lists scheduled streams and premieres in search, channels and recommendations, marked **Upcoming**. The subscriptions feed never shows them.
+
+Settings also imports a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data. To clear cached thumbnails, use **Clear cache** in the Android app info.
 
 The feed keeps up to 180 days of discovered videos. A first import fetches recent entries and can take several minutes with hundreds of channels. Older items may be missing. Open a channel to browse more uploads. An active refresh can finish while you use another app. Removing GrayPipe from Recents stops the refresh. Previously loaded thumbnails can be evicted from the device cache.
 
@@ -33,7 +40,7 @@ Audio continues when the screen is off or GrayPipe is in the background. Use hea
 
 GrayPipe opens youtube.com links to /watch, /shorts/, /live/ and /embed/, and any youtu.be link. Channel and playlist links stay with the browser or YouTube app. Public live broadcasts open in the same player. A red dot beside **LIVE** on the timeline marks the current broadcast. After rewinding, a gray dot and negative time show how far behind you are. Tap **LIVE** to catch up. If YouTube provides a rewind window you can seek within it. Live playback currently uses the default audio and omits captions, chapter markers and preview thumbnails. Holding Copy on a broadcast opens the share sheet.
 
-This prototype plays public videos without sign-in. It ignores link timestamps and playlists. Auto prefers up to 1080p. The quality menu also offers individual resolutions when available. If all profiles fail, **Retry** starts a new attempt from the saved position.
+This prototype plays public videos without sign-in. It ignores link timestamps and playlists. Auto prefers up to 1080p unless Settings changes the limit. The quality menu also offers individual resolutions when available. If all profiles fail, **Retry** starts a new attempt from the saved position.
 
 See [Architecture](architecture.md) for the current milestone, playback flow and testing strategy.
 

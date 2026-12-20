@@ -41,11 +41,12 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
     val badge = row.at("thumbnailOverlays").list().firstNotNullOfOrNull { it.at("thumbnailOverlayTimeStatusRenderer") }
     val live = badge.at("style").str() == "LIVE" ||
         row.at("badges").list().any { it.at("metadataBadgeRenderer", "style").str() == "BADGE_STYLE_TYPE_LIVE_NOW" }
-    if (owner != null && !live && (row.at("upcomingEventData") != null || badge.at("style").str() == "UPCOMING")) return null
+    val upcoming = !live && (row.at("upcomingEventData") != null || badge.at("style").str() == "UPCOMING")
     return SearchVideo(VideoId(id), row.at("title").text() ?: row.at("headline").text() ?: return null,
         row.at("thumbnail", "thumbnails").image(), name, author,
-        row.at("lengthText").text() ?: badge.at("text").text(), live,
-        details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()))
+        if (upcoming) null else row.at("lengthText").text() ?: badge.at("text").text(), live,
+        details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()),
+        upcoming)
 }
 
 private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = false): SearchVideo? {
@@ -60,9 +61,8 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
     val live = style?.contains("LIVE") == true
     val duration = badge.at("text").str()
     // WEB uses the default time badge for localized "Upcoming" text as well as durations.
-    val upcoming = row.at("upcomingEventData") != null || style?.contains("UPCOMING") == true ||
-        (style == "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" && duration?.none(Char::isDigit) == true)
-    if (owner != null && !live && upcoming) return null
+    val upcoming = !live && (row.at("upcomingEventData") != null || style?.contains("UPCOMING") == true ||
+        (style == "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" && duration?.none(Char::isDigit) == true))
     val rows = meta.at("metadata", "contentMetadataViewModel", "metadataRows").list()
     val parts = rows
         .flatMap { it.at("metadataParts").list() }.map { it.at("text") }
@@ -72,8 +72,9 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
     val hasByline = authorId != null || (recommendation && rows.size >= 2)
     val author = owner ?: authorId?.let { id -> by.text()?.let { Channel(id, it) } }
     return SearchVideo(VideoId(id), meta.at("title").text() ?: return null,
-        thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author, duration, live,
-        parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null })
+        thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author,
+        duration.takeUnless { upcoming }, live,
+        parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null }, upcoming)
 }
 
 private fun JsonElement.channelTab(): ChannelTab? {
@@ -171,7 +172,6 @@ internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
         .flatMap { it.at("itemSectionRenderer", "contents")?.list() ?: listOf(it) }
         .mapNotNull { row ->
             val compact = row.at("compactVideoRenderer") ?: row.at("videoRenderer")
-            if (compact?.at("upcomingEventData") != null) return@mapNotNull null
             compact?.let { video(it, null) } ?: row.at("lockupViewModel")?.let { lockup(it, null, recommendation = true) }
         }.filter { it.id != id }.distinctBy { it.id }
     return WatchInfo(parseChapters(root), channel,

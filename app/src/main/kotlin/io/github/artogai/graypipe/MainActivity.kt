@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 onPrimary = androidx.compose.ui.graphics.Color.Black,
                 surface = androidx.compose.ui.graphics.Color(0xFF121214),
             )) {
+                val settings by graph.settings.current.collectAsState()
                 val service = playback ?: return@MaterialTheme
                 // Read only the video here. The watch screen observes the rest of the playback state.
                 // Collect a mapped flow: collecting the whole state here, even behind derivedStateOf,
@@ -102,15 +103,17 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                     .collectAsState(service.playback.state.value.video)
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
-                if (video == null) content()
-                else WatchScreen(service.playback, mini, opened, content, ::select,
-                    visit = { browser.visit(it); minimize() },
-                    minimize = ::minimize, expand = ::expand,
-                    close = { select(null) },
-                ) { view, player ->
-                    PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::rotate).also {
-                        val surface = java.lang.ref.WeakReference(view)
-                        service.detachView = { surface.get()?.player = null }
+                CompositionLocalProvider(LocalSettings provides settings) {
+                    if (video == null) content()
+                    else WatchScreen(service.playback, mini, opened, content, ::select,
+                        visit = { browser.visit(it); minimize() },
+                        minimize = ::minimize, expand = ::expand,
+                        close = { select(null) },
+                    ) { view, player ->
+                        PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::rotate).also {
+                            val surface = java.lang.ref.WeakReference(view)
+                            service.detachView = { surface.get()?.player = null }
+                        }
                     }
                 }
             }

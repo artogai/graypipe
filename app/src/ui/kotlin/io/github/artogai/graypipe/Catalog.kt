@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Dependencies that differ between the online app and the offline UI test build. */
 internal object Flavor {
-    fun catalog(): VideoCatalog = LocalPlayback
+    @Suppress("UNUSED_PARAMETER")
+    fun catalog(region: () -> SearchRegion): VideoCatalog = LocalPlayback
     @Suppress("UNUSED_PARAMETER")
     fun network(context: Context): NetworkMonitor = NetworkMonitor.AlwaysOnline
 }

@@ -24,8 +24,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoCatalog {
-    constructor() : this(null)
+class YouTubeExtractor internal constructor(
+    private val networkGuard: okhttp3.Interceptor?,
+    private val region: () -> SearchRegion = { SearchRegion() },
+) : VideoCatalog {
+    constructor(region: () -> SearchRegion = { SearchRegion() }) : this(null, region)
 
     internal enum class Delivery { DIRECT, VISION_MANIFEST, HLS, COMBINED, SABR }
 
@@ -70,7 +73,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     private val searchHttp = lazy { auxiliaryClient(pool, searchPolicy, networkGuard) }
     private val feedHttp = lazy { auxiliaryClient(pool, feedPolicy, networkGuard) }
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
-    private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy) }
+    private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy, region) }
     override val search: SearchProvider get() = discovery.value
     private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy) }
     override val subscriptions: ChannelSource get() = feeds.value
@@ -224,7 +227,8 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
             // Record why YouTube refused, per client. Outcomes carry playability status and reason, not links.
             Diagnostics.info("extract", "refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
                 .joinToString(" ") { "${it.clientName}=${sanitize(it.outcome).take(120)}" })
-            when (e.reason) {
+            val offline = e.diagnostics?.attempts.orEmpty().any { it.outcome == "playability:LIVE_STREAM_OFFLINE" }
+            if (offline) Failure.UPCOMING else when (e.reason) {
                 Reason.NETWORK -> Failure.NETWORK
                 Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
                 // The library also reports client-specific blocks such as "not available on this app"

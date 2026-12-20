@@ -30,9 +30,18 @@ class YouTubeSearchTest {
                 }
             }
         }
-        val search = YouTubeSearch(http, ApiPolicy())
+        var region = SearchRegion()
+        val search = YouTubeSearch(http, ApiPolicy()) { region }
         try {
+            // Unset fields follow the device, so clearing a choice restores the original behavior.
+            search.suggestions("как приготовить")
+            val device = java.util.Locale.getDefault()
+            assertEquals(device.language.ifBlank { "en" }, url?.queryParameter("hl"))
+            assertEquals(device.country.ifBlank { "US" }, url?.queryParameter("gl"))
+            region = SearchRegion(language = "de", country = "AT")
             val hints = search.suggestions("как приготовить")
+            assertEquals("de", url?.queryParameter("hl"))
+            assertEquals("AT", url?.queryParameter("gl"))
             assertEquals("UTF-8", url?.queryParameter("ie"))
             assertEquals("UTF-8", url?.queryParameter("oe"))
             assertEquals("как приготовить", url?.queryParameter("q"))

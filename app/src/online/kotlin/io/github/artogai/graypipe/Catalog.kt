@@ -5,12 +5,13 @@ import android.net.ConnectivityManager
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import io.github.artogai.graypipe.core.NetworkMonitor
+import io.github.artogai.graypipe.core.SearchRegion
 import io.github.artogai.graypipe.core.VideoCatalog
 import io.github.artogai.graypipe.youtube.YouTubeExtractor
 
 /** Dependencies that differ between the online app and the offline UI test build. */
 internal object Flavor {
-    fun catalog(): VideoCatalog = YouTubeExtractor()
+    fun catalog(region: () -> SearchRegion): VideoCatalog = YouTubeExtractor(region)
     fun network(context: Context): NetworkMonitor =
         AndroidNetwork(checkNotNull(context.getSystemService(ConnectivityManager::class.java)))
 }

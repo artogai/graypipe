@@ -46,7 +46,10 @@ class PlayerUiTest {
         instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         LocalPlayback.extraction?.complete(Unit)
         LocalPlayback.extraction = null
-        ui.runOnIdle { activity.closeVideo() }
+        ui.runOnIdle {
+            activity.closeVideo()
+            activity.graph.settings.update { Settings() }
+        }
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -281,6 +284,33 @@ class PlayerUiTest {
         visible("Shorts").assertIsSelected()
         ui.waitUntil(5_000) { ui.onAllNodesWithText("Quick launch").fetchSemanticsNodes().size == 2 }
         assertEquals(videoRequests + listOf(ChannelTab.LIVE, ChannelTab.SHORTS), browseCalls.toList())
+    }
+
+    private fun openRadio() {
+        ui.waitUntil(10_000) { ui.onNodeWithContentDescription("Search YouTube").isDisplayed() }
+        ui.onNodeWithContentDescription("Search YouTube").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("radio")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        visible("Radio Lab").performClick()
+        visible("Radio broadcast")
+    }
+
+    // Defaults keep the earlier behavior. Scheduled streams appear only when enabled and explain why they cannot play.
+    @Test fun upcomingStreamsAppearOnlyWhenEnabled() {
+        openRadio()
+        ui.onNodeWithText("Next broadcast").assertDoesNotExist()
+        back()
+        back()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        visible("1080p")
+        visible("Original")
+        ui.onNodeWithText("Show upcoming streams").performClick()
+        back()
+        openRadio()
+        visible("Next broadcast")
+        visible("Upcoming")
+        playVideo("Next broadcast")
+        visible("This stream hasn’t started yet or is offline.")
     }
 
     @Test fun streamsOnlyChannelStartsOnLive() {

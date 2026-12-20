@@ -105,7 +105,8 @@ private fun WatchDetails(
     val stats = if (expanded) listOf(info?.fullViews ?: info?.views, info?.fullDate ?: info?.date)
         else listOf(info?.views, info?.date)
     val detail = stats.filterNotNull().joinToString(" · ")
-    val related = info?.related.orEmpty()
+    val upcoming = LocalSettings.current.upcoming
+    val related = info?.related.orEmpty().filter { upcoming || !it.upcoming }
     VideoListWidth(true) { width ->
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 12.dp)) {
             item {

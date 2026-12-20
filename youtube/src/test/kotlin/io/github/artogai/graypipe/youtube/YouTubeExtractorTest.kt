@@ -2,6 +2,8 @@ package io.github.artogai.graypipe.youtube
 
 import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.StreamResolveException
+import com.metrolist.innertubex.extraction.StreamDiagnostics
+import com.metrolist.innertubex.extraction.StreamAttemptDiagnostic
 import com.metrolist.innertubex.extraction.StreamResolveException.Reason
 import io.github.artogai.graypipe.core.Extraction
 import io.github.artogai.graypipe.core.Extraction.Failure
@@ -73,6 +75,7 @@ class YouTubeExtractorTest {
         assertFalse(assertIs<Extraction.Hls>(visionManifest(archived, id)).live)
         assertEquals<Extraction>(Failure.NO_STREAM, visionManifest(body, VideoId("other")))
         assertEquals<Extraction>(Failure.RESTRICTED, visionManifest(body.replace("OK", "LOGIN_REQUIRED"), id))
+        assertEquals<Extraction>(Failure.UPCOMING, visionManifest(body.replace("OK", "LIVE_STREAM_OFFLINE"), id))
         for (url in listOf("http://manifest.googlevideo.com", "https://googlevideo.com.evil.org",
             "https://manifest.googlevideo.com:8080", "https://user@manifest.googlevideo.com")) {
             assertEquals<Extraction>(Failure.NO_STREAM, visionManifest(body.replace("https://manifest.googlevideo.com", url), id))
@@ -110,6 +113,11 @@ class YouTubeExtractorTest {
         })
         assertEquals<Extraction>(Failure.NO_STREAM, attempt {
             throw StreamResolveException(Reason.NO_PLAYABLE_STREAM, "formats")
+        })
+        // A scheduled or finished stream is offline for every client, so fallback is pointless.
+        assertEquals<Extraction>(Failure.UPCOMING, attempt {
+            throw StreamResolveException(Reason.UNAVAILABLE, "offline", diagnostics = StreamDiagnostics(
+                listOf(StreamAttemptDiagnostic("VISIONOS", null, "ua", "playability:LIVE_STREAM_OFFLINE")), false))
         })
         assertFailsWith<CancellationException> { attempt { throw CancellationException() } }
         Unit

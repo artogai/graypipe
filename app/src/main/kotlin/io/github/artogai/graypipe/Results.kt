@@ -57,6 +57,8 @@ internal class ResultList(feed: Feed) {
 internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true) {
     val page = list.page
     val problem = list.problem
+    val upcoming = LocalSettings.current.upcoming
+    val rows = page?.items.orEmpty().filter { upcoming || (it as? SearchVideo)?.upcoming != true }
     val more = page == null || page.next != null
     val endVisible by remember(list) {
         derivedStateOf { (list.scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= (list.page?.items?.size ?: 0) - 4 }
@@ -67,7 +69,7 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
     VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
             page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
-            items(page?.items.orEmpty(), key = { it.key }, contentType = { it is Channel }) { row ->
+            items(rows, key = { it.key }, contentType = { it is Channel }) { row ->
                 when (row) {
                     is Channel -> ChannelRow(row) { visit?.invoke(row) }
                     is SearchVideo -> VideoRow(row, previewWidth, { play(row.id) }, visit)
@@ -86,7 +88,7 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
                         }
                         more && list.manual -> TextButton(onClick = { list.manual = false }) { Text(stringResource(R.string.load_more)) }
                         more -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        page.items.isEmpty() -> Text(stringResource(R.string.no_results))
+                        rows.isEmpty() -> Text(stringResource(R.string.no_results))
                     }
                 }
             }
@@ -155,7 +157,11 @@ internal fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: (
 private fun VideoPreview(video: SearchVideo, modifier: Modifier, disk: Boolean) {
     Box(modifier.aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp))) {
         Thumbnail(video.image, Modifier.matchParentSize(), disk)
-        val label = if (video.live) stringResource(R.string.live) else video.duration
+        val label = when {
+            video.live -> stringResource(R.string.live)
+            video.upcoming -> stringResource(R.string.upcoming)
+            else -> video.duration
+        }
         if (label != null) {
             Text(label, Modifier.align(Alignment.BottomEnd).padding(4.dp)
                 .background(if (video.live) Color(0xFFBC142B) else Color.Black.copy(.84f), RoundedCornerShape(4.dp))

@@ -47,4 +47,25 @@ class AudioTracksTest {
         )
         assertEquals(original, selectBestAudioFormat(listOf(dub, original), AudioQuality.HIGH))
     }
+
+    // The original is the track Direct plays. A language preference must not replace it with a dub.
+    @Test
+    fun marksTheOriginalTrackAndItsLanguage() {
+        fun audio(track: String, xtags: String, default: Boolean) = """{
+            "itag":140,"mimeType":"audio/mp4","bitrate":128000,"xtags":"$xtags",
+            "url":"https://test.googlevideo.com/audio?track=$track",
+            "audioTrack":{"id":"$track","displayName":"$track","audioIsDefault":$default}
+        }"""
+        val json = """{
+            "playabilityStatus":{"status":"OK"},
+            "videoDetails":{"videoId":"${id.value}"},
+            "streamingData":{"adaptiveFormats":[
+                ${audio("en-US.4", "ChEKBWFjb250EghvcmlnaW5hbA", false)},
+                ${audio("ru.3", "Cg8KBWFjb250EgZkdWJiZWQ", true)}
+            ]}
+        }"""
+        val tracks = parseAudioTracks(Json.parseToJsonElement(json).jsonObject, id)
+        assertEquals(listOf("en-US.4" to true, "ru.3" to false), tracks.map { it.id to it.original })
+        assertEquals(listOf("en", "ru"), tracks.map { it.language })
+    }
 }

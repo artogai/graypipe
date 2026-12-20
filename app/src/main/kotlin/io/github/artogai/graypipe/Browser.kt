@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.*
 import androidx.compose.foundation.text.input.*
@@ -31,6 +32,7 @@ internal class BrowserState {
     var results by mutableStateOf<ResultList?>(null)
     var channel by mutableStateOf<ChannelState?>(null)
     var rejected by mutableStateOf<String?>(null)
+    var settings by mutableStateOf(false)
 
     fun start(filter: SearchFilter) {
         searching = true
@@ -80,6 +82,7 @@ internal class BrowserState {
 
     fun back() {
         when {
+            settings -> settings = false
             channel != null -> channel = null
             editing && results != null -> {
                 restoreQuery()
@@ -98,11 +101,12 @@ internal class BrowserState {
 
 @Composable
 internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: SubscriptionModel, play: (VideoId) -> Unit) {
-    BackHandler(state.searching || state.channel != null, state::back)
+    BackHandler(state.searching || state.channel != null || state.settings, state::back)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             val channel = state.channel
             when {
+                state.settings -> SettingsScreen(LocalContext.current.graph.settings, subscriptions, state::back)
                 channel != null -> {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)

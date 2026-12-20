@@ -110,7 +110,7 @@ internal fun Home(state: BrowserState, model: SubscriptionModel, play: (VideoId)
             Icon(painterResource(R.drawable.ic_down), null, Modifier.padding(start = 4.dp))
         }
         Action(R.drawable.ic_search, R.string.search_youtube, search)
-        SubscriptionMenu(channels.orEmpty(), model)
+        Action(R.drawable.ic_settings, R.string.settings) { state.settings = true }
     }
     Box(Modifier.fillMaxWidth().height(2.dp)) {
         progress?.let { p ->

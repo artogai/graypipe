@@ -39,7 +39,8 @@ class WatchInfoTest {
         assertEquals("2,111 views", info.fullViews)
         assertEquals("2 days ago", info.date)
         assertEquals("Dec 1", info.fullDate)
-        assertEquals(listOf("First", "Second"), info.related.map { it.title })
+        assertEquals(listOf("First", "Second", "Soon"), info.related.map { it.title })
+        assertEquals(listOf(false, false, true), info.related.map { it.upcoming })
         assertEquals("Author", info.related.first().author)
         assertEquals("3M · 1y ago", info.related.first().detail)
     }

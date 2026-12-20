@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
@@ -42,7 +43,9 @@ internal fun PlaybackScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                // Wrapped lines must stay centered under the title and buttons.
+                Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge, color = Color.White,
+                    textAlign = TextAlign.Center)
                 val reason = when (failure.kind) {
                     PlaybackFailure.Kind.RATE_LIMITED -> stringResource(R.string.rate_limit)
                     PlaybackFailure.Kind.ATTESTATION -> stringResource(R.string.session_rejected)
@@ -50,8 +53,9 @@ internal fun PlaybackScreen(
                     PlaybackFailure.Kind.DECODER -> stringResource(R.string.decoder_failure)
                     PlaybackFailure.Kind.NETWORK -> stringResource(R.string.network_failure)
                     PlaybackFailure.Kind.UNAVAILABLE -> stringResource(R.string.unavailable, failure.detail.orEmpty())
+                    PlaybackFailure.Kind.UPCOMING -> stringResource(R.string.not_started)
                 }
-                Text(reason, color = Color.LightGray)
+                Text(reason, color = Color.LightGray, textAlign = TextAlign.Center)
                 if (failure.retryable) {
                     Button(onClick = retry) { Text(stringResource(R.string.retry)) }
                 }

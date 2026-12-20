@@ -58,5 +58,5 @@ class OrderedPlaybackResolver(
 
 fun Failure.tryNextProfile() = when (this) {
     Failure.UNSUPPORTED_PROFILE, Failure.PROFILE_MISMATCH, Failure.NO_STREAM -> true
-    Failure.RESTRICTED, Failure.NETWORK, Failure.RATE_LIMITED, Failure.UNKNOWN -> false
+    Failure.RESTRICTED, Failure.NETWORK, Failure.RATE_LIMITED, Failure.UNKNOWN, Failure.UPCOMING -> false
 }
