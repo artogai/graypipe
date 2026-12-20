@@ -57,8 +57,11 @@ internal fun WatchScreen(
     var expanded by rememberSaveable(id.value) { mutableStateOf(false) }
     // Transient system bars must not resize the playback surface in fullscreen.
     val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
+    // How far the system home gesture reaches above the bottom of the content.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val homeZone = (WindowInsets.systemGestures.getBottom(density) - insets.getBottom(density)).toFloat()
     val drag = with(motion) {
-        Modifier.playerDrags(!landscape && page) { if (it) minimize() else expand() }
+        Modifier.playerDrags(!landscape && page, homeZone) { if (it) minimize() else expand() }
     }
     val viewport = with(motion) { Modifier.videoViewport(full) }
     val sheet = with(motion) { Modifier.slidingPage() }

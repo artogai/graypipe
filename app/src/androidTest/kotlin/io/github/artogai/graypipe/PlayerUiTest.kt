@@ -164,6 +164,19 @@ class PlayerUiTest {
         ui.waitUntil(5_000) { mini.isDisplayed() }
     }
 
+    // Phone logs showed swipes lost when the finger first drifted sideways past the touch slop.
+    @Test fun swipeThatStartsSlightlySidewaysStillMinimizes() {
+        open()
+        ui.onRoot().performTouchInput {
+            val start = Offset(centerX, 120.dp.toPx())
+            down(start)
+            moveBy(Offset(10.dp.toPx(), 6.dp.toPx()), 16)
+            repeat(6) { moveBy(Offset(2.dp.toPx(), 18.dp.toPx()), 16) }
+            up()
+        }
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+    }
+
     @Test fun unhurriedMediumDragMinimizes() {
         open()
         dragVideo(100f, 700)

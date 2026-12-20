@@ -9,8 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import io.github.artogai.graypipe.core.Diagnostics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -42,7 +44,8 @@ internal class PlayerMotion(initialMini: Boolean) {
     }
 
     // Track in stationary parent coordinates so resizing the video cannot feed back into the drag.
-    fun Modifier.playerDrags(enabled: Boolean, commit: (Boolean) -> Unit) = pointerInput(this@PlayerMotion, enabled) {
+    fun Modifier.playerDrags(enabled: Boolean, homeZone: Float, commit: (Boolean) -> Unit) =
+        pointerInput(this@PlayerMotion, enabled, homeZone) {
         if (!enabled) return@pointerInput
         val slop = viewConfiguration.touchSlop
         val bar = miniHeight.toPx()
@@ -55,19 +58,29 @@ internal class PlayerMotion(initialMini: Boolean) {
                 if (travel <= 0 || down.position.y !in top..(top + height + (bar - height) * progress))
                     return@awaitEachGesture
                 val tracker = VelocityTracker()
-                tracker.addPosition(down.uptimeMillis, down.position)
+                tracker.addPointerInputChange(down)
                 var start = progress
                 var offset = 0f
+                var outcome = "lost"
+                var delta = androidx.compose.ui.geometry.Offset.Zero
+                var speed = 0f
+                var last = down.uptimeMillis
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
-                    val delta = change.position - down.position
-                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val change = event.changes.singleOrNull()?.takeIf { it.id == down.id }
+                    if (change == null) {
+                        outcome = "otherPointer"
+                        break
+                    }
+                    delta = change.position - down.position
+                    last = change.uptimeMillis
+                    tracker.addPointerInputChange(change)
                     if (!dragging) {
-                        if (!change.pressed && abs(delta.y) <= slop) break
-                        if (abs(delta.x) > slop && abs(delta.x) >= abs(delta.y)) break
+                        if (!change.pressed && abs(delta.y) <= slop) { outcome = "tap"; break }
+                        // Fingers often drift sideways first. Leave only clearly horizontal moves, such as scrubbing.
+                        if (abs(delta.x) > slop && abs(delta.x) > 2 * abs(delta.y)) { outcome = "sideways"; break }
                         if (abs(delta.y) <= slop) continue
-                        if ((progress == 0f && delta.y < 0) || (progress == 1f && delta.y > 0)) break
+                        if ((progress == 0f && delta.y < 0) || (progress == 1f && delta.y > 0)) { outcome = "wrongWay"; break }
                         start = progress
                         offset = if (delta.y > 0) slop else -slop
                         dragging = true
@@ -76,17 +89,24 @@ internal class PlayerMotion(initialMini: Boolean) {
                     progress = (start + (delta.y - offset) / travel).coerceIn(0f, 1f)
                     if (!change.pressed) {
                         // Follow the finger at release: a short flick is enough and a slow nudge springs back.
-                        val speed = tracker.calculateVelocity().y
+                        speed = tracker.calculateVelocity().y
                         velocity = (speed / travel).coerceIn(-8f, 8f)
                         val target = when {
                             abs(speed) >= 200.dp.toPx() -> speed > 0
                             abs(delta.y) >= minOf(72.dp.toPx(), travel * .25f) -> delta.y > 0
                             else -> start >= .5f
                         }
+                        outcome = if (target) "minimize" else "expand"
                         commit(target)
                         break
                     }
                 }
+                // Positions are in dp from the top of the video or the bar. No content is logged.
+                if (outcome != "tap") Diagnostics.info("gesture", "drag from=${if (start >= .5f) "mini" else "page"} outcome=$outcome " +
+                    "atDp=${((down.position.y - top) / density).roundToInt()} barBottomGapDp=" +
+                    "${((size.height - down.position.y) / density).roundToInt()} homeZoneDp=${(homeZone / density).roundToInt()} " +
+                    "dyDp=${(delta.y / density).roundToInt()} dxDp=${(delta.x / density).roundToInt()} " +
+                    "speedDpS=${(speed / density).roundToInt()} ms=${last - down.uptimeMillis}")
                 if (dragging) releaseCount++
                 dragging = false
             }
