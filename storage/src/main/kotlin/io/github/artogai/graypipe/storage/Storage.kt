@@ -64,7 +64,10 @@ interface FeedDao {
     @Query("DELETE FROM videos WHERE creator = :id AND videoId IN (:ids)")
     suspend fun forget(id: String, ids: List<String>)
 
-    @Query("DELETE FROM videos WHERE published < :before")
+    // Earlier versions saved scheduled streams from Atom: no views, no duration and not live.
+    // Confirmed uploads come from the Videos tab with a duration, so this removes only the leftovers.
+    @Query("""DELETE FROM videos WHERE published < :before
+        OR (detailText = '0 views' AND duration IS NULL AND NOT live)""")
     suspend fun prune(before: Long)
 }
 

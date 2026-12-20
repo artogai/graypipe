@@ -94,10 +94,10 @@ internal class YouTubeFeed(
                 null
             }
             // Atom lists scheduled streams and premieres among uploads, with no views. The Videos tab
-            // omits them, so keep an unwatched entry only when that tab confirms it as an upload.
+            // omits them, so add an unwatched entry only when that tab confirms it as an upload.
+            // Without the tab, leave a saved copy alone: Atom views lag, so a confirmed upload may still show 0.
             val unwatched = rss?.videos.orEmpty().filter { it.video.detail == "0 views" }.map { it.video.id }.toSet()
-            fun atomOnly(update: ChannelUpdate) = update.copy(
-                videos = update.videos.filter { it.video.id !in unwatched }, withdrawn = unwatched.toList())
+            fun atomOnly(update: ChannelUpdate) = update.copy(videos = update.videos.filter { it.video.id !in unwatched })
             if (rateLimitUntil() > initialLimit) {
                 return@withContext rss?.let(::atomOnly) ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
             }

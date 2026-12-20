@@ -256,4 +256,21 @@ class StorageTest {
             assertEquals(listOf("kept"), store.videos.first().map { it.video.title })
         } finally { db.close() }
     }
+
+    // Earlier versions saved scheduled streams from Atom: no views and no duration. Current code
+    // never writes that combination, so pruning removes the leftovers.
+    @Test
+    fun pruningRemovesUnconfirmedScheduledStreams() = runBlocking {
+        val db = open()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf(a))
+            val sub = store.channels.first().single()
+            val scheduled = Publication(SearchVideo(VideoId("soon"), "soon", null, a.title, a, null, false, "0 views"), now)
+            val fresh = Publication(SearchVideo(VideoId("new"), "new", null, a.title, a, "2:03", false, "0 views"), now)
+            store.save(sub.copy(checked = now), ChannelUpdate(a, listOf(scheduled, fresh, video(a, now, "kept")), false))
+            store.prune(now - DAY)
+            assertEquals(listOf("kept", "new"), store.videos.first().map { it.video.title }.sorted())
+        } finally { db.close() }
+    }
 }

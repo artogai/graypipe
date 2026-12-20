@@ -253,11 +253,12 @@ class SubscriptionTest {
             val update = source.load(Subscription(channel, 1), emptyList())
             assertEquals(listOf("abcdefghijk"), update.videos.map { it.video.id.value })
             assertEquals(listOf(VideoId("upcoming001")), update.withdrawn)
-            // Without a browse call the entry is still left out.
+            // Without a browse call the entry is left out but not withdrawn: an earlier Videos tab may
+            // have confirmed it as a new upload that has no views yet.
             val latest = Instant.parse("2026-11-07T04:23:00Z").toEpochMilli()
             val quiet = source.load(Subscription(channel, 1, latest = latest, reconciled = System.currentTimeMillis()), emptyList())
             assertEquals(listOf("abcdefghijk"), quiet.videos.map { it.video.id.value })
-            assertEquals(listOf(VideoId("upcoming001")), quiet.withdrawn)
+            assertEquals(emptyList(), quiet.withdrawn)
         } finally {
             source.close()
             client.close()
