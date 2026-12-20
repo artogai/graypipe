@@ -38,6 +38,7 @@ See [Architecture](architecture.md) for the current milestone, playback flow and
 ## Modules
 
 - `:core` defines the application's models and interfaces.
+- `:storage` persists subscriptions and the feed in Room.
 - `:youtube` houses the YouTube integration and depends on `:core`.
 - `:app` contains the Android app built with Jetpack Compose.
 
@@ -78,6 +79,18 @@ Pass a URL or video ID with `-Pvideo`. The default check plays up to 120 seconds
 By default the check stops at the first playable source. Use `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct`, `ios-combined` or `visionos-sabr` to isolate a source. The stricter `-Pprofile=all` checks each profile in turn and requires every one to pass. Some videos only work on a subset. Restrictions and rate limits can end a run early. Android playback and network handover still need device checks.
 
 VisionOS SABR is an experimental last resort for recorded videos. YouTube can request session verification after playback begins. GrayPipe stops automatic retries in that case. To check sustained playback and seeking on Linux, run `./gradlew -PjvmOnly :youtube:diagnose -Pvideo=arj7oStGLkU -Pprofile=visionos-sabr -Pseconds=120` with PyAV available.
+
+## Run offline Android tests
+
+Start an unlocked phone emulator, set `ANDROID_HOME` and run the following command from Bash. Set `ANDROID_SERIAL` to an emulator serial if more than one is running.
+
+```sh
+./gradlew uiTest
+```
+
+This task builds and installs a separate app without internet permission. Each run clears only `io.github.artogai.graypipe.uitest` on the emulator. The first build downloads test dependencies. After that, `./gradlew --offline uiTest` also works. The normal JVM suite and live checks remain independent.
+
+For a single method, use `GRAYPIPE_UI_TEST=rotationKeepsSeekBarVisibleAndTouchable ./gradlew uiTest`. Find results and player captures under `app/build/reports/uiTest/`. The reference phone is an English API 35 emulator, 540 × 1140 pixels, 220 dpi, default font scale and no cutout. Other phone configurations still run the interaction, geometry and color checks. Review any intended visual changes before copying new reference images into `app/src/androidTest/assets/`.
 
 ## Build the Android app
 

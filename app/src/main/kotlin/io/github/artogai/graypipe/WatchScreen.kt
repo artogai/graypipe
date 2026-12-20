@@ -1,6 +1,5 @@
 package io.github.artogai.graypipe
 
-import android.content.res.Configuration
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,11 +31,12 @@ internal fun WatchScreen(
     service: PlaybackService, mini: Boolean, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
-) {
-    val id = service.video ?: return
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val id = service.video ?: return@BoxWithConstraints
     val player = service.player
     val source = service.pageSource
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Configuration can lag a frame behind the window. Avoid resizing the paused video to stale insets.
+    val landscape = maxWidth > maxHeight
     val full = !mini && (landscape || source == null)
     val motion = remember(id, landscape, source == null) { PlayerMotion(mini) }
     val moving by remember(motion, mini) {

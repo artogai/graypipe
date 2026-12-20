@@ -16,6 +16,19 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    for (variant in listOf("debug", "release")) {
+        sourceSets.getByName(variant).kotlin.directories.add("src/online/kotlin")
+    }
+    testBuildType = "ui"
+    buildTypes {
+        create("ui") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".uitest"
+            matchingFallbacks += "debug"
+        }
     }
 
     compileOptions {
@@ -30,6 +43,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    "uiImplementation"(testFixtures(project(":core")))
     implementation(project(":storage"))
     implementation(project(":youtube"))
     implementation(platform(libs.compose.bom))
@@ -41,4 +55,16 @@ dependencies {
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
     implementation(libs.media3.session)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.test)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.espresso.core)
+}
+
+// Select only an emulator. connectedAndroidTest can also install on attached personal devices.
+tasks.register<Exec>("uiTest") {
+    group = "verification"
+    description = "Run offline player and browsing checks on one running Android emulator."
+    dependsOn("assembleUi", "assembleUiAndroidTest")
+    commandLine("bash", "src/androidTest/run.sh")
 }

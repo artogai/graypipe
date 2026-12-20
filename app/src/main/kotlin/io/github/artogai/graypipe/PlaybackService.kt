@@ -22,7 +22,6 @@ import kotlin.time.Clock
 
 private const val TAG = "GrayPipePlayback"
 private const val MAX_HEIGHT = 1080
-internal val youtube by lazy { YouTubeExtractor() }
 private val profileHistory = ProfileHistory()
 
 @UnstableApi
@@ -91,6 +90,7 @@ class PlaybackService : MediaSessionService() {
     private var previousNetwork: android.net.Network? = null
 
     private suspend fun connectionReady(): Boolean {
+        if (!requiresNetwork) return true
         if (network.online()) {
             val active = network.activeNetwork
             if (previousNetwork != null && previousNetwork != active) youtube.discardIdleConnections()
@@ -225,7 +225,7 @@ class PlaybackService : MediaSessionService() {
                 null -> {
                     trace("stage=$stage outcome=$interruption elapsedMs=${SystemClock.elapsedRealtime() - attemptStart}")
                     val fallback = retryProfile?.let { profiles.dropWhile { it != retryProfile }.getOrNull(1) }
-                    if (fallback != null && network.online()) {
+                    if (fallback != null && (!requiresNetwork || network.online())) {
                         trace("recover action=fallback profile=${fallback.value}")
                         startAt = fallback
                         loading = null
@@ -339,7 +339,7 @@ class PlaybackService : MediaSessionService() {
         val profile = source.profile
         val problem = when {
             cause == PlaybackProblem.RATE_LIMIT || cause == PlaybackProblem.ATTESTATION -> cause
-            !network.online() -> PlaybackProblem.OFFLINE
+            requiresNetwork && !network.online() -> PlaybackProblem.OFFLINE
             else -> cause
         }
         Log.w(TAG, "session=$sessionNumber attempt=$attemptNumber failure profile=${profile.value} cause=$message group=$problem positionMs=${player?.currentPosition}")
@@ -466,7 +466,7 @@ class PlaybackService : MediaSessionService() {
                 source = result
                 configure(current)
                 current.stop() // Release the previous decoder before changing frame dimensions.
-                current.setMediaSource(playbackMedia(result, selectedAudio()) { segmentPosition }, current.currentPosition)
+                current.setMediaSource(playbackMedia(this@PlaybackService, result, selectedAudio()) { segmentPosition }, current.currentPosition)
                 current.prepare()
             }
         }

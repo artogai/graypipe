@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoExtractor, WatchInfoProvider, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
+class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoCatalog, ChapterProvider {
     constructor() : this(null)
 
     companion object {
@@ -46,7 +46,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     private val pool = okhttp3.ConnectionPool()
 
     // Discard stale sockets after a handover without resetting the API rate limiter.
-    suspend fun discardIdleConnections() = withContext(Dispatchers.IO) { pool.evictAll() }
+    override suspend fun discardIdleConnections() = withContext(Dispatchers.IO) { pool.evictAll() }
 
     private val http = HttpClient(OkHttp) {
         followRedirects = false
@@ -71,9 +71,9 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     private val feedHttp = lazy { auxiliaryClient(pool, feedPolicy, networkGuard) }
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
     private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy) }
-    val search: SearchProvider get() = discovery.value
+    override val search: SearchProvider get() = discovery.value
     private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy) }
-    val subscriptions: ChannelSource get() = feeds.value
+    override val subscriptions: ChannelSource get() = feeds.value
     private val tube = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
     private val cipher = YouTubeCipherService(http, config)
@@ -146,9 +146,9 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
         }
     }
 
-    suspend fun invalidateDetails(videoId: VideoId) = details.invalidate(videoId)
+    override suspend fun invalidateDetails(videoId: VideoId) = details.invalidate(videoId)
 
-    fun pauseForRateLimit(retryAfter: String?) = policy.pause(retryAfter)
+    override fun pauseForRateLimit(retryAfter: String?) = policy.pause(retryAfter)
 
     override suspend fun audioTracks(videoId: VideoId) = details.get(videoId)?.audio.orEmpty()
 

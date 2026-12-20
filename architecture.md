@@ -145,11 +145,16 @@ Keep media buffering and range requests separate from API throttling. Never log 
 | Check | When | What it proves |
 | --- | --- | --- |
 | JVM unit tests | Every change | Model invariants, fallback, stop conditions and cancellation with fakes |
-| Offline integration tests | Once fixtures exist, every change | Parsing and error mapping against sanitized responses |
+| Offline integration tests | Every change | Parsing, error mapping and navigation across catalog pages |
+| Android `uiTest` | Android UI and player changes | Offline search, channel subscriptions, playback, rotation, gestures, screenshots and recovery |
 | Live smoke test | Explicit request or scheduled CI | Selected formats and readable media from real YouTube |
 | Live playback matrix | Scheduled or targeted investigation | Per-profile behavior over at least 120 seconds, forward and backward seeks, recovery |
 
 Default `test` and `build` must never contact YouTube. Keep fallback decisions, URL handling, UTF-8 autocomplete parameters and parser edge cases offline. The four explicit smoke checks sample direct tracks (HTTP 206, range, MIME type and 16 KiB per track), an active HLS broadcast (4 KiB per selected segment), search and channel pagination, and metadata. Chapters, subtitle text and a preview sheet share one player lookup. The extended suite adds two VOD HLS profiles and an alternate audio track.
+
+The [offline catalog](core/src/testFixtures/kotlin/io/github/artogai/graypipe/core/OfflineCatalog.kt) shares data and continuations between JVM and Android tests through `VideoCatalog`. Keep focused fakes for resolver and rate-limit rules. Debug and release use `app/src/online` for YouTube and ranged HTTP. Only the `ui` build uses the local catalog, a synthetic 20-second MP4 with silent audio and an asset data source. Its manifest removes internet permission and external launch filters. A one-shot HTTP 403 at the media boundary suspends the subsequent metadata refresh so the test can inspect the watch page before resuming recovery.
+
+[Android tests](app/src/androidTest/kotlin/io/github/artogai/graypipe/PlayerUiTest.kt) drive MainActivity, Room, PlaybackService and Media3 through Compose and Espresso. Compare the paused player at five seconds against reviewed images on the [reference emulator](README.md#run-offline-android-tests). During rotation, derive fullscreen layout from current window constraints. Orientation configuration can arrive a frame late and leave a paused surface cropped until playback resumes.
 
 [LiveChecks](youtube/src/test/kotlin/io/github/artogai/graypipe/youtube/LiveChecks.kt) shares one network interceptor across API, discovery and media clients in a single sequential Gradle worker. It limits a run to 40 HTTP exchanges, including redirects, with at least one second between starts. A 429 or an attempt beyond the budget fails the current check and skips the rest. This budget is local to the test worker. Independent runs and the separate diagnostic have no shared budget.
 

@@ -59,12 +59,12 @@ internal fun createPlayer(context: Context, source: Extraction.Source, audio: Au
         .build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
-            setMediaSource(playbackMedia(source, audio, clock))
+            setMediaSource(playbackMedia(context, source, audio, clock))
         }
 }
 
 @UnstableApi
-internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?, clock: () -> Long): androidx.media3.exoplayer.source.MediaSource {
+internal fun playbackMedia(context: Context, source: Extraction.Source, audio: AudioTrack?, clock: () -> Long): androidx.media3.exoplayer.source.MediaSource {
     fun item(url: String) = MediaItem.Builder()
         .setUri(url)
         .setMediaId(source.videoId.value)
@@ -81,8 +81,7 @@ internal fun playbackMedia(source: Extraction.Source, audio: AudioTrack?, clock:
 
     fun track(url: String, bytes: Long?, headers: Map<String, String>) = ProgressiveMediaSource.Factory(
         DataSource.Factory {
-            val upstream = http(headers).createDataSource()
-            if (bytes != null && bytes > 0) RangeDataSource(upstream, bytes) else upstream
+            progressiveDataSource(context, http(headers), bytes)
         },
     ).setLoadErrorHandlingPolicy(MediaLoadPolicy).createMediaSource(item(url))
 
