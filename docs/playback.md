@@ -9,7 +9,16 @@ How a video goes from a link to the screen, how it recovers and how the player b
 - In portrait the video stays pinned above a scrolling title, channel row, statistics and the first page of recommendations. Tapping the title shows the description, the full view count and the date. Subscription controls live on the channel page, not here.
 - Selecting a recommendation starts that video. A video stops at the end; the next recommendation does not start on its own.
 - Swipe down on the picture, tap its down arrow or press Back to minimize. A short flick is enough. Tapping the channel opens its page with the mini-player visible. Tap the mini-player or swipe up to expand. The mini-player has play/pause, **×** to close and a progress line.
+- Below the channel row, the tabs **Recommended** and **Comments** (with YouTube's count) switch the list underneath. The title and channel stay. A list scrolled past them starts at the tabs. Both tabs appear at once, like the Recommended header always did; the count and the first page arrive with the recommendations after the first frame, with a spinner until then. When comments are off, the tab shows YouTube's message. Live broadcasts, known from the opened row or the extraction, have no Comments tab.
 - While extraction runs, the page shows the row the video was opened from, with its thumbnail behind a spinner. Shared links and failures use a fullscreen status screen with **Retry** and **Back**.
+
+### Comments
+
+- Top comments in YouTube's order. No sort choice and no writing, since there is no sign-in.
+- Each comment shows the avatar, the name (highlighted for the creator), the time, up to four lines of text (tap to expand), likes, a gray heart from the creator, "Pinned" and a gray replies button.
+- "N replies" opens the thread in the Comments tab: the full parent comment on top, then flat replies. YouTube has only one reply level. The back arrow or Back returns to the comments at the same scroll position.
+- Links in the text: a timestamp seeks the current video, a link to another video plays it, a channel mention or avatar opens the channel, and web links open in the browser. YouTube's redirect is removed, so the browser goes straight to the destination.
+- Pages load while scrolling. A failed page shows the reason and Retry.
 
 ### Controls and gestures
 
@@ -135,6 +144,15 @@ Startup makes no extra requests. After the first rendered frame:
 - [PlayerDetailsCache](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/PlayerDetails.kt) shares one VisionOS player lookup between the audio menu, the subtitle menu and the preview, including concurrent callers. InnerTubeX returns only selected streams at startup, so this lookup is separate. An entry lives up to 30 minutes or until audio URLs expire. A failure is reused for five seconds only. A failed caption download invalidates the entry. VisionOS HLS fills the cache from its own player response.
 - [ScrubPreview](../app/src/main/kotlin/io/github/artogai/graypipe/ScrubPreview.kt) preloads only the small overview sheet. During a drag it draws the overview and loads a detailed sheet once the target is stable for 85 ms, caching up to 6 MiB per player. Sheets download through their own image client outside the API lock, with a 3.5-second timeout and a 1 MB limit. The storyboard lookup itself counts against the API budget.
 - [SubtitleControls](../app/src/main/kotlin/io/github/artogai/graypipe/SubtitleControls.kt) downloads JSON3 text only for the selected language. A separate SubtitleView follows the position across seeks and speed changes and wakes at the next cue boundary. Caption failures leave playback intact.
+
+## Comments internals
+
+- [parseWatchInfo](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) reads the [CommentsEntry](../core/src/main/kotlin/io/github/artogai/graypipe/core/Comments.kt) from the `next` response the watch page already loads: the first cursor from the watch column item with `targetId` `comments-section`, the count from the header of the `engagement-panel-comments-section` panel, and the `messageRenderer` text when comments are off. Opening the panel therefore costs one request per page, not two.
+- Pages are `next` continuations sent through the search session ([YouTubeSearch](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeSearch.kt)): own timeouts, the region's language for times, shared Retry-After, no use of the extraction budget.
+- [parseComments](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) reads `commentThreadRenderer` and bare `commentViewModel` items. **Pitfall:** the view model holds only keys; text, author, time and counts live in `frameworkUpdates.entityBatchUpdate.mutations` (`commentEntityPayload`, and `engagementToolbarStateEntityPayload` for the heart). A comment whose entity is missing fails the page as a format change. The old `commentRenderer` format is not read.
+- The next page cursor is in the last `continuationItemRenderer`: under `continuationEndpoint`, or under `button` for "Show more replies". Reply cursors come from `commentRepliesRenderer`, with its "N replies" label.
+- Link ranges come from `commandRuns` (`startIndex`, `length`) as UTF-16 offsets, like Kotlin strings. The avatar URL asks for 8 px; the parser requests 88 px.
+- [CommentThread](../core/src/main/kotlin/io/github/artogai/graypipe/core/Comments.kt) accumulates pages and stops on a repeated cursor. [Comments](../app/src/main/kotlin/io/github/artogai/graypipe/Comments.kt) keeps the comments of the current video in memory and shares the watch page's LazyColumn, so the tabs sit in one scroll with the title. A page request outlives scrolling, like search pages.
 
 ## Player UI internals
 

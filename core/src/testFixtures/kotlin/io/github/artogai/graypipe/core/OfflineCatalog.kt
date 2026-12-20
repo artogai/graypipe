@@ -65,7 +65,27 @@ class OfflineCatalog(
     override suspend fun watchInfo(videoId: VideoId) = WatchInfo(
         listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, "Local flight notes",
         "100 views", "1 day ago", "100 views", "Jan 1, 2026", videos.filter { it.id != videoId }.take(4),
+        CommentsEntry("comments:${videoId.value}:0", "4"),
     )
+
+    // Two pages of comments and two pages of replies. The first comment links a timestamp.
+    override val comments = CommentProvider { cursor ->
+        val (kind, id, page) = cursor.split(':')
+        val video = VideoId(id)
+        fun comment(key: String, author: String, text: String, links: List<CommentLink> = emptyList()) =
+            Comment("$id.$key", author, null, text, links, "1 day ago", "12")
+        val stamp = "Liftoff at 0:05 was perfect"
+        when ("$kind:$page") {
+            "comments:0" -> CommentPage(listOf(
+                comment("a", "@pilot", stamp, listOf(CommentLink(stamp.indexOf("0:05"), stamp.indexOf("0:05") + 4,
+                    CommentTarget.Watch(video, 5)))).copy(replies = "2 replies", repliesFrom = "replies:$id:0", pinned = true),
+                comment("b", "@navigator", "Clear skies"),
+            ), "comments:$id:1")
+            "comments:1" -> CommentPage(listOf(comment("c", "@engineer", "Second page comment")), null)
+            "replies:0" -> CommentPage(listOf(comment("a.1", "@tower", "First reply")), "replies:$id:1")
+            else -> CommentPage(listOf(comment("a.2", "@ground", "Second reply")), null)
+        }
+    }
 
     override suspend fun captions(videoId: VideoId) =
         listOf(CaptionTrack("en", "English", false) { listOf(Caption(0, 19_000, "Liftoff")) })

@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
-                    else WatchScreen(service.playback, mini, opened, content, ::select,
+                    else WatchScreen(service.playback, graph.catalog.comments, mini, opened, content, ::select,
                         visit = { browser.visit(it); minimize() },
                         minimize = ::minimize, expand = ::expand,
                         close = { select(null) },

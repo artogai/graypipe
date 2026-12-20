@@ -6,16 +6,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ## Features
 
-### Comments
-
-**Status:** planned
-
-**Why:** comments are often part of a video.
-
-**Scope:** a comments view on the watch page, loaded only when opened, with paging. Read-only, since there is no sign-in.
-
----
-
 ### CI and nightly checks
 
 **Status:** planned

@@ -11,6 +11,8 @@ data class WatchInfo(
     val fullViews: String?,
     val fullDate: String?,
     val related: List<SearchVideo>,
+    /** Null when the page has no comment section, as on live broadcasts. */
+    val comments: CommentsEntry? = null,
 )
 
 fun interface WatchInfoProvider {

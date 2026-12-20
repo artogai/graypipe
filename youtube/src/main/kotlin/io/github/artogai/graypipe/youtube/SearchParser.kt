@@ -11,13 +11,17 @@ private fun JsonElement?.str() = (this as? JsonPrimitive)?.contentOrNull?.takeIf
 private fun JsonElement?.text() = at("simpleText").str() ?: at("content").str()
     ?: at("runs").list().joinToString("") { it.at("text").str().orEmpty() }.takeIf { it.isNotBlank() }
 
-private fun JsonElement?.image(): String? = list().mapNotNull { item ->
-    val raw = item.at("url").str() ?: return@mapNotNull null
-    val url = (if (raw.startsWith("//")) "https:$raw" else raw).toHttpUrlOrNull() ?: return@mapNotNull null
+private fun imageUrl(raw: String): String? {
+    val url = (if (raw.startsWith("//")) "https:$raw" else raw).toHttpUrlOrNull() ?: return null
     if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() ||
         !(url.host.endsWith(".ytimg.com") || url.host == "yt3.ggpht.com" || url.host == "yt3.googleusercontent.com")
-    ) return@mapNotNull null
-    (item.at("width").str()?.toIntOrNull() ?: 0) to url.toString()
+    ) return null
+    return url.toString()
+}
+
+private fun JsonElement?.image(): String? = list().mapNotNull { item ->
+    val url = item.at("url").str()?.let(::imageUrl) ?: return@mapNotNull null
+    (item.at("width").str()?.toIntOrNull() ?: 0) to url
 }.minByOrNull { kotlin.math.abs(it.first - 360) }?.second
 
 private val channelId = Regex("UC[0-9A-Za-z_-]{22}")
@@ -182,5 +186,86 @@ internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
         secondary.at("attributedDescription").text() ?: secondary.at("description").text(),
         views.at("shortViewCount").text() ?: views.at("viewCount").text(),
         primary.at("relativeDateText").text() ?: primary.at("dateText").text(),
-        views.at("viewCount").text(), primary.at("dateText").text(), related)
+        views.at("viewCount").text(), primary.at("dateText").text(), related, commentsEntry(root, rows))
+}
+
+private fun JsonElement?.token() = at("continuationCommand", "token").str()
+
+// The watch column holds the first comment cursor, or YouTube's message when comments are off.
+// The count is in the comments panel header.
+private fun commentsEntry(root: JsonElement, rows: List<JsonElement>): CommentsEntry? {
+    val section = rows.firstNotNullOfOrNull { row ->
+        row.at("itemSectionRenderer")?.takeIf { it.at("targetId").str() == "comments-section" }
+    } ?: return null
+    val contents = section.at("contents").list()
+    val first = contents.firstNotNullOfOrNull { it.at("continuationItemRenderer", "continuationEndpoint").token() }
+    val count = root.at("engagementPanels").list()
+        .map { it.at("engagementPanelSectionListRenderer") }
+        .firstOrNull { it.at("panelIdentifier").str() == "engagement-panel-comments-section" }
+        .at("header", "engagementPanelTitleHeaderRenderer", "contextualInfo").text()
+    val message = contents.firstNotNullOfOrNull { it.at("messageRenderer", "text").text() }
+    return CommentsEntry(first, count, message.takeIf { first == null })
+}
+
+// Comment pages list view models whose data sits in entity mutations, keyed by the view model's keys.
+// Replies are flat: YouTube has a single reply level. Several endpoints can arrive; the header comes first.
+internal fun parseComments(body: String): CommentPage {
+    val root = Json.parseToJsonElement(body)
+    val items = root.at("onResponseReceivedEndpoints").list().flatMap {
+        (it.at("reloadContinuationItemsCommand") ?: it.at("appendContinuationItemsAction")).at("continuationItems").list()
+    }
+    val entities = root.at("frameworkUpdates", "entityBatchUpdate", "mutations").list()
+        .mapNotNull { m -> m.at("entityKey").str()?.let { it to m.at("payload") } }.toMap()
+    val comments = items.mapNotNull { item ->
+        val thread = item.at("commentThreadRenderer")
+        val model = thread.at("commentViewModel", "commentViewModel") ?: item.at("commentViewModel") ?: return@mapNotNull null
+        requireNotNull(comment(model, thread.at("replies", "commentRepliesRenderer"), entities)) { "Comment entity missing" }
+    }
+    val last = items.lastOrNull().at("continuationItemRenderer")
+    val next = last.at("button", "buttonRenderer", "command").token() ?: last.at("continuationEndpoint").token()
+    return CommentPage(comments.distinctBy { it.id }, next)
+}
+
+private fun comment(model: JsonElement, replies: JsonElement?, entities: Map<String, JsonElement?>): Comment? {
+    val entity = entities[model.at("commentKey").str()].at("commentEntityPayload") ?: return null
+    val properties = entity.at("properties")
+    val author = entity.at("author")
+    val content = properties.at("content")
+    val text = (content.at("content") as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val name = author.at("displayName").str() ?: return null
+    // The avatar URL asks for an 8 px image. Request one sharp enough for the row.
+    val avatar = author.at("avatarThumbnailUrl").str()?.replace(Regex("=s\\d+"), "=s88")?.let(::imageUrl)
+    val channel = author.at("channelId").str()?.takeIf(channelId::matches)?.let { Channel(it, name, avatar) }
+    val links = content.at("commandRuns").list().mapNotNull { run ->
+        val start = run.at("startIndex").str()?.toIntOrNull() ?: return@mapNotNull null
+        val end = start + (run.at("length").str()?.toIntOrNull() ?: return@mapNotNull null)
+        if (start < 0 || end > text.length || end <= start) return@mapNotNull null
+        commentTarget(run.at("onTap", "innertubeCommand"), text.substring(start, end))?.let { CommentLink(start, end, it) }
+    }
+    val state = entities[model.at("toolbarStateKey").str()].at("engagementToolbarStateEntityPayload")
+    return Comment(
+        properties.at("commentId").str() ?: model.at("commentId").str() ?: return null,
+        name, channel, text, links, properties.at("publishedTime").str(),
+        entity.at("toolbar", "likeCountNotliked").str(),
+        replies.at("viewReplies", "buttonRenderer", "text").text(),
+        replies.at("contents").list().firstNotNullOfOrNull { it.at("continuationItemRenderer", "continuationEndpoint").token() },
+        pinned = model.at("pinnedText") != null,
+        hearted = state.at("heartState").str() == "TOOLBAR_HEART_STATE_HEARTED",
+        byCreator = author.at("isCreator").str() == "true",
+    )
+}
+
+private fun commentTarget(command: JsonElement?, label: String): CommentTarget? {
+    command.at("watchEndpoint")?.let { watch ->
+        val id = watch.at("videoId").str()?.takeIf(videoId::matches) ?: return null
+        return CommentTarget.Watch(VideoId(id), watch.at("startTimeSeconds").str()?.toIntOrNull())
+    }
+    command.at("browseEndpoint", "browseId").str()?.takeIf(channelId::matches)?.let {
+        return CommentTarget.Author(Channel(it, label))
+    }
+    // External links go through a YouTube redirect. Open the destination directly.
+    val raw = command.at("urlEndpoint", "url").str()?.toHttpUrlOrNull() ?: return null
+    val url = if (raw.host.endsWith("youtube.com") && raw.encodedPath == "/redirect") raw.queryParameter("q")?.toHttpUrlOrNull() ?: return null
+        else raw
+    return CommentTarget.Web(url.toString()).takeIf { url.scheme == "https" || url.scheme == "http" }
 }

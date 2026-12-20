@@ -62,6 +62,7 @@ All YouTube traffic goes through the `:youtube` adapter ([ApiPolicy](../youtube/
 - Visitor data is reused within a launch and refreshed only on a bot check ("Sign in to confirm you're not a bot"). Age gates also report LOGIN_REQUIRED, but a new visitor cannot lift them.
 - Requests that do not act as a specific YouTube client (Atom, captions, storyboards, images) send the desktop browser User-Agent of the InnerTubeX WEB client, as NewPipe does. Otherwise Ktor and OkHttp announce themselves.
 - InnerTubeX is pinned at v0.14.0 with remote configuration off.
+- Comment pages go through the search session, like search and channel pages, not through the extraction lock.
 - Media buffering and range reads are separate from API throttling.
 - Never log or store signed URLs, cookies, tokens or raw headers.
 

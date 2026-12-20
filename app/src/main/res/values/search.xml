@@ -53,4 +53,10 @@
     <string name="show_upcoming_detail">Scheduled streams and premieres in search, channels and recommendations</string>
     <string name="upcoming">Upcoming</string>
     <string name="not_started">This stream hasn’t started yet or is offline.</string>
+    <string name="comments">Comments</string>
+    <string name="replies">Replies</string>
+    <string name="no_comments">No comments</string>
+    <string name="pinned">Pinned</string>
+    <string name="likes">Likes</string>
+    <string name="hearted">Hearted by the creator</string>
 </resources>

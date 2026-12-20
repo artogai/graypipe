@@ -8,7 +8,7 @@ How GrayPipe finds videos: search, links, channel pages and the local subscripti
 - A pasted YouTube video link offers **Play video**. Sharing a link to GrayPipe opens it. Text around the link is fine; the first recognized link wins. GrayPipe claims youtube.com `/watch`, `/shorts/`, `/live/`, `/embed/` and any youtu.be link. Channel and playlist links stay with the browser.
 - Back returns to the previous list and its scroll position while the player is minimized. Closing search drops the results.
 - A channel page shows **Videos**, **Live** and **Shorts** when YouTube offers them, in that order. Tap or swipe between tabs. Each tab loads when first opened and keeps its place while the channel is open. Shorts play in the regular player.
-- **Subscribe** on the channel page. **Subscribed** asks before removing. On the home screen, **Subscriptions** opens a filterable list of channels; swipe one left to unsubscribe with confirmation.
+- **Subscribe** on the channel page. **Subscribed** asks before removing. On the home screen, **Subscriptions** opens a filterable list of channels; swipe one left to unsubscribe with confirmation. The list opens at full height: a half-open sheet does not move up for the keyboard, which then covers the filter.
 - The home feed lists uploads from subscribed channels, newest first. **New videos** jumps to recent uploads after scrolling down. Pull down to check all eligible channels while the list stays usable.
 - Settings imports a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV and exports a NewPipe-style JSON.
 

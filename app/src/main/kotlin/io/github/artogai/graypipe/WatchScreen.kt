@@ -15,6 +15,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,7 +33,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 internal fun WatchScreen(
-    playback: PlaybackController, mini: Boolean, opened: OpenedRow?, browser: @Composable () -> Unit,
+    playback: PlaybackController, comments: CommentProvider, mini: Boolean, opened: OpenedRow?, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -55,6 +58,10 @@ internal fun WatchScreen(
     }
     val scroll = key(id) { rememberLazyListState() }
     var expanded by rememberSaveable(id.value) { mutableStateOf(false) }
+    var commentsTab by rememberSaveable(id.value) { mutableStateOf(false) }
+    val first = state.watchInfo?.comments?.first
+    val panel = remember(id, first) { first?.let(::CommentsPanel) }
+    val live = (source as? Extraction.Hls)?.live == true || poster?.video?.live == true
     // Transient system bars must not resize the playback surface in fullscreen.
     val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
     val drag = with(motion) {
@@ -74,8 +81,9 @@ internal fun WatchScreen(
                 Box(Modifier.fillMaxSize().then(sheet).background(MaterialTheme.colorScheme.surface)) {
                     Column {
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
-                        WatchDetails(title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
-                            expanded, { expanded = !expanded }, play, visit)
+                        WatchDetails(id, title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
+                            expanded, { expanded = !expanded }, play, visit,
+                            WatchComments(!live, commentsTab, { commentsTab = it }, panel, comments) { player?.seekTo(it) })
                     }
                 }
             }
@@ -95,11 +103,43 @@ internal fun WatchScreen(
     }
 }
 
+internal class WatchComments(
+    /** False for live broadcasts, which have chat instead of comments. */
+    val available: Boolean,
+    val selected: Boolean, val select: (Boolean) -> Unit, val panel: CommentsPanel?, val api: CommentProvider,
+    val seek: (Long) -> Unit,
+)
+
 @Composable
 private fun WatchDetails(
-    title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: LazyListState,
-    expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit,
+    id: VideoId, title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: LazyListState,
+    expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit, talk: WatchComments,
 ) {
+    val entry = info?.comments
+    val showComments = talk.selected && talk.available
+    val panel = talk.panel
+    val list = panel?.shown
+    val scope = rememberCoroutineScope()
+    val endVisible by remember(scroll) {
+        derivedStateOf { scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
+    }
+    LaunchedEffect(showComments, list, list?.comments, list?.problem, endVisible) {
+        if (showComments && list != null && list.more && endVisible && list.problem == null) list.request(talk.api)
+    }
+    fun closeThread() {
+        val panel = panel ?: return
+        panel.thread = null
+        scope.launch { scroll.scrollToItem(panel.returnTo.first, panel.returnTo.second) }
+    }
+    BackHandler(showComments && panel?.thread != null, ::closeThread)
+    val uri = LocalUriHandler.current
+    val follow: (CommentTarget) -> Unit = { target ->
+        when (target) {
+            is CommentTarget.Watch -> if (target.video == id) target.seconds?.let { talk.seek(it * 1000L) } else play(target.video)
+            is CommentTarget.Web -> runCatching { uri.openUri(target.url) }
+            is CommentTarget.Author -> visit(target.channel)
+        }
+    }
     val owner = info?.channel ?: channel
     val name = owner?.title ?: author
     val stats = if (expanded) listOf(info?.fullViews ?: info?.views, info?.fullDate ?: info?.date)
@@ -142,15 +182,27 @@ private fun WatchDetails(
                             SelectionContainer { Text(it, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = .12f))
-                    Text(stringResource(R.string.recommended), Modifier.padding(vertical = 6.dp),
-                        style = MaterialTheme.typography.titleSmall)
+                    HorizontalDivider(Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .12f))
                 }
             }
-            items(related, key = { it.key }) { video ->
+            // Switching keeps the title and channel; a list scrolled past them starts at the tabs.
+            item(key = "tabs") {
+                WatchTabs(talk.available, entry?.count, showComments) { comments ->
+                    talk.select(comments)
+                    if (scroll.firstVisibleItemIndex > 1) scope.launch { scroll.scrollToItem(1) }
+                }
+            }
+            if (showComments) commentItems(entry, loaded, panel, follow, open = { comment ->
+                comment.repliesFrom?.let { cursor ->
+                    panel?.returnTo = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
+                    panel?.thread = comment to CommentList(cursor)
+                    scope.launch { scroll.scrollToItem(1) }
+                }
+            }, close = ::closeThread)
+            else items(related, key = { it.key }) { video ->
                 VideoRow(video, width, { play(video.id) }, visit)
             }
-            if (related.isEmpty()) item {
+            if (!showComments && related.isEmpty()) item {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (!loaded) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     else Text(stringResource(R.string.no_recommendations), color = Color.LightGray)

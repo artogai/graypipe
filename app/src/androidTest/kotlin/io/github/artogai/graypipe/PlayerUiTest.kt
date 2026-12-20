@@ -21,6 +21,7 @@ import org.junit.*
 import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
 import io.github.artogai.graypipe.core.ChannelTab
+import io.github.artogai.graypipe.core.Channel
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 
@@ -109,6 +110,22 @@ class PlayerUiTest {
         visible("Subscribed").performClick()
         visible("Unsubscribe").performClick()
         visible("Subscribe")
+    }
+
+    @Test fun keyboardLeavesTheChannelFilterVisible() {
+        // A long list opens the sheet half way, where the keyboard used to cover the field.
+        ui.runOnIdle {
+            activity.graph.subscriptions.follow((1..40).map { Channel("UC" + it.toString().padStart(22, '0'), "Channel $it") })
+        }
+        visible("Subscriptions").performClick()
+        visible("Filter channels").performClick()
+        fun keyboard() = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        until { keyboard() > 0 }
+        ui.waitForIdle()
+        val field = ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow
+        val top = ui.runOnUiThread { activity.window.decorView.height - keyboard() }
+        assertTrue("Field ends at ${field.bottom}, keyboard starts at $top", field.bottom <= top)
     }
 
     @Test fun searchLoadsMoreWhileScrolling() {
@@ -243,6 +260,26 @@ class PlayerUiTest {
         ui.runOnIdle { assertEquals("Orbit lesson 2", view!!.player!!.mediaMetadata.title.toString()) }
     }
 
+    @Test fun commentsTabSwitchesTheListWithRepliesAndTimestamps() {
+        val player = open()
+        ui.runOnIdle { player.seekTo(15_000) }
+        visible("Comments").performClick()
+        val stamped = visible("Liftoff at 0:05 was perfect")
+        // The title and channel stay; only the list below the tabs changes.
+        visible("Orbit lesson 1")
+        assertFalse(ui.onNodeWithText("Orbit lesson 2").isDisplayed())
+        stamped.performFirstLinkClick()
+        until { player.currentPosition in 4_000..7_000 }
+        visible("2 replies").performClick()
+        visible("First reply")
+        visible("Second reply")
+        back()
+        visible("Clear skies")
+        visible("Second page comment")
+        visible("Recommended").performClick()
+        visible("Orbit lesson 2")
+    }
+
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
         search()
         browseCalls.clear()
@@ -325,6 +362,11 @@ class PlayerUiTest {
         visible("Live").assertIsSelected()
         ui.onNodeWithText("Videos").assertDoesNotExist()
         ui.onNodeWithText("Shorts").assertDoesNotExist()
+        // Broadcasts have chat, not comments.
+        playVideo("Radio broadcast")
+        until { view?.player?.isPlaying == true }
+        visible("Recommended")
+        ui.onNodeWithText("Comments").assertDoesNotExist()
     }
 
     // Hidden playback keeps only audio, like NewPipe and Grayjay. Video resumes on return.
@@ -386,6 +428,8 @@ class PlayerUiTest {
         search()
         playVideo("Orbit lesson 1")
         visible("Recommended")
+        // Like Recommended, the Comments tab does not wait for the details that fill it.
+        visible("Comments")
         ui.onAllNodesWithText("Orbit Lab").onFirst().assertIsDisplayed()
         ui.runOnIdle { assertNull(view) }
         LocalPlayback.extraction?.complete(Unit)

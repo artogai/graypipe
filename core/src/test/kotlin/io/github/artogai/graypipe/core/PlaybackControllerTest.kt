@@ -43,6 +43,7 @@ class PlaybackControllerTest {
         var discards = 0
         val pauses = mutableListOf<String?>()
         override val search: SearchProvider get() = error("unused")
+        override val comments: CommentProvider get() = error("unused")
         override val subscriptions: ChannelSource get() = error("unused")
         override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
             extractions += profile to maxHeight

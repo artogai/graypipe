@@ -143,7 +143,9 @@ internal fun Home(state: BrowserState, model: SubscriptionModel, play: (VideoId)
             FeedRows(publications.orEmpty(), state, progress, play)
         }
     }
-    if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }) {
+    // A half-open sheet stays put when the keyboard appears and the filter ends up under it.
+    if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val filter = remember { TextFieldState() }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.your_channels), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

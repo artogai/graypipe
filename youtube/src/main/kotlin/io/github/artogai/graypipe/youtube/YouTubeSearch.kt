@@ -25,7 +25,7 @@ internal class YouTubeSearch(
     private val http: HttpClient,
     private val policy: ApiPolicy,
     private val region: () -> SearchRegion = { SearchRegion() },
-) : SearchProvider {
+) : SearchProvider, CommentProvider {
     private val web = InnerTube(http)
     private val pages = Mutex()
     // Read the device locale on each request, so an unset choice follows system changes.
@@ -89,6 +89,16 @@ internal class YouTubeSearch(
                 if (fallback.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
                 parseSearch(fallback.bodyAsText(), feed.copy(tab = first)).copy(channelTabs = page.channelTabs)
             } else page
+        }
+    }
+
+    // Comment pages are watch page continuations. The cursor carries the video and sort order.
+    override suspend fun comments(cursor: String) = request(15000) {
+        pages.withLock {
+            web.locale = locale()
+            val response = web.next(YouTubeClient.WEB, continuation = cursor)
+            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+            parseComments(response.bodyAsText())
         }
     }
 

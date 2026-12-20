@@ -75,6 +75,7 @@ class YouTubeExtractor internal constructor(
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
     private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy, region) }
     override val search: SearchProvider get() = discovery.value
+    override val comments: CommentProvider get() = discovery.value
     private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy) }
     override val subscriptions: ChannelSource get() = feeds.value
     private val tube = InnerTube(http)
