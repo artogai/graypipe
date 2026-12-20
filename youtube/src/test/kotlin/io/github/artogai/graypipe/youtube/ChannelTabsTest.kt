@@ -62,6 +62,21 @@ class ChannelTabsTest {
         assertNull(videos[0].duration)
     }
 
+    @Test fun premiereBadgeIsNotADuration() {
+        // While a premiere airs, the Videos tab puts "PREMIERE" where the duration goes.
+        val items = listOf(
+            """{"videoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Aired"},
+            "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"PREMIERE"},"style":"DEFAULT"}}]}}""",
+            """{"lockupViewModel":{"contentId":"12345678901","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Aired"}}},
+            "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{
+            "badges":[{"thumbnailBadgeViewModel":{"text":"PREMIERE","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_PREMIERE"}}]}}]}}}}""",
+        )
+        val videos = parseSearch(menu(tab("videos", items.joinToString())), uploads).items.filterIsInstance<SearchVideo>()
+        assertEquals(listOf(null, null), videos.map { it.duration })
+        assertEquals(listOf(false, false), videos.map { it.upcoming })
+    }
+
     @Test fun shortContinuationUsesOrdinaryVideoIdsOnlyOnShortsTab() {
         val response = """{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
             {"richItemRenderer":{"content":{"shortsLockupViewModel":{

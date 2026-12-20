@@ -44,10 +44,14 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
     val upcoming = !live && (row.at("upcomingEventData") != null || badge.at("style").str() == "UPCOMING")
     return SearchVideo(VideoId(id), row.at("title").text() ?: row.at("headline").text() ?: return null,
         row.at("thumbnail", "thumbnails").image(), name, author,
-        if (upcoming) null else row.at("lengthText").text() ?: badge.at("text").text(), live,
+        if (upcoming) null else (row.at("lengthText").text() ?: badge.at("text").text()).asDuration(), live,
         details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()),
         upcoming)
 }
+
+// The time badge also carries words such as "PREMIERE" while a premiere airs. Keep only times, as NewPipe does.
+private val clock = Regex("""\d+(:\d{2}){1,2}""")
+private fun String?.asDuration() = this?.trim()?.takeIf(clock::matches)
 
 private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = false): SearchVideo? {
     if (row.at("contentType").str() != "LOCKUP_CONTENT_TYPE_VIDEO") return null
@@ -73,7 +77,7 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
     val author = owner ?: authorId?.let { id -> by.text()?.let { Channel(id, it) } }
     return SearchVideo(VideoId(id), meta.at("title").text() ?: return null,
         thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author,
-        duration.takeUnless { upcoming }, live,
+        duration.takeUnless { upcoming }.asDuration(), live,
         parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null }, upcoming)
 }
 

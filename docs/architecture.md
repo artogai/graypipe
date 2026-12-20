@@ -106,6 +106,7 @@ Each is explained where it lives.
 - Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).
 - Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).
 - The library may select segmented live formats as files; VisionOS HLS reads the player response itself ([playback](playback.md#source-selection)).
+- The thumbnail time badge can hold words such as "PREMIERE" ([discovery](discovery.md#search-and-channel-pages)).
 - A fixed `en`/`US` locale changes search relevance ([discovery](discovery.md#search-and-channel-pages)).
 
 ## Maintaining the docs
