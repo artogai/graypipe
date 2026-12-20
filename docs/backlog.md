@@ -78,6 +78,22 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ## Small things
 
+### Next video button
+
+**Status:** planned
+
+**Why:** a collapsed player has no way to move on. The notification and lock screen show a previous button and no next one.
+
+**Scope:**
+- A next button opens the first recommendation of the current video. It is a tap, not autoplay.
+- Places: the mini-player, the notification and the lock screen (media session), and probably the full player.
+- Previous: decide whether it goes back to the video played before or restarts the current one, and use the same rule in every place.
+- Live broadcasts and videos without recommendations hide or disable next.
+
+**Done when:** next and previous behave the same in all places, with UI tests for the mini-player and the session commands.
+
+---
+
 ### Auto quality for vertical videos
 
 **Status:** waiting (InnerTubeX)
@@ -173,3 +189,17 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 **Status:** idea
 
 Not decided. Today a video stops at the end.
+
+---
+
+### Premieres in announcements and the feed
+
+**Status:** to verify
+
+**Why:** two guesses from a review that offline fixtures cannot settle.
+- A premiere that is airing may carry a `DEFAULT` badge style with a word such as "PREMIERE". The lockup parser would then mark it upcoming and hide it by default in search and recommendations.
+- If Atom gives a premiere its future air time as `published`, the feed asks the Videos tab on every pass until it airs.
+
+**Scope:** capture a lockup and an Atom entry of a scheduled and an airing premiere with `:youtube:diagnose`, then add fixtures.
+
+**Done when:** both cases have fixtures and tests, fixed or ruled out.

@@ -20,7 +20,14 @@ class OfflineCatalog(
     private val broadcast = streams.first().copy(id = VideoId("radiolive01"), title = "Radio broadcast",
         channel = radio, author = radio.title)
     private val soon = broadcast.copy(id = VideoId("radiosoon01"), title = "Next broadcast", live = false, upcoming = true)
-    private val playable = videos + streams + shorts + broadcast
+    // Enough announcements to fill most of the first Live page, then replays on a second page.
+    private val schedule = listOf(soon) + (2..6).map {
+        soon.copy(id = VideoId("radiosoon0$it"), title = "Scheduled broadcast $it")
+    }
+    private val replays = (1..8).map {
+        broadcast.copy(id = VideoId("radiorep0$it"), title = "Radio replay $it", live = false, duration = "0:20")
+    }
+    private val playable = videos + streams + shorts + broadcast + replays
 
     override val search get() = this
     override val subscriptions = ChannelSource { subscription, _ ->
@@ -40,7 +47,7 @@ class OfflineCatalog(
                 onBrowse(feed.copy(tab = tab))
                 when (tab) {
                     ChannelTab.VIDEOS -> videos
-                    ChannelTab.LIVE -> streams + broadcast + soon
+                    ChannelTab.LIVE -> streams + broadcast + schedule + replays
                     ChannelTab.SHORTS -> shorts
                 }.filter { it.channel?.id == feed.channel.id }
             }

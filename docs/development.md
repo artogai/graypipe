@@ -18,9 +18,11 @@ The app supports Android 8 (API 26) and later.
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-- **Release** is the one for daily use. R8 removes unused code but keeps names (`-dontobfuscate`), so stack traces stay readable. It is signed with the local debug key, so it installs over a debug build and keeps the data.
-- `install -r` keeps data. Uninstalling or clearing data drops subscriptions; export them first.
-- Before sharing builds with other people, create a separate signing key, keep it outside the repository and back it up: updates need the same key.
+- **Release** is the one for daily use. R8 removes unused code but keeps names (`-dontobfuscate`), so stack traces stay readable.
+- Release builds are signed with the release key, kept outside the repository. Gradle reads a properties file named by `GRAYPIPE_SIGNING`, by default `~/.config/graypipe/release.properties`, with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, a local release falls back to the debug key; such a build cannot update an installed release.
+- Keep a backup of the key and its password outside the machine. Updates need the same key, and Android refuses an update signed by another one: switching keys means uninstalling, which drops subscriptions unless they were exported.
+- Debug builds install as a separate app, `io.github.artogai.graypipe.debug` named "GrayPipe debug", with their own data. Use them for checks on a phone that runs the release.
+- `install -r` keeps data.
 
 Build types: debug and release use `app/src/online` (YouTube and ranged HTTP). The `ui` build type uses `app/src/ui` with the offline catalog, a separate application ID (`.uitest`) and no internet permission.
 
@@ -99,7 +101,7 @@ python3 -m pip install av==19.1.0
 
 ```sh
 adb logcat -s GrayPipePlayback
-adb shell run-as io.github.artogai.graypipe cat no_backup/logs/diagnostics.log   # debug builds
+adb shell run-as io.github.artogai.graypipe.debug cat no_backup/logs/diagnostics.log   # debug builds
 ```
 
 - Each refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads, stop reason and duration.

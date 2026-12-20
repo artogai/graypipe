@@ -56,15 +56,20 @@ class CommentThread(private val first: String) {
     private var fetching = false
 
     suspend fun load(provider: CommentProvider) {
-        val cursor = next ?: return
         if (fetching) return
         fetching = true
         try {
-            val page = provider.comments(cursor)
-            currentCoroutineContext().ensureActive()
-            seen += cursor
-            comments = (comments + page.comments).distinctBy { it.id }
-            next = page.next?.takeUnless { it in seen }
+            // A page of repeats or an empty one changes nothing on screen, so nothing would ask again.
+            repeat(4) {
+                val cursor = next ?: return
+                val before = comments.size
+                val page = provider.comments(cursor)
+                currentCoroutineContext().ensureActive()
+                seen += cursor
+                comments = (comments + page.comments).distinctBy { it.id }
+                next = page.next?.takeUnless { it in seen }
+                if (comments.size > before) return
+            }
         } finally {
             fetching = false
         }

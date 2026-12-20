@@ -38,6 +38,7 @@ class PlaybackControllerTest {
         var extractor: suspend (ProfileId, Int) -> Extraction = { _, _ -> Extraction.Failure.NO_STREAM }
         var tracks: List<AudioTrack>? = emptyList()
         var lookups = 0
+        var lookupDelay = 0L
         val extractions = mutableListOf<Pair<ProfileId, Int>>()
         var invalidations = 0
         var discards = 0
@@ -50,7 +51,11 @@ class PlaybackControllerTest {
             return extractor(profile, maxHeight)
         }
         override suspend fun watchInfo(videoId: VideoId): WatchInfo? = null
-        override suspend fun audioTracks(videoId: VideoId) = tracks.also { lookups++ }
+        override suspend fun audioTracks(videoId: VideoId): List<AudioTrack>? {
+            lookups++
+            delay(lookupDelay)
+            return tracks
+        }
         override suspend fun captions(videoId: VideoId): List<CaptionTrack>? = emptyList()
         override suspend fun storyboard(videoId: VideoId): Storyboard? = null
         override suspend fun invalidateDetails(videoId: VideoId) { invalidations++ }
@@ -138,6 +143,27 @@ class PlaybackControllerTest {
         playback.select(video)
         runCurrent()
         assertNull(players.last().audio)
+    }
+
+    // A slow dub lookup must not cost the resolved source; the next load tries the dub again.
+    @Test
+    fun slowDubLookupStartsTheOriginalAndTriesAgainLater() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.tracks = listOf(AudioTrack("en.4", "English original", "en", null, emptyMap(), future, original = true),
+            AudioTrack("ru.3", "Russian", "ru", null, emptyMap(), future))
+        catalog.lookupDelay = 60_000
+        preferences = PlaybackPreferences(audioLanguage = "ru")
+        val playback = controller()
+        playback.select(video)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, players.size)
+        assertNull(players.last().audio)
+        assertNull(playback.state.value.failure)
+        catalog.lookupDelay = 0
+        players.last().events.failed(PlaybackProblem.DECODER, "DECODER")
+        runCurrent()
+        assertEquals("ru.3", players.last().audio?.id)
     }
 
     @Test

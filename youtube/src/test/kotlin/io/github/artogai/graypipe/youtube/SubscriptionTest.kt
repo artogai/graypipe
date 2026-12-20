@@ -253,12 +253,15 @@ class SubscriptionTest {
             val update = source.load(Subscription(channel, 1), emptyList())
             assertEquals(listOf("abcdefghijk"), update.videos.map { it.video.id.value })
             assertEquals(listOf(VideoId("upcoming001")), update.withdrawn)
-            // Without a browse call the entry is left out but not withdrawn: an earlier Videos tab may
-            // have confirmed it as a new upload that has no views yet.
-            val latest = Instant.parse("2026-11-07T04:23:00Z").toEpochMilli()
+            // The unwatched entry never advances latest, so later passes still see it as newer. Once the
+            // Videos tab was asked after it appeared, it is left out without another browse call. It is not
+            // withdrawn: an earlier Videos tab may have confirmed it as a new upload with no views yet.
+            routes.clear()
+            val latest = Instant.parse("2026-11-05T04:23:00Z").toEpochMilli()
             val quiet = source.load(Subscription(channel, 1, latest = latest, reconciled = System.currentTimeMillis()), emptyList())
             assertEquals(listOf("abcdefghijk"), quiet.videos.map { it.video.id.value })
             assertEquals(emptyList(), quiet.withdrawn)
+            assertEquals(listOf("/feeds/videos.xml"), routes)
         } finally {
             source.close()
             client.close()

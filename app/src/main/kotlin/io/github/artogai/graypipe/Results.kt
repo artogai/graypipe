@@ -61,7 +61,8 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
     val rows = page?.items.orEmpty().filter { upcoming || (it as? SearchVideo)?.upcoming != true }
     val more = page == null || page.next != null
     val endVisible by remember(list) {
-        derivedStateOf { (list.scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= (list.page?.items?.size ?: 0) - 4 }
+        // Count shown rows: hidden announcements would otherwise keep the end out of reach.
+        derivedStateOf { list.scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
     }
     LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
         if (active && more && endVisible && problem == null && !list.manual) list.request(api)

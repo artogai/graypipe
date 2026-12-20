@@ -19,7 +19,9 @@ class AudioTrack(
 
 /** A dub in [language], unless the original is already in that language. */
 fun localDub(tracks: List<AudioTrack>, language: String): AudioTrack? {
-    val local = tracks.filter { it.language == language.lowercase() }
+    // Java's Locale still returns the withdrawn codes for Hebrew, Indonesian and Yiddish.
+    val code = when (val lower = language.lowercase()) { "iw" -> "he"; "in" -> "id"; "ji" -> "yi"; else -> lower }
+    val local = tracks.filter { it.language == code }
     return if (local.any { it.original }) null else local.firstOrNull()
 }
 

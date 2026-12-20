@@ -312,10 +312,15 @@ class PlaybackController(
                         val language = preferences().audioLanguage
                         if (language != null && !audioDecided && !live) {
                             // Dubs are known only from the details lookup. Menus reuse its result later.
+                            // A slow or failed lookup starts the original instead of costing the resolved source;
+                            // the next load asks again.
                             stage = "audio"
-                            audioDecided = true
-                            tracks = catalog.audioTracks(id).orEmpty()
-                            selectedAudioId = localDub(tracks, language)?.id
+                            val found = withTimeoutOrNull(5_000) { catalog.audioTracks(id) }
+                            if (found != null) {
+                                audioDecided = true
+                                tracks = found
+                                selectedAudioId = localDub(tracks, language)?.id
+                            } else trace("stage=audio outcome=unavailable")
                         }
                         if (selectedAudioId != null && selectedAudio() == null) {
                             stage = "audio"

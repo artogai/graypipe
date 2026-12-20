@@ -333,6 +333,29 @@ class PlayerUiTest {
     }
 
     // Defaults keep the earlier behavior. Scheduled streams appear only when enabled and explain why they cannot play.
+    @Test fun hiddenAnnouncementsDoNotStopPaging() {
+        openRadio()
+        // Six hidden announcements sit on the first page; the replays continue on the second.
+        repeat(3) { ui.onRoot().performTouchInput { swipeUp() }; ui.waitForIdle() }
+        visible("Radio replay 5")
+        // The first replay of the second page.
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Radio replay 6").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun channelFromTheWatchPageReplacesSettings() {
+        open()
+        back()
+        back()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        visible("Show upcoming streams")
+        val close = ui.onNodeWithContentDescription("Close video")
+        close.performTouchInput { swipe(center, center.copy(y = centerY - height * 6)) }
+        visible("Recommended")
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Subscribe")
+        ui.onNodeWithText("Show upcoming streams").assertDoesNotExist()
+    }
+
     @Test fun upcomingStreamsAppearOnlyWhenEnabled() {
         openRadio()
         ui.onNodeWithText("Next broadcast").assertDoesNotExist()
@@ -345,7 +368,7 @@ class PlayerUiTest {
         back()
         openRadio()
         visible("Next broadcast")
-        visible("Upcoming")
+        ui.onAllNodesWithText("Upcoming").onFirst().assertIsDisplayed()
         playVideo("Next broadcast")
         visible("This stream hasn’t started yet or is offline.")
     }
@@ -358,7 +381,8 @@ class PlayerUiTest {
         ui.onNode(hasSetTextAction()).performImeAction()
         visible("Radio Lab").performClick()
         visible("Radio broadcast")
-        assertEquals(listOf(ChannelTab.LIVE), browseCalls.toList())
+        // Only Live is asked for; its second page may load too.
+        assertEquals(listOf(ChannelTab.LIVE), browseCalls.toList().distinct())
         visible("Live").assertIsSelected()
         ui.onNodeWithText("Videos").assertDoesNotExist()
         ui.onNodeWithText("Shorts").assertDoesNotExist()

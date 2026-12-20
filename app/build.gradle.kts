@@ -1,6 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+// The release key stays outside the repository. GRAYPIPE_SIGNING names a properties file with
+// storeFile, storePassword, keyAlias and keyPassword; by default ~/.config/graypipe/release.properties.
+val signing = Properties().apply {
+    val path = providers.environmentVariable("GRAYPIPE_SIGNING").orNull
+        ?: "${System.getProperty("user.home")}/.config/graypipe/release.properties"
+    providers.fileContents(layout.projectDirectory.file(path)).asText.orNull?.let { load(it.reader()) }
 }
 
 android {
@@ -22,14 +32,26 @@ android {
     for (variant in listOf("debug", "release")) {
         sourceSets.getByName(variant).kotlin.directories.add("src/online/kotlin")
     }
+    signingConfigs {
+        if (!signing.isEmpty) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     testBuildType = "ui"
     buildTypes {
+        // A separate app beside the release, with its own data, so testing never touches daily use.
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // A personal build installs over debug builds and keeps their data.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key, a local build falls back to the debug key and cannot update a released install.
+            signingConfig = signingConfigs.getByName(if (signing.isEmpty) "debug" else "release")
         }
         create("ui") {
             initWith(getByName("debug"))

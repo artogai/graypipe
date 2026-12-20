@@ -22,7 +22,11 @@ import kotlinx.coroutines.delay
 // Retain only the current navigation stack while the activity hosts the player.
 internal class BrowserState {
     val homeScroll = LazyListState()
-    fun visit(owner: Channel) { channel = ChannelState(owner) }
+    // A channel or a shared link opened from the player replaces Settings, which would otherwise cover it.
+    fun visit(owner: Channel) {
+        settings = false
+        channel = ChannelState(owner)
+    }
 
     var searching by mutableStateOf(false)
     var editing by mutableStateOf(false)
@@ -48,6 +52,7 @@ internal class BrowserState {
 
     fun receive(link: String) {
         if (YouTubeLink.find(link) == null) {
+            settings = false
             channel = null
             results = null
             start(SearchFilter.ALL)
