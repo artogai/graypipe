@@ -1,0 +1,123 @@
+package io.github.artogai.graypipe
+
+import android.app.Application
+import android.content.Context
+import okio.Path.Companion.toOkioPath
+import androidx.room3.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import io.github.artogai.graypipe.core.*
+import io.github.artogai.graypipe.storage.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class GrayPipeApp : Application(), SingletonImageLoader.Factory {
+    internal val avatars by lazy { AvatarStore(this) }
+
+    internal val subscriptions by lazy {
+        val database = Room.databaseBuilder<SubscriptionDatabase>(this, "subscriptions.db")
+            .setDriver(BundledSQLiteDriver()).build()
+        SubscriptionModel(RoomSubscriptions(database), avatars, this)
+    }
+
+    override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
+        .diskCache {
+            DiskCache.Builder().directory(cacheDir.resolve("feed-images").toOkioPath())
+                .maxSizeBytes(150L * 1024 * 1024).build()
+        }.build()
+}
+
+internal class SubscriptionModel(
+    private val store: SubscriptionStore,
+    private val avatars: AvatarStore,
+    private val app: Application,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sync = SubscriptionRefresh(store, youtube.subscriptions)
+    val progress = sync.state
+    val channels = store.channels.map { rows -> rows.map { it.channel } }.distinctUntilChanged()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
+    val videos = store.videos.conflate().flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
+    val message = MutableStateFlow<Int?>(null)
+    private var worker: Job? = null
+    private var foreground = false
+    private val newChannels = mutableMapOf<String, List<SearchVideo>>()
+
+    init {
+        scope.launch {
+            progress.map { it != null }.distinctUntilChanged().collect { active ->
+                if (active && foreground) {
+                    try {
+                        app.startForegroundService(android.content.Intent(app, FeedService::class.java))
+                    } catch (_: IllegalStateException) {
+                        // Android may restrict service starts if the activity just lost visibility.
+                    }
+                }
+            }
+        }
+    }
+
+    fun start() {
+        foreground = true
+        val previous = worker
+        if (previous?.isCancelled == true && !previous.isCompleted) {
+            scope.launch { previous.join(); refresh() }
+        } else refresh()
+    }
+
+    fun stop() {
+        foreground = false
+    }
+
+    fun cancelRefresh() {
+        worker?.cancel()
+    }
+
+    fun refresh(manual: Boolean = false) {
+        if (!foreground || worker?.isCompleted == false) return
+        worker = scope.launch(Dispatchers.Main) {
+            try {
+                do {
+                    val seeds = newChannels.toMap()
+                    newChannels.clear()
+                    sync.refresh(manual && seeds.isEmpty(), seeds)
+                } while (newChannels.isNotEmpty() && foreground)
+            } catch (e: SearchFailure) {
+                // Keep cached results visible. The coordinator backs off before retrying.
+            } catch (e: Exception) {
+                ensureActive()
+                message.value = R.string.storage_error
+            }
+        }
+    }
+
+    fun follow(items: List<Channel>, seed: List<SearchVideo> = emptyList()) {
+        scope.launch {
+            try {
+                if (store.follow(items) > 0) {
+                    items.forEach { newChannels[it.id] = seed }
+                    refresh()
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                message.value = R.string.storage_error
+            }
+        }
+    }
+
+    fun unfollow(id: String) {
+        scope.launch {
+            try {
+                newChannels.remove(id)
+                store.unfollow(id)
+                avatars.remove(id)
+            } catch (e: Exception) {
+                ensureActive()
+                message.value = R.string.storage_error
+            }
+        }
+    }
+}

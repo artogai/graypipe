@@ -36,7 +36,8 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
     val by = row.at("ownerText") ?: row.at("shortBylineText") ?: row.at("longBylineText")
     val name = by.text() ?: owner?.title
     val authorId = by.at("runs").list().firstOrNull().at("navigationEndpoint","browseEndpoint","browseId").str()
-    val author = owner ?: if (name != null && authorId != null && channelId.matches(authorId)) Channel(authorId, name) else null
+    val author = owner ?: if (name != null && authorId != null && channelId.matches(authorId)) Channel(authorId, name,
+        row.at("channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "thumbnail", "thumbnails").image()) else null
     val badge = row.at("thumbnailOverlays").list().firstNotNullOfOrNull { it.at("thumbnailOverlayTimeStatusRenderer") }
     val live = badge.at("style").str() == "LIVE" ||
         row.at("badges").list().any { it.at("metadataBadgeRenderer", "style").str() == "BADGE_STYLE_TYPE_LIVE_NOW" }
@@ -96,4 +97,12 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
         }
     }
     return SearchPage(items.distinctBy { it.key }, next, correction)
+}
+
+internal fun channelMetadata(body: String, channel: Channel): Channel {
+    val meta = Json.parseToJsonElement(body).at("metadata", "channelMetadataRenderer") ?: return channel
+    val id = meta.at("externalId").str()
+    if (id != null && id != channel.id) throw SearchFailure(SearchProblem.FORMAT)
+    return channel.copy(title = meta.at("title").str() ?: channel.title,
+        image = meta.at("avatar", "thumbnails").image() ?: channel.image)
 }

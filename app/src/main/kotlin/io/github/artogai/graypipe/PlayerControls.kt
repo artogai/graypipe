@@ -40,10 +40,16 @@ internal class PlayerHeader(context: android.content.Context, attrs: android.uti
         val target = if (compact) VERTICAL else HORIZONTAL
         if (orientation != target) {
             orientation = target
-            val title = findViewById<View>(R.id.title_row)
+            val title = findViewById<LinearLayout>(R.id.title_row)
+            title.gravity = if (compact) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.TOP
             title.layoutParams = LayoutParams(if (compact) LayoutParams.MATCH_PARENT else 0,
                 LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
         }
+        // Align the first title line with the 48 dp buttons, even when the title expands.
+        val font = name.paint.fontMetricsInt
+        val inset = if (compact) 0 else
+            ((48 * resources.displayMetrics.density - (font.bottom - font.top)) / 2).toInt().coerceAtLeast(0)
+        if (name.paddingTop != inset) name.setPadding(0, inset, 0, 0)
         val lines = if (expanded) Int.MAX_VALUE else if (compact) 2 else 1
         if (name.maxLines != lines) name.maxLines = lines
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)

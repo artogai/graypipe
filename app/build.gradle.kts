@@ -30,6 +30,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":storage"))
     implementation(project(":youtube"))
     implementation(platform(libs.compose.bom))
     implementation(libs.material3)

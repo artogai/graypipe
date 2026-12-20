@@ -3,7 +3,17 @@
 GrayPipe is a minimal YouTube client for Android that requires no sign-in.
 Open **Search YouTube** to search for a video or channel. Tap a suggestion to search immediately or its arrow to edit the text. The filter offers **All**, **Videos** and **Channels**. Tap a video to play it or a channel name to browse its uploads. GrayPipe keeps your place while you watch. It stores no local search history. YouTube receives text as you type for suggestions.
 
-You can also paste a YouTube video link in the search field and tap **Play video**, or share it from another app. The **Subscriptions** screen is currently empty. Tap its title to find channels. Following channels and the subscription feed are planned.
+You can also paste a YouTube video link in the search field and tap **Play video**, or share it from another app.
+
+## Subscriptions
+
+Open a channel and tap **Subscribe**. Tap **Subscribed** to remove it. On the home screen, tap **Subscriptions** to filter and open your channels. Swipe left on a channel to unsubscribe with confirmation. Pull down to update the feed while keeping the current list available. Tap **New videos** to jump to recent uploads.
+
+Use **⋮** on the home screen to import a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data.
+
+The feed keeps up to 180 days of discovered videos. A first import fetches recent entries and can take several minutes with hundreds of channels. Older items may be missing. Open a channel to browse more uploads. An active refresh can finish while you use another app. Removing GrayPipe from Recents stops the refresh. Previously loaded thumbnails can be evicted from the device cache.
+
+## Playback
 
 Tap the video for playback controls.
 

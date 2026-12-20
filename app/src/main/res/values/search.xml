@@ -16,4 +16,25 @@
     <string name="load_more">Load more</string>
     <string name="search_failed">Couldn’t read results from YouTube.</string>
     <string name="corrected">Showing results for %1$s</string>
+    <string name="follow">Subscribe</string>
+    <string name="following">Subscribed</string>
+    <string name="unfollow">Unsubscribe</string>
+    <string name="remove_subscription">Unsubscribe from %1$s?</string>
+    <string name="new_uploads">↑  New videos (%1$d)</string>
+    <string name="empty_feed">No recent videos. Pull down to refresh.</string>
+    <string name="loading_feed">Checking channels… %1$d / %2$d</string>
+    <string name="refreshing_feed">Refreshing subscriptions</string>
+    <string name="storage_error">Couldn’t save subscriptions.</string>
+    <string name="find_in_channels">Filter channels</string>
+    <string name="import_channels">Import subscriptions</string>
+    <string name="export_channels">Export subscriptions</string>
+    <string name="import_failed">Choose a NewPipe subscriptions JSON or a YouTube Takeout CSV.</string>
+    <string name="exported">Subscriptions exported</string>
+    <string name="export_failed">Couldn’t export subscriptions</string>
+    <plurals name="import_prompt">
+        <item quantity="one">Add %1$d new channel? Your current subscriptions will stay.</item>
+        <item quantity="other">Add %1$d new channels? Your current subscriptions will stay.</item>
+    </plurals>
+    <string name="already_imported">Already subscribed to these channels</string>
+    <string name="manage_channels">Manage subscriptions</string>
 </resources>

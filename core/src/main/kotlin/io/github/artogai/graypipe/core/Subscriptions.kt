@@ -1,0 +1,143 @@
+package io.github.artogai.graypipe.core
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+const val MINUTE = 60_000L
+const val DAY = 1440 * MINUTE
+const val FEED_RETENTION = 180 * DAY
+
+data class Subscription(
+    val channel: Channel,
+    val generation: Long,
+    val checked: Long = 0,
+    val next: Long = 0,
+    val failures: Int = 0,
+    val latest: Long = 0,
+    val reconciled: Long = 0,
+) {
+    fun due(now: Long, manual: Boolean) = now >= next ||
+        (manual && failures == 0 && now >= checked + 5 * MINUTE)
+}
+
+data class Publication(val video: SearchVideo, val published: Long, val exact: Boolean = true)
+data class ChannelUpdate(
+    val channel: Channel,
+    val videos: List<Publication>,
+    val reconciled: Boolean,
+)
+
+interface SubscriptionStore {
+    val channels: Flow<List<Subscription>>
+    val videos: Flow<List<Publication>>
+    suspend fun follow(channels: List<Channel>): Int
+    suspend fun unfollow(id: String)
+    suspend fun save(subscription: Subscription, update: ChannelUpdate?)
+    suspend fun prune(before: Long)
+}
+
+fun interface ChannelSource {
+    suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate
+}
+
+internal fun interval(times: List<Long>, now: Long): Long {
+    val sorted = times.distinct().sortedDescending()
+    val age = now - (sorted.firstOrNull() ?: 0)
+    val gap = if (sorted.size < 2) DAY else (sorted.first() - sorted.last()) / (sorted.size - 1)
+    return when {
+        sorted.isEmpty() || age > 90 * DAY -> DAY
+        age > 30 * DAY -> DAY / 2
+        age > 7 * DAY || gap > 7 * DAY -> 240 * MINUTE
+        age > 2 * DAY || gap > DAY -> 60 * MINUTE
+        gap >= DAY / 2 -> 30 * MINUTE
+        else -> 15 * MINUTE
+    }
+}
+
+data class RefreshState(val done: Int, val total: Int, val errors: Int = 0)
+
+// All entry points share one coordinator. A second gesture never enqueues another pass.
+class SubscriptionRefresh(
+    private val store: SubscriptionStore,
+    private val source: ChannelSource,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val parallelism: Int = 3,
+) {
+    private val gate = Mutex()
+    private var manualAfter = 0L
+    private var retryAfter = 0L
+    private val progress = MutableStateFlow<RefreshState?>(null)
+    val state = progress.asStateFlow()
+
+    suspend fun refresh(manual: Boolean = false, seeds: Map<String, List<SearchVideo>> = emptyMap()) {
+        if (!gate.tryLock()) return
+        try {
+            val start = clock()
+            store.prune(start - FEED_RETENTION)
+            if (start < retryAfter) return
+            val pending = store.channels.first().filter { it.due(start, manual && start >= manualAfter) }
+                // Prefer new and frequently publishing channels. Preserve oldest-first order
+                // for checks overdue by a day so interrupted batches cannot starve quiet channels.
+                .sortedWith(compareBy<Subscription> {
+                    when {
+                        it.next == 0L || it.next <= start - DAY -> 0L
+                        it.failures > 0 -> DAY
+                        else -> it.next - it.checked
+                    }
+                }.thenBy { it.next })
+            if (pending.isEmpty()) return
+            progress.value = RefreshState(0, pending.size)
+            val queue = pending.iterator()
+            val lock = Mutex()
+            var consecutive = 0
+            try {
+                coroutineScope {
+                    repeat(parallelism.coerceIn(1, 3).coerceAtMost(pending.size)) {
+                        launch {
+                            while (isActive) {
+                                val sub = lock.withLock { if (queue.hasNext()) queue.next() else null } ?: break
+                                val failure = checkChannel(sub, seeds[sub.channel.id].orEmpty())
+                                lock.withLock {
+                                    val p = checkNotNull(progress.value)
+                                    progress.value = p.copy(done = p.done + 1,
+                                        errors = p.errors + if (failure == null) 0 else 1)
+                                    consecutive = if (failure == null) 0 else consecutive + 1
+                                    if (failure != null && (failure.problem == SearchProblem.RATE_LIMIT || consecutive >= 6))
+                                        throw failure
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: SearchFailure) {
+                retryAfter = clock() + MINUTE
+                throw e
+            }
+            manualAfter = clock() + 5 * MINUTE
+        } finally {
+            progress.value = null
+            gate.unlock()
+        }
+    }
+
+    private suspend fun checkChannel(sub: Subscription, seed: List<SearchVideo>): SearchFailure? {
+        val result = try {
+            source.load(sub, seed)
+        } catch (e: SearchFailure) {
+            val delay = (5L shl sub.failures.coerceAtMost(6)) * MINUTE
+            store.save(sub.copy(failures = sub.failures + 1, next = clock() + delay), null)
+            return e
+        }
+        val now = clock()
+        val times = result.videos.map { it.published }
+        val latest = maxOf(sub.latest, times.maxOrNull() ?: 0)
+        store.save(sub.copy(
+            checked = now, latest = latest, failures = 0,
+            next = now + interval(times + listOfNotNull(latest.takeIf { it > 0 }), now),
+            reconciled = if (result.reconciled) now else sub.reconciled,
+        ), result)
+        return null
+    }
+}

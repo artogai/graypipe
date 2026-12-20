@@ -1,0 +1,132 @@
+package io.github.artogai.graypipe.youtube
+
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.YouTubeLocale
+import io.github.artogai.graypipe.core.*
+import io.ktor.client.HttpClient
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.utils.io.readBuffer
+import java.io.StringReader
+import java.time.Instant
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.readByteArray
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
+
+internal val youtubeChannelId = Regex("UC[A-Za-z0-9_-]{22}")
+
+internal class YouTubeFeed(private val http: HttpClient, private val policy: ApiPolicy) : ChannelSource {
+    private val web = InnerTube(http).apply { locale = YouTubeLocale("US", "en") }
+    private val gate = Mutex()
+    private var last = 0L
+    fun close() = web.close()
+
+    private suspend fun <T> fetch(block: suspend () -> T): T {
+        gate.withLock {
+            delay((last + 350 - System.nanoTime() / 1_000_000).coerceIn(0L, 350L))
+            if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
+            last = System.nanoTime() / 1_000_000
+        }
+        return try {
+            withTimeout(8_000) { block() }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
+            throw e as? SearchFailure ?: SearchFailure(SearchProblem.NETWORK)
+        }
+    }
+
+    override suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate =
+        withContext(Dispatchers.IO) {
+            val channel = subscription.channel
+            require(youtubeChannelId.matches(channel.id))
+            val now = System.currentTimeMillis()
+            val rss = try {
+                fetch {
+                    http.prepareGet("https://www.youtube.com/feeds/videos.xml") {
+                        parameter("channel_id", channel.id)
+                    }.execute { response ->
+                        if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+                        val bytes = response.bodyAsChannel().readBuffer(1_000_001L).readByteArray()
+                        require(bytes.size <= 1_000_000)
+                        parseFeed(bytes.decodeToString(), channel)
+                    }
+                }
+            } catch (e: SearchFailure) {
+                if (e.problem == SearchProblem.RATE_LIMIT) throw e
+                null
+            }
+            val author = rss?.channel ?: channel
+            val changed = rss == null || rss.videos.any { it.published > subscription.latest }
+            if (rss != null && !changed && now - subscription.reconciled < 7 * DAY) return@withContext rss
+            val seeded = if (author.image == null) emptyList() else datedUploads(seed, now)
+            val page = if (seeded.isNotEmpty() && rss != null) {
+                ChannelUpdate(author, seeded, true)
+            } else try {
+                fetch {
+                    val response = web.browse(YouTubeClient.WEB, browseId = author.id, params = "EgZ2aWRlb3PyBgQKAjoA")
+                    if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+                    val body = response.bodyAsText()
+                    val owner = channelMetadata(body, author)
+                    val videos = parseSearch(body, Feed.Uploads(owner)).items.filterIsInstance<SearchVideo>()
+                    ChannelUpdate(owner, datedUploads(videos, now), true)
+                }
+            } catch (e: SearchFailure) {
+                if (rss == null || e.problem == SearchProblem.RATE_LIMIT) throw e
+                return@withContext rss
+            }
+            val exact = rss?.videos.orEmpty().associateBy { it.video.id }
+            val known = seed.associateBy { it.id }
+            val merged = page.videos.map { item ->
+                val match = exact[item.video.id]
+                if (match == null) item else Publication(item.video, match.published)
+            }
+            val additional = exact.values.map { it.copy(video = known[it.video.id] ?: it.video) }
+            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true)
+        }
+}
+
+private val relativeTime = Regex("""(\d+) (second|minute|hour|day|week|month|year)s? ago""")
+private val units = mapOf("second" to 1000L, "minute" to MINUTE, "hour" to 60 * MINUTE, "day" to DAY,
+    "week" to 7 * DAY, "month" to 30 * DAY, "year" to 365 * DAY)
+
+// Browse has rounded ages. Preserve order within ties and let Atom timestamps supersede estimates.
+internal fun datedUploads(rows: List<SearchVideo>, now: Long) = rows.mapIndexedNotNull { index, video ->
+    val age = relativeTime.find(video.detail.orEmpty())?.destructured
+    val time = if (age == null) {
+        if (!video.live) return@mapIndexedNotNull null
+        now
+    } else now - age.component1().toLong().coerceAtMost(100_000) * units.getValue(age.component2())
+    Publication(video, time - index, exact = false)
+}
+
+private fun Element.child(name: String) = getElementsByTagName(name).item(0) as? Element
+private fun Element.value(name: String) = child(name)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+
+internal fun parseFeed(xml: String, channel: Channel): ChannelUpdate {
+    require(!xml.contains("<!DOCTYPE", ignoreCase = true))
+    val root = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        .parse(InputSource(StringReader(xml))).documentElement
+    require(root.tagName == "feed" && root.value("yt:channelId") == channel.id)
+    val author = channel.copy(title = root.child("author")?.value("name") ?: channel.title)
+    val entries = root.getElementsByTagName("entry")
+    val items = (0 until entries.length).mapNotNull { i ->
+        val entry = entries.item(i) as Element
+        val id = entry.value("yt:videoId") ?: return@mapNotNull null
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(id) || entry.value("yt:channelId") != channel.id) return@mapNotNull null
+        val link = entry.child("link")?.getAttribute("href").orEmpty()
+        if ("/shorts/" in link) return@mapNotNull null
+        val date = entry.value("published") ?: return@mapNotNull null
+        val title = entry.value("title") ?: return@mapNotNull null
+        val views = entry.child("media:statistics")?.getAttribute("views")?.toLongOrNull()
+        val video = SearchVideo(VideoId(id), title, "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+            author.title, author, null, false, views?.let { "$it views" })
+        Publication(video, Instant.parse(date).toEpochMilli())
+    }
+    return ChannelUpdate(author, items, false)
+}

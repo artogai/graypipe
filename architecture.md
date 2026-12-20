@@ -4,9 +4,23 @@ Start here for the design and current milestone. See the [README](README.md) for
 
 ## Current state
 
-[MainActivity](app/src/main/kotlin/io/github/artogai/graypipe/MainActivity.kt) opens an empty Subscriptions screen. Its header opens a channel sheet with a shortcut to channel search. [Browser](app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps the current search and optional channel list in activity memory while the player is visible. Back returns to the previous list and its scroll position. Closing search drops the results. No search history is persisted. The subscription store and feed are pending.
+[MainActivity](app/src/main/kotlin/io/github/artogai/graypipe/MainActivity.kt) opens the local subscription feed. Its header opens a searchable list of subscriptions. [Browser](app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps the current search and optional channel list in activity memory while the player is visible. Back returns to the previous list and its scroll position. Closing search drops the results. No search history is persisted.
 
 [YouTubeLink](core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) parses pasted and shared links locally. A recognized video URL opens the player directly on submission. Search results also pass only a video ID to playback. Shorts links use the regular player.
+
+### Subscriptions and storage
+
+[Home](app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) observes the local database and keeps stable video keys during refresh. A button jumps to new uploads when the user has scrolled down. Channel pages support subscribe and confirmed unsubscribe. Swiping left in the channel list opens the same confirmation dialog. The pull indicator acknowledges each gesture briefly. The thin progress bar follows actual work. The Android document picker handles NewPipe JSON and Takeout CSV input and JSON export. Imports use validated channel IDs and merge without overwriting existing subscriptions.
+
+[SubscriptionRefresh](core/src/main/kotlin/io/github/artogai/graypipe/core/Subscriptions.kt) owns scheduling behind SubscriptionStore and ChannelSource. One app-scoped coordinator handles foreground starts, new subscriptions and pull-to-refresh. Extra swipes during a run are ignored. Channel checks have individual due times from 15 minutes to a day. Manual checks respect a five-minute minimum and failure backoff. Up to three workers process due channels. New channels and checks overdue by at least a day go first. Shorter refresh intervals then take priority to surface likely new uploads early. A rate limit or six consecutive channel failures stop the batch and trigger a cooldown. Individual failures keep the cached feed visible without a toast. Each completed channel persists independently. The first available thumbnail URL stays stable across Atom and browse updates to prevent image reloads.
+
+[FeedService](app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) runs as a dataSync foreground service during active checks so a refresh can finish while the activity is minimized. It stops when the coordinator becomes idle. Task removal or a service timeout cancels the run. No periodic job is scheduled. After process death the next foreground start checks outstanding channels.
+
+[YouTubeFeed](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeFeed.kt) checks Atom feeds and spaces all feed request starts by at least 350 ms. Each request has an eight-second timeout. It consults the Videos tab on initial sync, changes, unavailable feeds and periodic reconciliation. A suitable open channel page can supply the initial metadata. Atom supplies exact timestamps and explicit Shorts links are skipped. Browse-only dates are estimated from English relative ages. The feed is a rolling window of discovered uploads. It does not backfill every page or reliably detect current broadcasts.
+
+[RoomSubscriptions](storage/src/main/kotlin/io/github/artogai/graypipe/storage/Storage.kt) uses Room 3 and bundled SQLite. The schema tracks channels, subscription generations with refresh state and indexed videos. A transaction checks the generation before merging videos and advancing refresh state. Removing a channel cascades to its subscription and videos. Retention is 180 days. Keep the versioned Room schema and provide migrations on changes.
+
+In this version Android backup is disabled. Feed thumbnails use a 150 MiB Coil disk cache, separate from memory-only search requests. Avatars load on demand into private files and are removed on unsubscribe. Disk cache eviction is independent of the database. Exported files are controlled by the user.
 
 ### Search and channel uploads
 
@@ -36,13 +50,13 @@ Direct quality changes resolve a replacement in the background while the current
 
 Every new video starts with **Prefer original**. Device language is never a selection criterion. Direct relies on InnerTubeX's original-content tag preference. For HLS, prefer an original label, then a non-dubbed main or default rendition, then stable manifest order. A stream with no distinguishing metadata cannot be verified as original. Manual audio selection belongs to the current video only and survives quality changes and activity recreation.
 
-**Next step** — get feedback on controls and startup responsiveness on a physical phone before refining gestures or layout.
+**Next step** — check real feed coverage, refresh duration and scroll behavior with a large subscription list on a phone.
 
 The flows below include planned behavior.
 
 ## Scope
 
-The first end-to-end prototype opens a YouTube link and plays the video without sign-in. Keep the interface lightweight. Later, add a feed of local subscriptions, related videos and audio/video downloads. Preserve YouTube's search order and respect the user's language and region. Shorts use the regular player. A separate Shorts feed and YouTube's home feed are out of scope. Cast is optional and comes last.
+The first end-to-end prototype opens a YouTube link and plays the video without sign-in. Keep the interface lightweight. Later, add related videos and audio/video downloads. Preserve YouTube's search order and respect the user's language and region. Shorts use the regular player. A separate Shorts feed and YouTube's home feed are out of scope. Cast is optional and comes last.
 
 ## Module boundaries
 
@@ -50,7 +64,8 @@ The first end-to-end prototype opens a YouTube link and plays the video without 
 | --- | --- | --- |
 | `:core` | No other project module | Kotlin models, contracts, source selection and recovery rules |
 | `:youtube` | `:core` | InnerTubeX adapter, client profiles, HTTP policy and error translation |
-| `:app` | `:core`, `:youtube` | Compose UI, Media3, Android lifecycle and dependency wiring |
+| `:storage` | `:core` | Room schema, transactions, SQLite queries and observable feed |
+| `:app` | `:core`, `:youtube`, `:storage` | Compose UI, Media3, Android lifecycle and dependency wiring |
 
 Android and Linux diagnostics must use the same extraction implementation. Keep Android, Media3 and InnerTubeX types out of `:core`. Use constructor injection. JVM-only libraries are acceptable behind adapters. A future iOS client may reuse portable logic, but KMP is not a current build requirement.
 

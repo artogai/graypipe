@@ -21,7 +21,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "graypipe"
-include(":core", ":youtube")
+include(":core", ":youtube", ":storage")
 
 if (!providers.gradleProperty("jvmOnly").isPresent) {
     include(":app")

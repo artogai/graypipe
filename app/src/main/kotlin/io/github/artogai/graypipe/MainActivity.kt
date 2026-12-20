@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private var playback by mutableStateOf<PlaybackService?>(null)
     private var shared: String? = null
     private val browser = BrowserState()
+    private val subscriptions get() = (application as GrayPipeApp).subscriptions
     private var pending: Bundle? = null
 
     private fun link(intent: Intent) = when (intent.action) {
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val service = playback ?: return@MaterialTheme
                 BackHandler(enabled = service.video != null, onBack = ::back)
                 if (service.video == null) {
-                    Browser(browser, youtube.search, ::select)
+                    Browser(browser, youtube.search, subscriptions, ::select)
                 } else {
                     PlaybackScreen(service.player, service.failure, service.waitingForNetwork, service.chapters, service.height,
                         { view, player ->
@@ -100,7 +101,13 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     override fun onStart() {
         super.onStart()
+        subscriptions.start()
         systemBars()
+    }
+
+    override fun onStop() {
+        subscriptions.stop()
+        super.onStop()
     }
 
     private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

@@ -53,12 +53,7 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
     LaunchedEffect(list, page, problem, endVisible, list.manual) {
         if (more && endVisible && problem == null && !list.manual) list.fetch(api)
     }
-    BoxWithConstraints(Modifier.widthIn(max = 620.dp)) {
-        // Keep two title lines and the metadata readable as system text grows.
-        val available = maxWidth - 24.dp
-        val minHeight = (if (visit == null) 56.dp else 74.dp) * LocalDensity.current.fontScale
-        val previewWidth = maxOf(available * .44f, minHeight * (16f / 9))
-            .takeIf { it <= available * .50f }
+    VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
             page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
             items(page?.items.orEmpty(), key = { it.key }, contentType = { it is Channel }) { row ->
@@ -89,19 +84,22 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
 }
 
 @Composable
-private fun Thumbnail(url: String?, modifier: Modifier) {
+private fun Thumbnail(url: String?, modifier: Modifier, disk: Boolean) {
     val context = LocalContext.current
-    val request = remember(context, url) {
-        ImageRequest.Builder(context).data(url).diskCachePolicy(CachePolicy.DISABLED).build()
+    val request = remember(context, url, disk) {
+        ImageRequest.Builder(context).data(url).apply {
+            if (disk) memoryCacheKey("feed:$url") else diskCachePolicy(CachePolicy.DISABLED)
+        }.build()
     }
     AsyncImage(request, null, modifier.background(Color(0xFF27272A)), contentScale = ContentScale.Crop)
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, open: () -> Unit) {
+internal fun ChannelRow(channel: Channel, disk: Boolean = false, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Thumbnail(channel.image, Modifier.size(64.dp).clip(CircleShape))
+        val avatar = Modifier.size(64.dp).clip(CircleShape)
+        if (disk) ChannelAvatar(channel, avatar) else Thumbnail(channel.image, avatar, false)
         Column {
             Text(channel.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             channel.detail?.let { Detail(it) }
@@ -116,25 +114,25 @@ private fun Detail(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: ((Channel) -> Unit)?) {
+internal fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: ((Channel) -> Unit)?, disk: Boolean = false) {
     val modifier = Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 7.dp)
     if (width == null) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VideoPreview(video, Modifier.fillMaxWidth())
+            VideoPreview(video, Modifier.fillMaxWidth(), disk)
             VideoInfo(video, visit, Modifier.fillMaxWidth(), stacked = true)
         }
     } else {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            VideoPreview(video, Modifier.width(width))
+            VideoPreview(video, Modifier.width(width), disk)
             VideoInfo(video, visit, Modifier.weight(1f).height(width * (9f / 16)))
         }
     }
 }
 
 @Composable
-private fun VideoPreview(video: SearchVideo, modifier: Modifier) {
+private fun VideoPreview(video: SearchVideo, modifier: Modifier, disk: Boolean) {
     Box(modifier.aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp))) {
-        Thumbnail(video.image, Modifier.matchParentSize())
+        Thumbnail(video.image, Modifier.matchParentSize(), disk)
         val label = if (video.live) stringResource(R.string.live) else video.duration
         if (label != null) {
             Text(label, Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -156,5 +154,17 @@ private fun VideoInfo(video: SearchVideo, visit: ((Channel) -> Unit)?, modifier:
             Detail(channel.title, Modifier.clickable { visit(channel) }.padding(top = 3.dp))
         } else if (visit != null) video.author?.let { Detail(it, Modifier.padding(top = 3.dp)) }
         video.detail?.let { Detail(it) }
+    }
+}
+
+@Composable
+internal fun VideoListWidth(showChannel: Boolean, content: @Composable (Dp?) -> Unit) {
+    BoxWithConstraints(Modifier.widthIn(max = 620.dp)) {
+        // Keep two title lines and the metadata readable as system text grows.
+        val available = maxWidth - 24.dp
+        val minHeight = (if (!showChannel) 56.dp else 74.dp) * LocalDensity.current.fontScale
+        val previewWidth = maxOf(available * .44f, minHeight * (16f / 9))
+            .takeIf { it <= available * .50f }
+        content(previewWidth)
     }
 }

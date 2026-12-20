@@ -67,6 +67,8 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
     private val discovery = lazy { YouTubeSearch(auxiliary.value, policy) }
     val search: SearchProvider get() = discovery.value
+    private val feeds = lazy { YouTubeFeed(auxiliary.value, policy) }
+    val subscriptions: ChannelSource get() = feeds.value
     private val tube = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
     private val cipher = YouTubeCipherService(http, config)
@@ -181,6 +183,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     suspend fun close() = withContext(NonCancellable) {
         lock.withLock {
             try {
+                if (feeds.isInitialized()) feeds.value.close()
                 if (discovery.isInitialized()) discovery.value.close()
                 if (auxiliary.isInitialized()) auxiliary.value.close()
                 cipher.dispose()

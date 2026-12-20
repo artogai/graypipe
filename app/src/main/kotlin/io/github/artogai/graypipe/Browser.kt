@@ -4,25 +4,25 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.*
 import androidx.compose.foundation.text.input.*
 import androidx.compose.ui.text.input.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.delay
 
 // Retain only the current navigation stack while the activity hosts the player.
 internal class BrowserState {
+    val homeScroll = LazyListState()
+    fun visit(owner: Channel) { channel = ResultList(Feed.Uploads(owner)) }
+
     var searching by mutableStateOf(false)
     var editing by mutableStateOf(false)
     val input = TextFieldState()
@@ -97,8 +97,8 @@ internal class BrowserState {
 }
 
 @Composable
-internal fun Browser(state: BrowserState, api: SearchProvider, play: (VideoId) -> Unit) {
-    BackHandler(state.searching, state::back)
+internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: SubscriptionModel, play: (VideoId) -> Unit) {
+    BackHandler(state.searching || state.channel != null, state::back)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             val channel = state.channel
@@ -106,7 +106,7 @@ internal fun Browser(state: BrowserState, api: SearchProvider, play: (VideoId) -
                 channel != null -> {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
-                        Text((channel.data.feed as Feed.Uploads).channel.title, style = MaterialTheme.typography.titleLarge)
+                        ChannelHeader(channel, subscriptions)
                     }
                     Results(channel, api, play, null)
                 }
@@ -118,54 +118,15 @@ internal fun Browser(state: BrowserState, api: SearchProvider, play: (VideoId) -
                         Results(list, api, play) { state.channel = ResultList(Feed.Uploads(it)) }
                     }
                 }
-                else -> Home(state::start)
+                else -> Home(state, subscriptions, play)
             }
         }
     }
 }
 
 @Composable
-private fun Action(icon: Int, label: Int, click: () -> Unit) {
+internal fun Action(icon: Int, label: Int, click: () -> Unit) {
     IconButton(onClick = click) { Icon(painterResource(icon), stringResource(label)) }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun Home(search: (SearchFilter) -> Unit) {
-    var channels by remember { mutableStateOf(false) }
-    val find = { search(SearchFilter.ALL) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(60.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clickable { channels = true }.height(48.dp).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.subscriptions), style = MaterialTheme.typography.titleLarge)
-            Icon(painterResource(R.drawable.ic_down), null, Modifier.padding(start = 4.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        Action(R.drawable.ic_search, R.string.search_youtube, find)
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Image(painterResource(R.drawable.ic_graypipe), null, Modifier.size(68.dp).clip(RoundedCornerShape(20.dp)))
-            Text(stringResource(R.string.no_channels), style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.home_hint), color = Color.LightGray, textAlign = TextAlign.Center)
-            Button(onClick = find, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) {
-                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(19.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.search_youtube))
-            }
-        }
-    }
-    if (channels) ModalBottomSheet(onDismissRequest = { channels = false }) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.your_channels), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.no_channels))
-            TextButton(onClick = { channels = false; search(SearchFilter.CHANNELS) }) {
-                Text(stringResource(R.string.find_channels))
-            }
-        }
-    }
 }
 
 @Composable

@@ -1,0 +1,93 @@
+package io.github.artogai.graypipe.youtube
+
+import io.github.artogai.graypipe.core.*
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.runBlocking
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import java.time.Instant
+import kotlin.test.*
+
+class SubscriptionTest {
+    private val channel = Channel("UCabcdefghijklmnopqrstuv", "Planes, trains and \"cars\"")
+
+    @Test
+    fun importsOnlyYoutubeAndRoundTripsEscapedNames() {
+        val csv = "Channel ID,Channel URL,Channel title\n" +
+            "${channel.id},https://www.youtube.com/channel/${channel.id},\"Planes, trains and \"\"cars\"\"\"\n" +
+            "${channel.id},,duplicate\nbad,,not a channel"
+        val rows = SubscriptionFiles.decode(csv)
+        assertEquals(listOf(channel), rows)
+        val json = SubscriptionFiles.encode(rows)
+        assertEquals(rows, SubscriptionFiles.decode(json))
+        assertFails { SubscriptionFiles.decode(json.replace("\"service_id\":0", "\"service_id\":1")) }
+    }
+
+    private fun feed() = """<feed xmlns="http://www.w3.org/2005/Atom"
+        xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+        <yt:channelId>${channel.id}</yt:channelId><author><name>Новое имя</name></author>
+        <entry><yt:videoId>abcdefghijk</yt:videoId><yt:channelId>${channel.id}</yt:channelId>
+        <title>News &amp; views</title><published>2026-11-05T04:23:00+00:00</published>
+        <media:group><media:community><media:statistics views="169"/></media:community></media:group></entry>
+        <entry><yt:videoId>12345678901</yt:videoId><yt:channelId>${channel.id}</yt:channelId>
+        <title>Short</title><link href="https://www.youtube.com/shorts/12345678901"/>
+        <published>2026-11-06T04:23:00+00:00</published></entry></feed>"""
+
+    @Test
+    fun validatesIdentityAndReadsExactTimestamp() {
+        val update = parseFeed(feed(), channel)
+        val row = update.videos.single()
+        assertEquals("Новое имя", update.channel.title)
+        assertEquals("News & views", row.video.title)
+        assertEquals("169 views", row.video.detail)
+        assertEquals(Instant.parse("2026-11-05T04:23:00Z").toEpochMilli(), row.published)
+        assertFails { parseFeed(feed(), channel.copy(id = "another")) }
+        assertFails { parseFeed("<!DOCTYPE feed>" + feed(), channel) }
+        val relative = datedUploads(listOf(row.video.copy(detail = "45K views · 2 days ago")), row.published)
+        assertEquals(row.published - 2 * DAY, relative.single().published)
+        assertFalse(relative.single().exact)
+    }
+
+    @Test
+    fun reconcilesOnlyWhenNeededAndKeepsExactTimes() = runBlocking {
+        val routes = mutableListOf<String>()
+        val page = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{
+          "richGridRenderer":{"contents":[{"richItemRenderer":{"content":{"videoRenderer":{
+            "videoId":"abcdefghijk","title":{"simpleText":"A video"},"lengthText":{"simpleText":"2:03"},
+            "publishedTimeText":{"simpleText":"2 days ago"}
+          }}}}]}
+        }}}]}}}"""
+        val client = HttpClient(OkHttp) {
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        val route = chain.request().url.encodedPath
+                        routes.add(route)
+                        val payload = if (route == "/feeds/videos.xml") feed() else page
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(200).message("OK").body(payload.toResponseBody()).build()
+                    }
+                }
+            }
+            install(ContentNegotiation) { json() }
+        }
+        val source = YouTubeFeed(client, ApiPolicy())
+        try {
+            val sub = Subscription(channel, 1)
+            val initial = source.load(sub, emptyList())
+            assertTrue(initial.reconciled)
+            val entry = initial.videos.single()
+            assertEquals("2:03", entry.video.duration)
+            assertEquals(Instant.parse("2026-11-05T04:23:00Z").toEpochMilli(), entry.published)
+            source.load(sub.copy(latest = entry.published, reconciled = System.currentTimeMillis()), emptyList())
+            assertEquals(listOf("/feeds/videos.xml", "/youtubei/v1/browse", "/feeds/videos.xml"), routes)
+        } finally {
+            source.close()
+            client.close()
+        }
+    }
+}

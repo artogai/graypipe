@@ -7,11 +7,11 @@
     <io.github.artogai.graypipe.PlayerHeader android:id="@id/exo_top_controls"
         android:baselineAligned="false"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center_vertical" android:paddingHorizontal="6dp"
+        android:gravity="top" android:paddingHorizontal="6dp"
         android:paddingTop="4dp" android:paddingBottom="18dp" android:background="@drawable/player_shade">
         <LinearLayout android:id="@+id/title_row"
             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:gravity="center_vertical">
+            android:gravity="top">
             <ImageButton android:id="@+id/close_video"
                 android:layout_width="48dp" android:layout_height="48dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
@@ -29,7 +29,7 @@
             </LinearLayout>
         </LinearLayout>
         <LinearLayout android:id="@+id/player_actions" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_gravity="end|center_vertical" android:gravity="center_vertical">
+            android:layout_gravity="end|top" android:gravity="center_vertical">
             <ImageButton android:id="@+id/copy_link" android:layout_width="48dp" android:layout_height="48dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:padding="12dp" android:scaleType="center"
