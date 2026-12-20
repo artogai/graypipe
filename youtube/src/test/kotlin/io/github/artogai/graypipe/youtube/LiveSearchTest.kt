@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 
 class LiveSearchTest : LiveChecks() {
     @Test
-    fun searchAndChannelPages() = runBlocking {
+    fun searchChannelPagesAndFeed() = runBlocking {
         val extractor = YouTubeExtractor(budget)
         try {
             val api = extractor.search
@@ -23,6 +23,11 @@ class LiveSearchTest : LiveChecks() {
             println("Uploads: ${uploads.items.size}")
             assertTrue(uploads.items.isNotEmpty())
             assertTrue(api.page(Feed.Uploads(channel), assertNotNull(uploads.next)).items.isNotEmpty())
+            // One Atom request. A fresh reconciliation without new uploads skips the Videos tab,
+            // so a rejected feed falls back to estimated dates and fails here.
+            val subscription = Subscription(channel, 1, latest = Long.MAX_VALUE, reconciled = System.currentTimeMillis())
+            val atom = extractor.subscriptions.load(subscription, emptyList()).videos
+            assertTrue(atom.isNotEmpty() && atom.all { it.exact })
         } finally {
             extractor.close()
         }
