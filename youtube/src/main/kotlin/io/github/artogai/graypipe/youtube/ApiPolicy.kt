@@ -24,6 +24,7 @@ internal class ApiPolicy(
     private var nextStart = 0L
     private var blockedUntil = 0L
     private var remaining = 0
+    private var strikes = 0
     @Volatile var received429 = false
         private set
 
@@ -72,10 +73,18 @@ internal class ApiPolicy(
             else -> null
         }
         if (deadline == null) {
-            blockedUntil = maxOf(blockedUntil, time + 60_000)
+            // Without a deadline, back off longer while limits repeat: 1, 5, 15, then 60 minutes.
+            val minutes = longArrayOf(1, 5, 15, 60)[strikes.coerceAtMost(3)]
+            strikes++
+            blockedUntil = maxOf(blockedUntil, time + minutes * 60_000)
         } else {
             sharedDeadline.updateAndGet { maxOf(it, deadline, time + 1000) }
         }
+    }
+
+    @Synchronized
+    internal fun succeeded() {
+        strikes = 0
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -87,6 +96,7 @@ internal class ApiPolicy(
             response.close()
             throw IOException("API rate limited")
         }
+        if (response.isSuccessful) succeeded()
         return response
     }
 }

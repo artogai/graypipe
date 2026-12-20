@@ -105,8 +105,11 @@ class YouTubeExtractorTest {
         assertEquals<Extraction>(Failure.RESTRICTED, attempt {
             throw StreamResolveException(Reason.AGE_RESTRICTED, "private")
         })
-        assertEquals<Extraction>(Failure.NO_STREAM, attempt {
+        assertEquals<Extraction>(Failure.UNAVAILABLE, attempt {
             throw StreamResolveException(Reason.UNAVAILABLE, "private")
+        })
+        assertEquals<Extraction>(Failure.NO_STREAM, attempt {
+            throw StreamResolveException(Reason.NO_PLAYABLE_STREAM, "formats")
         })
         assertFailsWith<CancellationException> { attempt { throw CancellationException() } }
         Unit

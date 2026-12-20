@@ -42,6 +42,27 @@ class PlaybackService : MediaSessionService() {
     // The stopped previous player stays in the session until a replacement is ready.
     private var retired: ExoPlayer? = null
 
+    /**
+     * Whether an activity shows the player. Hidden playback disables the video track, as NewPipe
+     * and Grayjay do, so only audio downloads and decodes. Media3 keeps the audio stream running
+     * and resumes video from the current position.
+     */
+    var visible = true
+        set(value) {
+            if (field == value) return
+            field = value
+            playback.state.value.player.exo?.let(::applyVisibility)
+        }
+
+    private fun applyVisibility(exo: ExoPlayer) {
+        val handle = playback.state.value.player as? ExoHandle
+        // A SABR session restarts to resume video, and live HLS downloads muxed segments anyway.
+        val keep = handle != null && !handle.audioOnlyCapable
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !visible && !keep)
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val graph = graph
@@ -157,9 +178,14 @@ class PlaybackService : MediaSessionService() {
         private var released = false
         private var rejoinedLive = false
         val exo: ExoPlayer = createPlayer(this@PlaybackService, initial, audio, clock)
+        val audioOnlyCapable get() = source !is Extraction.Segmented && (source as? Extraction.Hls)?.live != true
 
         init {
             constrain(start.height, start.autoHeight)
+            if (!visible && audioOnlyCapable) {
+                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            }
             exo.setPlaybackSpeed(start.speed)
             exo.volume = if (start.muted) 0f else 1f
             attach(exo)
@@ -202,6 +228,7 @@ class PlaybackService : MediaSessionService() {
             exo.stop() // Release the previous decoder before changing frame dimensions.
             exo.setMediaSource(playbackMedia(this@PlaybackService, source, audio, clock), exo.currentPosition)
             exo.prepare()
+            if (!visible) applyVisibility(exo)
         }
 
         override fun release() {

@@ -138,4 +138,18 @@ class PlaybackResolverTest {
         resolver.resolve(video, 720, first)
         assertEquals(listOf(first to Failure.NO_STREAM, backup to null), outcomes)
     }
+
+    // A deleted or private video answers the same on every client. Ask three profiles, which
+    // always span two clients because SABR stays last, instead of all six.
+    @Test
+    fun unavailableVideoStopsAfterThreeProfilesAgree() = runBlocking {
+        val profiles = (1..6).map { ProfileId("p$it") }
+        val extractor = VideoExtractor { _, profile, _ ->
+            calls += profile
+            if (profile == profiles[1]) Failure.NO_STREAM else Failure.UNAVAILABLE
+        }
+        val result = OrderedPlaybackResolver(extractor, profiles).resolve(video, 720)
+        assertEquals<Extraction>(Failure.UNAVAILABLE, result)
+        assertEquals(profiles.take(4), calls)
+    }
 }

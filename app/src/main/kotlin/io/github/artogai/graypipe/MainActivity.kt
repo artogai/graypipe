@@ -21,6 +21,8 @@ import androidx.lifecycle.ViewModel
 import androidx.media3.common.util.UnstableApi
 import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.YouTubeLink
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Keeps search results, channel pages and scroll positions across activity recreation. */
 internal class BrowserModel : ViewModel() {
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         val service = (binder as PlaybackService.LocalBinder).playback
         playback = service
+        service.visible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         val state = pending
         pending = null
         if (state != null) service.restore(state)
@@ -86,8 +89,10 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             )) {
                 val service = playback ?: return@MaterialTheme
                 // Read only the video here. The watch screen observes the rest of the playback state.
-                val session = service.playback.state.collectAsState()
-                val video by remember(session) { derivedStateOf { session.value.video } }
+                // Collect a mapped flow: collecting the whole state here, even behind derivedStateOf,
+                // left the paused surface black after rotation (rotationKeepsSeekBarVisibleAndTouchable).
+                val video by remember(service) { service.playback.state.map { it.video }.distinctUntilChanged() }
+                    .collectAsState(service.playback.state.value.video)
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
                 if (video == null) content()
@@ -136,11 +141,13 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     override fun onStart() {
         super.onStart()
+        playback?.visible = true
         subscriptions.start(checkFeed = playback != null && video == null)
         systemBars()
     }
 
     override fun onStop() {
+        playback?.visible = false
         subscriptions.stop()
         super.onStop()
     }

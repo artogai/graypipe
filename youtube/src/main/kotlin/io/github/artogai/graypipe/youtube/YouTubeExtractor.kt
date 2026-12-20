@@ -82,6 +82,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         require(maxHeight > 0)
         val spec = specs[profile] ?: return Failure.UNSUPPORTED_PROFILE
+        var manifestBody: String? = null
         return withContext(Dispatchers.IO) {
             lock.withLock {
                 if (policy.limited()) return@withLock Failure.RATE_LIMITED
@@ -89,6 +90,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
                 val result = attempt {
                     if (spec.delivery == Delivery.VISION_MANIFEST) {
                         val body = playerDetails(videoId) ?: return@attempt Failure.NO_STREAM
+                        manifestBody = body
                         return@attempt visionManifest(body, videoId)
                     }
                     val hints = ContentHints(
@@ -110,6 +112,13 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
                     }
                 }
                 if (policy.received429) Failure.RATE_LIMITED else result
+            }.also { result ->
+                // The same VisionOS response feeds the menus and preview. Seed outside the API lock,
+                // because a concurrent cache load holds the cache lock while waiting for it.
+                val body = manifestBody
+                if (result is Extraction.Hls && !result.live && body != null) {
+                    runCatching { parseDetails(body, videoId) }.getOrNull()?.let { details.put(videoId, it) }
+                }
             }
         }
     }
@@ -119,23 +128,33 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
         if (response.status.value == 200) parseWatchInfo(response.bodyAsText(), videoId) else null
     }
 
+    // Reuse the session's visitor. A fresh identity for every video costs a request and looks
+    // like many new visitors from one address. Refresh it only when YouTube asks to sign in.
     private suspend fun playerDetails(videoId: VideoId): String? {
-        val visitor = tube.fetchFreshVisitorData() ?: throw IOException("Visitor data unavailable")
-        val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
-        return when (response.status.value) {
-            200 -> response.bodyAsText()
-            408, in 500..599 -> throw IOException("Transient player request failure")
-            else -> null
+        for (fresh in listOf(false, true)) {
+            val visitor = (if (fresh) tube.fetchFreshVisitorData() else tube.fetchFreshVisitorData(tube.sessionSnapshot()))
+                ?: throw IOException("Visitor data unavailable")
+            val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
+            val body = when (response.status.value) {
+                200 -> response.bodyAsText()
+                408, in 500..599 -> throw IOException("Transient player request failure")
+                else -> null
+            }
+            if (!fresh && body != null && "\"LOGIN_REQUIRED\"" in body) {
+                Diagnostics.info("extract", "visitor refresh after sign-in request")
+                continue
+            }
+            return body
         }
+        return null
     }
 
+    private fun parseDetails(body: String, id: VideoId) = parsePlayerDetails(body, id, { url ->
+        loadCaptions(url).also { if (it == null) details.invalidate(id) }
+    }, ::loadSheet)
+
     private val details: PlayerDetailsCache = PlayerDetailsCache { id ->
-        metadata {
-            val body = playerDetails(id) ?: return@metadata null
-            parsePlayerDetails(body, id, { url ->
-                loadCaptions(url).also { if (it == null) details.invalidate(id) }
-            }, ::loadSheet)
-        }
+        metadata { parseDetails(playerDetails(id) ?: return@metadata null, id) }
     }
 
     override suspend fun invalidateDetails(videoId: VideoId) = details.invalidate(videoId)
@@ -204,7 +223,8 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
         is StreamResolveException -> when (e.reason) {
             Reason.NETWORK -> Failure.NETWORK
             Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
-            Reason.UNAVAILABLE, Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
+            Reason.UNAVAILABLE -> Failure.UNAVAILABLE
+            Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
             Reason.UNKNOWN -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unknown resolve failure", e) }
         }
         else -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unexpected extraction error", e) }

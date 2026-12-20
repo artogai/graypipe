@@ -13,6 +13,8 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.*
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.*
+import androidx.media3.common.C
+import androidx.lifecycle.Lifecycle
 import org.junit.*
 import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
@@ -241,5 +243,23 @@ class PlayerUiTest {
         visible("Live").assertIsSelected()
         ui.onNodeWithText("Videos").assertDoesNotExist()
         ui.onNodeWithText("Shorts").assertDoesNotExist()
+    }
+
+    // Hidden playback keeps only audio, like NewPipe and Grayjay. Video resumes on return.
+    @Test fun hiddenActivityStopsVideoButKeepsAudio() {
+        search()
+        playVideo("Orbit lesson 1")
+        visible("Recommended")
+        until { view?.player?.isPlaying == true }
+        val player = ui.runOnIdle { view!!.player!! }
+        fun videoDisabled() = ui.runOnIdle { C.TRACK_TYPE_VIDEO in player.trackSelectionParameters.disabledTrackTypes }
+        ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertTrue(videoDisabled())
+        val hidden = ui.runOnIdle { player.currentPosition }
+        Thread.sleep(1500)
+        ui.runOnIdle { assertTrue(player.isPlaying && player.currentPosition > hidden) }
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        assertFalse(videoDisabled())
+        until { player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && player.isPlaying }
     }
 }

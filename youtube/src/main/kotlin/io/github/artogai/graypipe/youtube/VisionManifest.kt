@@ -15,6 +15,8 @@ internal fun visionManifest(body: String, id: VideoId): Extraction {
     when (status) {
         "OK" -> Unit
         "LOGIN_REQUIRED", "AGE_CHECK_REQUIRED", "CONTENT_CHECK_REQUIRED" -> return Failure.RESTRICTED
+        // ERROR means the video itself is missing. UNPLAYABLE can be specific to a client.
+        "ERROR" -> return Failure.UNAVAILABLE
         else -> return Failure.NO_STREAM
     }
     val video = root["videoDetails"]?.jsonObject ?: return Failure.NO_STREAM

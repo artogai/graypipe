@@ -49,6 +49,13 @@ internal class PlayerDetailsCache(
     private var value: PlayerDetails? = null
     private var until = Instant.DISTANT_PAST
 
+    /** Store details parsed from a response fetched for playback. */
+    suspend fun put(id: VideoId, details: PlayerDetails) = lock.withLock {
+        video = id
+        value = details
+        until = minOf(now() + 30.minutes, details.audio.minOfOrNull { it.expiresAt } ?: Instant.DISTANT_FUTURE)
+    }
+
     suspend fun get(id: VideoId): PlayerDetails? = lock.withLock {
         if (video == id && now() < until) return@withLock value
         val result = load(id)

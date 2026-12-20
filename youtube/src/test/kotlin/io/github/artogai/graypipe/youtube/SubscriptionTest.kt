@@ -58,6 +58,9 @@ class SubscriptionTest {
         val xml = feed().replaceFirst("<yt:channelId>${channel.id}", "<yt:channelId>${channel.id.removePrefix("UC")}")
         assertEquals("abcdefghijk", parseFeed(xml, channel).videos.single().video.id.value)
         assertFails { parseFeed(xml.replace("<yt:channelId>${channel.id.removePrefix("UC")}", "<yt:channelId>other"), channel) }
+        // If entries lose the prefix too, they must not be dropped silently.
+        val bare = feed().replace("<yt:channelId>${channel.id}", "<yt:channelId>${channel.id.removePrefix("UC")}")
+        assertEquals("abcdefghijk", parseFeed(bare, channel).videos.single().video.id.value)
     }
 
     // Android 8-13 java.time rejects offsets in Instant.parse, and one bad entry must not drop the feed.

@@ -127,15 +127,15 @@ internal fun parseFeed(xml: String, channel: Channel): ChannelUpdate {
     require(!xml.contains("<!DOCTYPE", ignoreCase = true))
     val root = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         .parse(InputSource(StringReader(xml))).documentElement
-    // The feed header may omit the "UC" prefix. Entries still carry the full ID.
-    val owner = root.value("yt:channelId")
-    require(root.tagName == "feed" && (owner == channel.id || "UC$owner" == channel.id))
+    // The feed header omits the "UC" prefix. Accept both forms everywhere in case entries follow.
+    fun owns(id: String?) = id == channel.id || "UC$id" == channel.id
+    require(root.tagName == "feed" && owns(root.value("yt:channelId")))
     val author = channel.copy(title = root.child("author")?.value("name") ?: channel.title)
     val entries = root.getElementsByTagName("entry")
     val items = (0 until entries.length).mapNotNull { i ->
         val entry = entries.item(i) as Element
         val id = entry.value("yt:videoId") ?: return@mapNotNull null
-        if (!Regex("[A-Za-z0-9_-]{11}").matches(id) || entry.value("yt:channelId") != channel.id) return@mapNotNull null
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(id) || !owns(entry.value("yt:channelId"))) return@mapNotNull null
         val link = entry.child("link")?.getAttribute("href").orEmpty()
         if ("/shorts/" in link) return@mapNotNull null
         val date = entry.value("published") ?: return@mapNotNull null

@@ -41,15 +41,20 @@ class ApiPolicyTest {
         policy.reserve()
     }
 
+    // YouTube rarely sends Retry-After, and its limits last far longer than a minute.
     @Test
-    fun missingOrInvalidRetryAfterPausesForOneMinute() {
-        for (value in listOf(null, "invalid")) {
+    fun missingRetryAfterBacksOffLongerUntilARequestSucceeds() {
+        for ((minutes, value) in listOf(1L to null, 5L to "invalid", 15L to null, 60L to null, 60L to null)) {
             policy.pause(value)
-            clock += 59999
-            assertTrue(policy.limited())
+            clock += minutes * 60_000 - 1
+            assertTrue(policy.limited(), "$minutes")
             clock++
-            assertFalse(policy.limited())
+            assertFalse(policy.limited(), "$minutes")
         }
+        policy.succeeded()
+        policy.pause(null)
+        clock += 60_000
+        assertFalse(policy.limited())
     }
 
     @Test

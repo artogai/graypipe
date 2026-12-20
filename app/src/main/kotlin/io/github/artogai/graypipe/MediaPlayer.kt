@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.FilteringMediaSource
@@ -57,6 +58,8 @@ private object MediaLoadPolicy : DefaultLoadErrorHandlingPolicy() {
 @UnstableApi
 internal fun createPlayer(context: Context, source: Extraction.Source, audio: AudioTrack?, clock: () -> Long): ExoPlayer {
     return ExoPlayer.Builder(context)
+        // Keep 20 seconds behind the playhead so a double-tap back does not download again.
+        .setLoadControl(DefaultLoadControl.Builder().setBackBuffer(20_000, true).build())
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
