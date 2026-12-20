@@ -132,7 +132,7 @@ class SubscriptionTest {
             }
             install(ContentNegotiation) { json() }
         }
-        val source = YouTubeFeed(client, ApiPolicy())
+        val source = YouTubeFeed(client, ApiPolicy(), pause = {})
         try {
             assertEquals(AtomStatus.REJECTED, source.load(Subscription(channel, 1), emptyList()).atom)
             atom = 404 to ""
@@ -177,6 +177,50 @@ class SubscriptionTest {
                 source.close()
                 client.close()
             }
+        }
+    }
+
+    private fun browseClient(routes: MutableList<String>) = HttpClient(OkHttp) {
+        val page = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{
+          "richGridRenderer":{"contents":[]}}}}]}}}"""
+        engine {
+            config {
+                addInterceptor { chain ->
+                    val route = chain.request().url.encodedPath
+                    routes += route
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body((if (route == "/feeds/videos.xml") feed() else page).toResponseBody()).build()
+                }
+            }
+        }
+        install(ContentNegotiation) { json() }
+    }
+
+    // After an import every channel reconciled at once, and did so again every seven days.
+    // Spread each channel's check over two days and space the browse calls of one pass.
+    @Test
+    fun spreadsReconciliationAndSpacesBrowseCalls() = runBlocking {
+        val periods = (0 until 300).map { reconcileEvery("UC" + it.toString().padStart(22, 'a')) }
+        assertTrue(periods.all { it in 6 * DAY until 8 * DAY })
+        assertTrue(periods.max() - periods.min() > DAY)
+        var clock = 10 * DAY
+        val waits = mutableListOf<Long>()
+        val routes = mutableListOf<String>()
+        val client = browseClient(routes)
+        val source = YouTubeFeed(client, ApiPolicy(), { clock }, { waits += it; clock += it })
+        try {
+            val latest = Instant.parse("2026-11-05T04:23:00Z").toEpochMilli()
+            val due = reconcileEvery(channel.id)
+            source.load(Subscription(channel, 1, latest = latest, reconciled = clock - due + 1), emptyList())
+            assertEquals(listOf("/feeds/videos.xml"), routes)
+            source.load(Subscription(channel, 1, latest = latest, reconciled = clock - due), emptyList())
+            source.load(Subscription(channel, 1), emptyList())
+            assertEquals(2, routes.count { it == "/youtubei/v1/browse" })
+            assertEquals(1, waits.size)
+            assertTrue(waits.all { it in 1500L..3000L }, "$waits")
+        } finally {
+            source.close()
+            client.close()
         }
     }
 }

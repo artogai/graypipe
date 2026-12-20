@@ -19,7 +19,7 @@ The feed keeps up to 180 days of discovered videos. A first import fetches recen
 
 In portrait, tap the title to see the description, full view count and date. Scroll through recommendations while the video stays pinned. Selecting a recommendation starts that video. Playback stops at the end unless you select another video.
 
-Swipe down on the picture or tap its down arrow to minimize. Tap the channel below the picture to open its uploads and subscription controls with the mini-player visible. Tap the mini-player or swipe up to expand. Use the pause button to pause or resume and **×** to close.
+Swipe down on the picture, tap its down arrow or press Back to minimize. Tap the channel below the picture to open its uploads and subscription controls with the mini-player visible. Tap the mini-player or swipe up to expand. Use the pause button to pause or resume and **×** to close.
 
 Tap the video for playback controls.
 
@@ -27,11 +27,11 @@ Double-tap the left or right side to seek by 10 seconds. Keep tapping to add mor
 
 Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. Tap Copy to copy the video link without a timestamp. Hold Copy to copy a link at the displayed time or share the plain link through Android. Tap CC to select an available subtitle language or turn subtitles off. The speaker mutes just this video. Open **⋮** to choose an audio track or jump to a chapter. Tap a truncated title to expand it.
 
-Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. Back exits fullscreen or returns to the previous screen. Playback requires internet access.
+Drag the timeline to preview the time, chapter and a thumbnail when available. Short vertical marks separate chapters. In fullscreen, Back returns to portrait first. After the fullscreen button or Back changes the orientation, it stays locked until you turn the phone to match. Turning it again then enters or leaves fullscreen. With auto-rotate off, the lock stays until you minimize or close the video. Tapping the playback notification opens the full player. Playback requires internet access.
 
 Audio continues when the screen is off or GrayPipe is in the background. Use headset buttons or Android media controls to pause and resume. Closing the video or swiping GrayPipe away from recent apps stops playback. While GrayPipe is hidden, only audio downloads and decodes. Video resumes from the current position when you return. Live broadcasts and the experimental SABR source keep loading video.
 
-Public live broadcasts open in the same player. A red dot beside **LIVE** on the timeline marks the current broadcast. After rewinding, a gray dot and negative time show how far behind you are. Tap **LIVE** to catch up. If YouTube provides a rewind window you can seek within it. Live playback currently uses the default audio and omits captions, chapter markers and preview thumbnails. Holding Copy on a broadcast opens the share sheet.
+GrayPipe opens youtube.com links to /watch, /shorts/, /live/ and /embed/, and any youtu.be link. Channel and playlist links stay with the browser or YouTube app. Public live broadcasts open in the same player. A red dot beside **LIVE** on the timeline marks the current broadcast. After rewinding, a gray dot and negative time show how far behind you are. Tap **LIVE** to catch up. If YouTube provides a rewind window you can seek within it. Live playback currently uses the default audio and omits captions, chapter markers and preview thumbnails. Holding Copy on a broadcast opens the share sheet.
 
 This prototype plays public videos without sign-in. It ignores link timestamps and playlists. Auto prefers up to 1080p. The quality menu also offers individual resolutions when available. If all profiles fail, **Retry** starts a new attempt from the saved position.
 

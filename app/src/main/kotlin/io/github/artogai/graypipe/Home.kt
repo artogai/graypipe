@@ -18,12 +18,13 @@ import androidx.compose.ui.res.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import io.github.artogai.graypipe.core.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun RowScope.ChannelHeader(list: ResultList, model: SubscriptionModel) {
     val owner = (list.data.feed as Feed.Uploads).channel
-    val subscriptions by model.channels.collectAsState()
+    val subscriptions by model.channels.collectAsStateWithLifecycle()
     val following = subscriptions?.any { it.id == owner.id } == true
     var confirm by remember { mutableStateOf(false) }
     Text(owner.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -91,10 +92,11 @@ private fun SubscriptionRow(channel: Channel, model: SubscriptionModel, visit: (
 @Composable
 internal fun Home(state: BrowserState, model: SubscriptionModel, play: (VideoId) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
-    val channels by model.channels.collectAsState()
-    val publications by model.videos.collectAsState()
-    val progress by model.progress.collectAsState()
-    val message by model.message.collectAsState()
+    // Stop collecting while hidden. The feed flows then stop re-reading the database on every save.
+    val channels by model.channels.collectAsStateWithLifecycle()
+    val publications by model.videos.collectAsStateWithLifecycle()
+    val progress by model.progress.collectAsStateWithLifecycle()
+    val message by model.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val search = { state.start(SearchFilter.ALL) }
     LaunchedEffect(message) {
@@ -166,29 +168,20 @@ internal fun Home(state: BrowserState, model: SubscriptionModel, play: (VideoId)
 }
 
 @Composable
-private fun FeedRows(rows: List<Publication>, state: BrowserState, progress: RefreshState?, play: (VideoId) -> Unit) {
+private fun FeedRows(rows: List<SearchVideo>, state: BrowserState, progress: RefreshState?, play: (VideoId) -> Unit) {
     val scroll = state.homeScroll
     val scope = rememberCoroutineScope()
-    val shown = remember(rows) {
-        val now = System.currentTimeMillis()
-        rows.map { item ->
-            val video = item.video
-            val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
-            video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }, age)
-                .joinToString(" · "))
-        }
-    }
     val atTop by remember { derivedStateOf { !scroll.canScrollBackward } }
-    var head by remember { mutableStateOf(rows.firstOrNull()?.video?.id) }
-    val newest = rows.firstOrNull()?.video?.id
+    var head by remember { mutableStateOf(rows.firstOrNull()?.id) }
+    val newest = rows.firstOrNull()?.id
     if (atTop && !scroll.isScrollInProgress && newest != head) {
         // Keep the top pinned on insert. Away from the top, LazyColumn preserves the visible key.
         SideEffect { scroll.requestScrollToItem(0) }
     }
     LaunchedEffect(atTop, newest) {
-        if (atTop || head == null) head = rows.firstOrNull()?.video?.id
+        if (atTop || head == null) head = rows.firstOrNull()?.id
     }
-    val count = remember(rows, head) { rows.indexOfFirst { it.video.id == head } }
+    val count = remember(rows, head) { rows.indexOfFirst { it.id == head } }
     VideoListWidth(true) { width ->
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
             if (rows.isEmpty()) item {
@@ -197,7 +190,7 @@ private fun FeedRows(rows: List<Publication>, state: BrowserState, progress: Ref
                         else stringResource(R.string.loading_feed, progress.done, progress.total), color = Color.LightGray)
                 }
             }
-            items(shown, key = { it.key }) { video ->
+            items(rows, key = { it.key }) { video ->
                 VideoRow(video, width, { play(video.id) }, state::visit, disk = true)
             }
         }
@@ -205,6 +198,14 @@ private fun FeedRows(rows: List<Publication>, state: BrowserState, progress: Ref
     if (!atTop && count > 0) FilledTonalButton(
         onClick = { scope.launch { scroll.scrollToItem(0) } }, modifier = Modifier.padding(top = 8.dp)
     ) { Text(stringResource(R.string.new_uploads, count)) }
+}
+
+/** Feed rows with their age, formatted when the feed changes rather than during composition. */
+internal fun feedRows(rows: List<Publication>, now: Long) = rows.map { item ->
+    val video = item.video
+    val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
+    video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }, age)
+        .joinToString(" · "))
 }
 
 @Composable

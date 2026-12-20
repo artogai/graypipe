@@ -24,7 +24,6 @@ class OrderedPlaybackResolver(
         val remaining = if (startAt == null) candidates else candidates.dropWhile { it != startAt }
         var last = Failure.NO_STREAM
         var retried = false
-        var unavailable = 0
         for (profile in remaining) {
             while (true) {
                 context.ensureActive()
@@ -47,8 +46,6 @@ class OrderedPlaybackResolver(
                             break
                         }
                         if (!result.tryNextProfile()) return result
-                        // Three agreeing profiles span two clients, since SABR is always last.
-                        if (result == Failure.UNAVAILABLE && ++unavailable >= 3) return result
                         last = result
                         break
                     }
@@ -60,6 +57,6 @@ class OrderedPlaybackResolver(
 }
 
 fun Failure.tryNextProfile() = when (this) {
-    Failure.UNSUPPORTED_PROFILE, Failure.PROFILE_MISMATCH, Failure.NO_STREAM, Failure.UNAVAILABLE -> true
+    Failure.UNSUPPORTED_PROFILE, Failure.PROFILE_MISMATCH, Failure.NO_STREAM -> true
     Failure.RESTRICTED, Failure.NETWORK, Failure.RATE_LIMITED, Failure.UNKNOWN -> false
 }

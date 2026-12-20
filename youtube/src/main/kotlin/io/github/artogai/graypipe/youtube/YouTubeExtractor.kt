@@ -223,8 +223,9 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
         is StreamResolveException -> when (e.reason) {
             Reason.NETWORK -> Failure.NETWORK
             Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
-            Reason.UNAVAILABLE -> Failure.UNAVAILABLE
-            Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
+            // The library also reports client-specific blocks such as "not available on this app"
+            // as unavailable, so another profile may still play the video.
+            Reason.UNAVAILABLE, Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
             Reason.UNKNOWN -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unknown resolve failure", e) }
         }
         else -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unexpected extraction error", e) }

@@ -23,13 +23,19 @@ import androidx.media3.ui.PlayerView
 @Composable
 internal fun PlaybackScreen(
     player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
-    modifier: Modifier, mini: Boolean, recovering: Boolean,
+    modifier: Modifier, mini: Boolean, recovering: Boolean, poster: OpenedRow?,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
     retry: () -> Unit,
 ) {
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         when {
+            player == null && failure == null && poster != null -> {
+                Thumbnail(poster.video.image, Modifier.matchParentSize(), poster.disk)
+                if (waitingForNetwork && !mini) Text(stringResource(R.string.waiting_network), color = Color.White,
+                    modifier = Modifier.background(Color.Black.copy(alpha = .6f)).padding(8.dp))
+                else CircularProgressIndicator(Modifier.size(if (mini) 20.dp else 36.dp))
+            }
             mini && player == null -> if (failure == null) CircularProgressIndicator(Modifier.size(20.dp))
             failure != null -> Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(24.dp),

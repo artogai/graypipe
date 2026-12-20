@@ -4,6 +4,8 @@ import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.provider.Settings
+import android.view.OrientationEventListener
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private var playback by mutableStateOf<PlaybackService?>(null)
     private var shared: String? = null
     private var mini by mutableStateOf(false)
+    private var opened by mutableStateOf<OpenedRow?>(null)
     private val model: BrowserModel by viewModels()
     private val browser get() = model.browser
     private val subscriptions get() = graph.subscriptions
@@ -48,6 +51,10 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == PlaybackService.EXPAND) {
+            if (mini && video != null) expand()
+            return
+        }
         val url = link(intent) ?: return
         setIntent(intent)
         shared = url
@@ -96,9 +103,9 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
                 if (video == null) content()
-                else WatchScreen(service.playback, mini, content, ::select,
+                else WatchScreen(service.playback, mini, opened, content, ::select,
                     visit = { browser.visit(it); minimize() },
-                    minimize = ::minimize, expand = { mini = false; systemBars() },
+                    minimize = ::minimize, expand = ::expand,
                     close = { select(null) },
                 ) { view, player ->
                     PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::rotate).also {
@@ -121,18 +128,28 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         super.onDestroy()
     }
 
+    private fun expand() {
+        mini = false
+        systemBars()
+    }
+
     private fun minimize() {
         if (mini || video == null) return
         mini = true
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        unlock()
         if (!browser.searching && browser.channel == null) subscriptions.refresh()
         systemBars()
     }
 
+    /** Closes the video, as the mini-player's close button does. */
+    internal fun closeVideo() = select(null)
+
     private fun select(id: VideoId?) {
+        if (id == null) unlock()
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && !browser.searching && browser.channel == null
         val resume = mini && id != null && id == video
+        if (id != video) opened = OpenedRow.last?.takeIf { it.video.id == id }
         mini = false
         if (!resume) playback?.select(id)
         if (returningHome) subscriptions.refresh()
@@ -142,11 +159,15 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     override fun onStart() {
         super.onStart()
         playback?.visible = true
+        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT ||
+            requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) lock(requestedOrientation)
         subscriptions.start(checkFeed = playback != null && video == null)
         systemBars()
     }
 
     override fun onStop() {
+        turned.disable()
+        held = OrientationEventListener.ORIENTATION_UNKNOWN
         playback?.visible = false
         subscriptions.stop()
         super.onStop()
@@ -154,17 +175,58 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    private fun rotate() {
-        requestedOrientation = if (landscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    /**
+     * The fullscreen button and Back lock the orientation, then release it once the phone is
+     * turned to match, as YouTube does. Rotating the phone afterwards enters or leaves fullscreen
+     * again. With auto-rotate off the lock stays until the video is minimized or closed.
+     */
+    private val turned by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                held = degrees
+                releaseIfHeld()
+            }
+        }
     }
 
-    private fun back() {
-        if (landscape() && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) rotate()
-        else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            select(null)
+    // A still phone reports no further readings, so check the last one when the lock changes.
+    private var held = OrientationEventListener.ORIENTATION_UNKNOWN
+
+    private fun releaseIfHeld() {
+        val degrees = held
+        if (degrees == OrientationEventListener.ORIENTATION_UNKNOWN) return
+        val upright = degrees <= 25 || degrees >= 335
+        val sideways = degrees in 65..115 || degrees in 245..295
+        val matches = when (requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> upright
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> sideways
+            else -> false
         }
+        if (matches && autoRotate()) unlock()
+    }
+
+    private fun autoRotate() =
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+
+    private fun lock(orientation: Int) {
+        requestedOrientation = orientation
+        if (turned.canDetectOrientation()) turned.enable()
+        releaseIfHeld()
+    }
+
+    private fun unlock() {
+        turned.disable()
+        held = OrientationEventListener.ORIENTATION_UNKNOWN
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    private fun rotate() = lock(if (landscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+
+    // Back leaves fullscreen first, then minimizes like YouTube and NewPipe. Close stays on the mini-player.
+    private fun back() {
+        if (landscape()) lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        else minimize()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

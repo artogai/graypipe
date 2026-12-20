@@ -101,6 +101,24 @@ internal class ApiPolicy(
     }
 }
 
+/**
+ * The identity of requests that do not act as a specific YouTube client: Atom feeds, captions,
+ * storyboards and images. Like NewPipe, present a desktop browser, here the one InnerTubeX uses for
+ * its WEB client, so library updates keep the version current. Client requests keep their own agent.
+ */
+object BrowserIdentity {
+    val userAgent: String = com.metrolist.innertubex.models.YouTubeClient.WEB.userAgent
+
+    val interceptor = Interceptor { chain ->
+        val request = chain.request()
+        val agent = request.header("User-Agent")
+        // Ktor and OkHttp add their own names when nobody set an agent.
+        val generic = agent == null || agent.startsWith("ktor", ignoreCase = true) || agent.startsWith("okhttp/")
+        if (!generic) chain.proceed(request)
+        else chain.proceed(request.newBuilder().header("User-Agent", userAgent).build())
+    }
+}
+
 /** Shared transport settings. Each client adds its own throttling interceptor. */
 internal fun youtubeClient(pool: ConnectionPool, networkGuard: Interceptor?, interceptor: Interceptor?) = HttpClient(OkHttp) {
     followRedirects = false
@@ -110,6 +128,7 @@ internal fun youtubeClient(pool: ConnectionPool, networkGuard: Interceptor?, int
             retryOnConnectionFailure(false)
             followRedirects(false)
             followSslRedirects(false)
+            addInterceptor(BrowserIdentity.interceptor)
             interceptor?.let { addInterceptor(it) }
             networkGuard?.let { addNetworkInterceptor(it) }
         }

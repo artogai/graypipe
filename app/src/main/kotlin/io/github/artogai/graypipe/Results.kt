@@ -22,6 +22,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import io.github.artogai.graypipe.core.*
+import kotlinx.coroutines.launch
 
 internal class ResultList(feed: Feed) {
     val data = SearchResults(feed)
@@ -29,8 +30,18 @@ internal class ResultList(feed: Feed) {
     var page by mutableStateOf<SearchPage?>(null)
     var problem by mutableStateOf<SearchProblem?>(null)
     var manual by mutableStateOf(false)
+    // A page request outlives scrolling away, tab changes and leaving composition, so a response
+    // that is already on its way is never thrown away and requested again. It ends with the list.
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() +
+        kotlinx.coroutines.Dispatchers.Main.immediate)
+    private var loading: kotlinx.coroutines.Job? = null
 
-    suspend fun fetch(api: SearchProvider) {
+    fun request(api: SearchProvider) {
+        if (loading?.isActive == true) return
+        loading = scope.launch { fetch(api) }
+    }
+
+    private suspend fun fetch(api: SearchProvider) {
         try {
             val previous = page?.items?.size ?: 0
             data.load(api)
@@ -51,7 +62,7 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
         derivedStateOf { (list.scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= (list.page?.items?.size ?: 0) - 4 }
     }
     LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
-        if (active && more && endVisible && problem == null && !list.manual) list.fetch(api)
+        if (active && more && endVisible && problem == null && !list.manual) list.request(api)
     }
     VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -113,9 +124,20 @@ private fun Detail(text: String, modifier: Modifier = Modifier) {
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
+/** The row a video was opened from. The watch page shows it until extraction finishes. */
+internal class OpenedRow(val video: SearchVideo, val disk: Boolean) {
+    companion object {
+        // Set on the main thread just before the row's open callback selects the video.
+        var last: OpenedRow? = null
+    }
+}
+
 @Composable
 internal fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: ((Channel) -> Unit)?, disk: Boolean = false) {
-    val modifier = Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 7.dp)
+    val modifier = Modifier.fillMaxWidth().clickable {
+        OpenedRow.last = OpenedRow(video, disk)
+        open()
+    }.padding(horizontal = 12.dp, vertical = 7.dp)
     if (width == null) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             VideoPreview(video, Modifier.fillMaxWidth(), disk)

@@ -24,23 +24,29 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.github.artogai.graypipe.core.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 @UnstableApi
 @Composable
 internal fun WatchScreen(
-    playback: PlaybackController, mini: Boolean, browser: @Composable () -> Unit,
+    playback: PlaybackController, mini: Boolean, opened: OpenedRow?, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val state by playback.state.collectAsState()
+    val state by playback.state.collectAsStateWithLifecycle()
     val id = state.video ?: return@BoxWithConstraints
     val player = state.player.exo
     val source = state.page
+    // Until extraction finishes, show the page with the row the video was opened from.
+    val poster = opened?.takeIf { it.video.id == id && source == null && state.failure == null }
+    val page = source != null || poster != null
+    val title = source?.title ?: poster?.video?.title
+    val author = source?.author ?: poster?.video?.let { it.author ?: it.channel?.title }
     // Configuration can lag a frame behind the window. Avoid resizing the paused video to stale insets.
     val landscape = maxWidth > maxHeight
-    val full = !mini && (landscape || source == null)
-    val motion = remember(id, landscape, source == null) { PlayerMotion(mini) }
+    val full = !mini && (landscape || !page)
+    val motion = remember(id, landscape, page) { PlayerMotion(mini) }
     val moving by remember(motion, mini) {
         derivedStateOf { motion.dragging || motion.progress != (if (mini) 1f else 0f) }
     }
@@ -52,7 +58,7 @@ internal fun WatchScreen(
     // Transient system bars must not resize the playback surface in fullscreen.
     val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
     val drag = with(motion) {
-        Modifier.playerDrags(!landscape && source != null) { if (it) minimize() else expand() }
+        Modifier.playerDrags(!landscape && page) { if (it) minimize() else expand() }
     }
     val viewport = with(motion) { Modifier.videoViewport(full) }
     // Match the letterbox around the camera cutout while keeping controls inside the safe area.
@@ -62,15 +68,15 @@ internal fun WatchScreen(
                 .graphicsLayer { alpha = ((motion.progress - .25f) / .35f).coerceIn(0f, 1f) }) {
                 browser()
             }
-            if ((!mini || moving) && !full && source != null) {
+            if ((!mini || moving) && !full && page) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     alpha = (1f - motion.progress * 4f).coerceIn(0f, 1f)
                     translationY = motion.progress * (size.height - size.width * 9f / 16 - 3.dp.toPx())
                 }.background(MaterialTheme.colorScheme.surface)) {
                     Column {
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
-                        WatchDetails(source, state.watchInfo, state.infoLoaded, scroll, expanded,
-                            { expanded = !expanded }, play, visit)
+                        WatchDetails(title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
+                            expanded, { expanded = !expanded }, play, visit)
                     }
                 }
             }
@@ -78,10 +84,10 @@ internal fun WatchScreen(
                 .graphicsLayer { alpha = ((motion.progress - .7f) / .3f).coerceIn(0f, 1f) }
                 .background(Color(0xff242428)))
             PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height,
-                viewport, mini || moving, source != null, controls, close, playback::retry)
+                viewport, mini || moving, source != null, poster, controls, close, playback::retry)
             if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
                 .graphicsLayer { alpha = ((motion.progress - .85f) / .15f).coerceIn(0f, 1f) }) {
-                MiniBar(player, source, expand, close)
+                MiniBar(player, title, author, expand, close)
             }
         }
     }
@@ -89,11 +95,11 @@ internal fun WatchScreen(
 
 @Composable
 private fun WatchDetails(
-    source: Extraction.Source, info: WatchInfo?, loaded: Boolean, scroll: LazyListState, expanded: Boolean,
-    toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit,
+    title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: LazyListState,
+    expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit,
 ) {
-    val owner = info?.channel
-    val name = owner?.title ?: source.author
+    val owner = info?.channel ?: channel
+    val name = owner?.title ?: author
     val stats = if (expanded) listOf(info?.fullViews ?: info?.views, info?.fullDate ?: info?.date)
         else listOf(info?.views, info?.date)
     val detail = stats.filterNotNull().joinToString(" · ")
@@ -104,14 +110,14 @@ private fun WatchDetails(
                 Column(Modifier.padding(horizontal = 14.dp)) {
                     Row(Modifier.fillMaxWidth().clickable(onClick = toggle).heightIn(min = 44.dp)
                         .padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(source.title ?: stringResource(R.string.app_name), Modifier.weight(1f),
+                        Text(title ?: stringResource(R.string.app_name), Modifier.weight(1f),
                             maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Icon(painterResource(R.drawable.ic_down),
                             stringResource(R.string.description), Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f })
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (name != null) Row(Modifier.weight(1f, false).heightIn(min = 40.dp)
+                        if (name != null) Row(Modifier.weight(1f, false).heightIn(min = 48.dp)
                             .clickable(enabled = owner != null) { owner?.let(visit) },
                             verticalAlignment = Alignment.CenterVertically) {
                             val avatar = Modifier.size(24.dp).clip(CircleShape)
@@ -152,7 +158,7 @@ private fun WatchDetails(
 }
 
 @Composable
-private fun MiniBar(player: Player?, source: Extraction.Source?, expand: () -> Unit, close: () -> Unit) {
+private fun MiniBar(player: Player?, title: String?, author: String?, expand: () -> Unit, close: () -> Unit) {
     var playing by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -168,9 +174,9 @@ private fun MiniBar(player: Player?, source: Extraction.Source?, expand: () -> U
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = expand)
                 .padding(start = 114.dp, end = 4.dp), verticalArrangement = Arrangement.Center) {
-                Text(source?.title ?: stringResource(R.string.app_name), maxLines = 1,
+                Text(title ?: stringResource(R.string.app_name), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                source?.author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = Color.LightGray) }
             }
             if (player != null) IconButton(onClick = {

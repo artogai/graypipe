@@ -1,5 +1,7 @@
 package io.github.artogai.graypipe.youtube
 
+import io.ktor.client.request.get
+import io.ktor.client.request.header
 import java.io.IOException
 import kotlin.test.*
 import okhttp3.OkHttpClient
@@ -102,5 +104,31 @@ class ApiPolicyTest {
         assertTrue(feed.limited())
         clock = 60000
         assertFalse(feed.limited())
+    }
+
+    // Plain requests such as Atom feeds, captions and images used to announce "Ktor client" or
+    // "okhttp/…". Client requests keep the identity InnerTubeX chose for them.
+    @Test
+    fun plainRequestsUseTheBrowserIdentity() = kotlinx.coroutines.runBlocking {
+        val agents = mutableListOf<String?>()
+        val client = youtubeClient(okhttp3.ConnectionPool(), null) { chain ->
+            agents += chain.request().header("User-Agent")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("".toResponseBody()).build()
+        }
+        try {
+            client.get("https://www.youtube.com/feeds/videos.xml")
+            client.get("https://www.youtube.com/youtubei/v1/player") { header("User-Agent", "com.google.ios.youtube/1") }
+        } finally {
+            client.close()
+        }
+        assertEquals<List<String?>>(listOf(BrowserIdentity.userAgent, "com.google.ios.youtube/1"), agents)
+        val images = OkHttpClient.Builder().addInterceptor(BrowserIdentity.interceptor).addInterceptor { chain ->
+            agents += chain.request().header("User-Agent")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("".toResponseBody()).build()
+        }.build()
+        images.newCall(Request.Builder().url("https://i.ytimg.com/vi/x/hq.jpg").build()).execute().close()
+        assertEquals(BrowserIdentity.userAgent, agents.last())
     }
 }

@@ -13,14 +13,41 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.readByteArray
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 
 internal val youtubeChannelId = Regex("UC[A-Za-z0-9_-]{22}")
 
-internal class YouTubeFeed(private val http: HttpClient, private val policy: ApiPolicy) : ChannelSource {
+/**
+ * Weekly reconciliation per channel, spread over two days by channel ID. Channels imported together
+ * would otherwise browse together on every seventh day.
+ */
+internal fun reconcileEvery(channelId: String): Long {
+    // Mix the hash: IDs that differ in one character have nearly equal String hashes.
+    var h = channelId.hashCode().toLong()
+    h = (h xor (h ushr 33)) * -49064778989728563L
+    h = (h xor (h ushr 33)) * -4265267296055464877L
+    return 6 * DAY + Math.floorMod(h xor (h ushr 33), 2 * DAY)
+}
+
+internal class YouTubeFeed(
+    private val http: HttpClient,
+    private val policy: ApiPolicy,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) : ChannelSource {
     private val web = InnerTube(http).apply { locale = YouTubeLocale("US", "en") }
+    // Atom feeds are static files. Browse is the API, so space its calls even across parallel checks.
+    private val browseGate = kotlinx.coroutines.sync.Mutex()
+    private var nextBrowse = 0L
+
+    private suspend fun paceBrowse() = browseGate.withLock {
+        val wait = nextBrowse - clock()
+        if (wait > 0) pause(wait)
+        nextBrowse = clock() + kotlin.random.Random.nextLong(1500, 3001)
+    }
     override fun rateLimitUntil() = policy.rateLimitUntil()
     fun close() = web.close()
 
@@ -47,7 +74,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
         withContext(Dispatchers.IO) {
             val channel = subscription.channel
             require(youtubeChannelId.matches(channel.id))
-            val now = System.currentTimeMillis()
+            val now = clock()
             val initialLimit = rateLimitUntil()
             var atom = AtomStatus.OK
             val rss = try {
@@ -71,11 +98,12 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
             }
             val author = rss?.channel ?: channel
             val changed = rss == null || rss.videos.any { it.published > subscription.latest }
-            if (rss != null && !changed && now - subscription.reconciled < 7 * DAY) return@withContext rss
+            if (rss != null && !changed && now - subscription.reconciled < reconcileEvery(channel.id)) return@withContext rss
             val seeded = if (author.image == null) emptyList() else datedUploads(seed, now)
             val page = if (seeded.isNotEmpty() && rss != null) {
                 ChannelUpdate(author, seeded, true, atom)
             } else try {
+                paceBrowse()
                 fetch {
                     val response = web.browse(YouTubeClient.WEB, browseId = author.id, params = ChannelTab.VIDEOS.browseParams)
                     if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)

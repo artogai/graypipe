@@ -8,6 +8,8 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.github.artogai.graypipe.youtube.BrowserIdentity
 import io.github.artogai.graypipe.core.*
 import io.github.artogai.graypipe.storage.*
 import kotlinx.coroutines.*
@@ -22,6 +24,12 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
+        // Thumbnails and avatars present the same browser as Atom feeds, not "okhttp/…".
+        .components {
+            add(OkHttpNetworkFetcherFactory(callFactory = {
+                okhttp3.OkHttpClient.Builder().addInterceptor(BrowserIdentity.interceptor).build()
+            }))
+        }
         .diskCache {
             DiskCache.Builder().directory(cacheDir.resolve("feed-images").toOkioPath())
                 .maxSizeBytes(150L * 1024 * 1024).build()
@@ -55,7 +63,8 @@ internal class SubscriptionModel(
     val progress = sync.state
     val channels = store.channels.map { rows -> rows.map { it.channel } }.distinctUntilChanged()
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
-    val videos = store.videos.conflate().flowOn(Dispatchers.Default)
+    // Format rows off the main thread. The feed re-enters composition when a minimize drag starts.
+    val videos = store.videos.conflate().map { feedRows(it, System.currentTimeMillis()) }.flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
     val message = MutableStateFlow<Int?>(null)
     private var worker: Job? = null

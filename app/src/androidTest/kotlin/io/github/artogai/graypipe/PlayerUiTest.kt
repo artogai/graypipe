@@ -15,6 +15,8 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.media3.common.C
 import androidx.lifecycle.Lifecycle
+import android.app.UiAutomation
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.*
 import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
@@ -40,8 +42,15 @@ class PlayerUiTest {
     @Before fun portrait() = rotate(false)
 
     @After fun closePlayer() {
-        ui.runOnIdle { if (view != null) activity.onBackPressedDispatcher.onBackPressed() }
+        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        LocalPlayback.extraction?.complete(Unit)
+        LocalPlayback.extraction = null
+        ui.runOnIdle { activity.closeVideo() }
     }
+
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val mini get() = ui.onNodeWithContentDescription("Close video")
+    private fun back() = ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
 
     private fun rotate(wide: Boolean) {
         ui.runOnUiThread {
@@ -225,9 +234,11 @@ class PlayerUiTest {
         visible("Recommended")
         until { view?.player?.isPlaying == true }
         ui.runOnIdle { assertEquals("Quick launch", view!!.player!!.mediaMetadata.title.toString()) }
-        ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        // Back minimizes. The mini-player shows the title too, above the channel page.
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
         visible("Shorts").assertIsSelected()
-        visible("Quick launch")
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Quick launch").fetchSemanticsNodes().size == 2 }
         assertEquals(videoRequests + listOf(ChannelTab.LIVE, ChannelTab.SHORTS), browseCalls.toList())
     }
 
@@ -261,5 +272,61 @@ class PlayerUiTest {
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertFalse(videoDisabled())
         until { player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && player.isPlaying }
+    }
+
+    // YouTube and NewPipe minimize on Back. Closing stays one tap away on the mini-player.
+    @Test fun backMinimizesInsteadOfClosing() {
+        val player = open()
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        ui.runOnIdle { assertSame(player, view!!.player) }
+        mini.performClick()
+        until { view == null }
+    }
+
+    // Back from fullscreen used to close the video when the phone itself was rotated.
+    @Test fun backLeavesRotationFullscreenFirst() {
+        val player = open()
+        ui.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+        until { activity.window.decorView.run { width > height } }
+        back()
+        until { activity.window.decorView.run { height > width } }
+        visible("Recommended")
+        ui.runOnIdle { assertSame(player, view!!.player) }
+    }
+
+    // The fullscreen button locks the orientation until the phone is turned to match it, as YouTube does.
+    @Test fun leavingButtonFullscreenReleasesTheLockOnceThePhoneIsUpright() {
+        open()
+        ui.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        onView(withId(MediaR.id.exo_fullscreen)).perform(click())
+        until { activity.window.decorView.run { width > height } }
+        back()
+        until { activity.window.decorView.run { height > width } }
+        // The emulator reports an upright phone, so the portrait lock ends.
+        until { activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        visible("Recommended")
+    }
+
+    // Opening a video showed a black fullscreen until extraction finished.
+    @Test fun openingShowsTheWatchPageWhileExtracting() {
+        LocalPlayback.extraction = kotlinx.coroutines.CompletableDeferred()
+        search()
+        playVideo("Orbit lesson 1")
+        visible("Recommended")
+        ui.onAllNodesWithText("Orbit Lab").onFirst().assertIsDisplayed()
+        ui.runOnIdle { assertNull(view) }
+        LocalPlayback.extraction?.complete(Unit)
+        until { view?.player?.isPlaying == true }
+    }
+
+    @Test fun notificationTapExpandsTheMiniPlayer() {
+        open()
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        PlaybackService.openPlayer(activity).send()
+        ui.waitUntil(5_000) { !mini.isDisplayed() }
+        visible("Recommended")
     }
 }

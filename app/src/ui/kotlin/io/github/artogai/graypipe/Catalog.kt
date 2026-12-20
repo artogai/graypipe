@@ -17,9 +17,18 @@ internal object Flavor {
 internal val browseCalls = java.util.concurrent.CopyOnWriteArrayList<ChannelTab>()
 
 // Fail one media open, then let the test inspect the page before the replacement is ready.
-internal object LocalPlayback : VideoCatalog by OfflineCatalog("asset:///player.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) }) {
+private val offline = OfflineCatalog("asset:///player.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) })
+
+internal object LocalPlayback : VideoCatalog by offline {
     val forbidden = AtomicBoolean()
     @Volatile var refresh: CompletableDeferred<Unit>? = null
+    /** Holds extraction until a test completes it. */
+    @Volatile var extraction: CompletableDeferred<Unit>? = null
+
+    override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
+        extraction?.await()
+        return offline.extract(videoId, profile, maxHeight)
+    }
 
     override suspend fun invalidateDetails(videoId: VideoId) {
         refresh?.await()

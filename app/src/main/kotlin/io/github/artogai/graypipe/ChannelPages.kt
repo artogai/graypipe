@@ -45,7 +45,7 @@ internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (Video
                 Tab(
                     selected = index == pager.currentPage,
                     onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.height(48.dp),
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     text = { Text(stringResource(label)) },
                 )

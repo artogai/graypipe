@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.network.HttpException
 import coil3.request.*
 import coil3.toBitmap
 import io.github.artogai.graypipe.core.Channel
@@ -28,6 +29,8 @@ import kotlinx.coroutines.*
 internal class AvatarStore(private val context: Context) {
     // Bumped on each write so the memory cache never serves a replaced image.
     private val versions = ConcurrentHashMap<String, Int>()
+    // URLs the server refused. Scrolling the channel sheet must not request them again and again.
+    private val refused = ConcurrentHashMap<String, Long>()
 
     private fun folder() = context.noBackupFilesDir.resolve("avatars")
 
@@ -51,9 +54,17 @@ internal class AvatarStore(private val context: Context) {
         // Version 1 stored lossless PNG files.
         folder().resolve("${channel.id}.png").delete()
         val url = channel.image ?: return@withContext false
+        if (refused[url]?.let { System.currentTimeMillis() - it < DAY } == true) return@withContext false
         val request = ImageRequest.Builder(context).data(url).size(192).allowHardware(false)
             .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
-        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return@withContext false
+        val result = when (val outcome = SingletonImageLoader.get(context).execute(request)) {
+            is SuccessResult -> outcome
+            is ErrorResult -> {
+                // Network failures are cheap and transient. An HTTP error repeats until the URL changes.
+                if (outcome.throwable is HttpException) refused[url] = System.currentTimeMillis()
+                return@withContext false
+            }
+        }
         val bitmap = result.image.toBitmap()
         ensureActive()
         val file = AtomicFile(target)

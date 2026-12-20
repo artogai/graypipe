@@ -73,8 +73,6 @@ sealed interface Extraction {
     ) : Source
 
     enum class Failure : Extraction {
-        UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NO_STREAM, RESTRICTED, NETWORK, RATE_LIMITED, UNKNOWN,
-        /** The client reports the video itself as missing, private or removed. */
-        UNAVAILABLE,
+        UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NO_STREAM, RESTRICTED, NETWORK, RATE_LIMITED, UNKNOWN
     }
 }

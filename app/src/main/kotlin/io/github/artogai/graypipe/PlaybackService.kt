@@ -33,6 +33,13 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val LOCAL = "io.github.artogai.graypipe.LOCAL_PLAYBACK"
+        const val EXPAND = "io.github.artogai.graypipe.EXPAND_PLAYER"
+
+        /** The notification's tap target. */
+        fun openPlayer(context: android.content.Context): PendingIntent = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java).setAction(EXPAND).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     internal lateinit var playback: PlaybackController
@@ -156,11 +163,7 @@ class PlaybackService : MediaSessionService() {
     private fun attach(player: ExoPlayer) {
         val active = session
         if (active == null) {
-            val openPlayer = PendingIntent.getActivity(
-                this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-            session = MediaSession.Builder(this, player).setSessionActivity(openPlayer).build().also { addSession(it) }
+            session = MediaSession.Builder(this, player).setSessionActivity(openPlayer(this)).build().also { addSession(it) }
         } else active.player = player
         retired?.release()
         retired = null
