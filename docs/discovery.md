@@ -1,0 +1,81 @@
+# Search, channels and subscriptions
+
+How GrayPipe finds videos: search, links, channel pages and the local subscription feed. See [architecture](architecture.md) for the module map and the settled decisions.
+
+## Behavior
+
+- **Search YouTube** on the home screen searches videos and channels. Suggestions appear from the first nonblank character. Tapping one searches at once, its arrow puts it in the field for editing. Filters: **All**, **Videos**, **Channels**. YouTube receives the text as you type. No local search history is stored.
+- A pasted YouTube video link offers **Play video**. Sharing a link to GrayPipe opens it. Text around the link is fine; the first recognized link wins. GrayPipe claims youtube.com `/watch`, `/shorts/`, `/live/`, `/embed/` and any youtu.be link. Channel and playlist links stay with the browser.
+- Back returns to the previous list and its scroll position while the player is minimized. Closing search drops the results.
+- A channel page shows **Videos**, **Live** and **Shorts** when YouTube offers them, in that order. Tap or swipe between tabs. Each tab loads when first opened and keeps its place while the channel is open. Shorts play in the regular player.
+- **Subscribe** on the channel page. **Subscribed** asks before removing. On the home screen, **Subscriptions** opens a filterable list of channels; swipe one left to unsubscribe with confirmation.
+- The home feed lists uploads from subscribed channels, newest first. **New videos** jumps to recent uploads after scrolling down. Pull down to check all eligible channels while the list stays usable.
+- Settings imports a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV and exports a NewPipe-style JSON.
+
+### Upcoming streams
+
+Scheduled streams and premieres are hidden everywhere by default. With **Show upcoming streams** on, search, channel tabs and recommendations list them with an **Upcoming** label. The subscription feed never shows them.
+
+### Search region
+
+**Language** and **Country** in Settings affect search, suggestions and channel pages. **Device** (default) reads the phone locale on every request, so a later change of the phone language applies without visiting Settings. The choices are the values the YouTube picker accepts (the same lists as NewPipeExtractor).
+
+## Search and channel pages
+
+- [SearchProvider](../core/src/main/kotlin/io/github/artogai/graypipe/core/Search.kt) exposes suggestions and paged results. Each query or channel tab has its own cursor, duplicate suppression and scroll state. A failed page keeps earlier items and the cursor. A repeated cursor stops pagination.
+- Suggestions start 120 ms after the last edit (NewPipe's delay). Editing cancels pending work and late answers are ignored. Recognized URLs skip suggestions.
+- [YouTubeSearch](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeSearch.kt) sends WEB search and browse requests without sign-in through its own InnerTubeX session. `hl` and `gl` come from [SearchRegion](../core/src/main/kotlin/io/github/artogai/graypipe/core/Search.kt); an unset field falls back to the device locale, then to `en`/`US`. Suggestions use YouTube autocomplete. Search has its own timeouts and shares Retry-After deadlines with playback, but not the extraction budget.
+- A result page request survives scrolling, tab changes and leaving composition, so an answer already on its way is never requested twice.
+- [SearchParser](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) keeps YouTube's top-level order. It accepts videos, broadcasts and channels and skips shelves, including Shorts sections. **All** uses the standard search parameter, like unfiltered NewPipe and Grayjay. **Videos** and **Channels** send explicit filters.
+- The parser marks scheduled broadcasts and premieres as `upcoming` (with no duration) instead of dropping them. Lists filter them by the setting. Related videos follow the same rule.
+- Channel tabs: the first browse response tells which tabs exist. The first request opens Videos, or the first available tab for stream-only channels. Other tabs load when settled in the pager and keep separate continuations. Subscriptions are seeded only from the Videos grid.
+- Search thumbnails load through Coil with disk caching off.
+
+**Pitfall:** relevance depends on the locale. The Grayjay plugin fixes English and US, which explains some ranking differences. Keep the device locale by default and YouTube's order.
+
+## Subscription refresh
+
+[SubscriptionRefresh](../core/src/main/kotlin/io/github/artogai/graypipe/core/Subscriptions.kt) owns scheduling behind SubscriptionStore and ChannelSource. One app-scoped coordinator runs when the app comes to the foreground without active playback, and on direct return from the player to the feed.
+
+- Automatic runs check at most 100 due channels. A pull checks every eligible channel. Following or importing checks only the new channels, without the cap. Gestures during a run are ignored; an existing pass may finish while a video plays.
+- Order: new channels and checks overdue by a day first, then shorter intervals.
+- Up to three workers check batches of 50 channels with a random 6–12 second pause between batches. One channel can take several requests.
+- Six consecutive failures stop scheduling for a minute. Single errors keep the cached feed without a toast and back off per channel, even for manual checks.
+- On HTTP 429: stop scheduling, let in-flight responses finish and save them, including usable Atom data when browse is blocked. Rate limits do not count as channel failures.
+
+| Automatic interval | Earliest manual check after last success |
+|---|---|
+| 15 minutes | 5 minutes |
+| 30 minutes | 10 minutes |
+| 1 hour | 15 minutes |
+| 4 hours | 30 minutes |
+| 12 or 24 hours | 1 hour |
+
+[FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) is a dataSync foreground service during active checks, so a refresh finishes while the app is minimized. It stops when the coordinator is idle. Removing the task or a service timeout cancels the run. There is no periodic job; after process death the next foreground start checks what is outstanding.
+
+## Atom feeds and the Videos tab
+
+[YouTubeFeed](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeFeed.kt) reads each channel's Atom feed first (eight-second timeout). Atom is a small static file with exact timestamps. It consults the much larger Videos tab browse response on the initial sync, when Atom shows a change or fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Videos tab calls are spaced 1.5–3 seconds apart across workers; Atom is not spaced. A suitable open channel page can supply the initial data.
+
+- Atom lists explicit Shorts links, which are skipped.
+- **Pitfall:** Atom also lists scheduled streams and premieres, with zero views. An unwatched entry is kept only when the Videos tab lists it as an upload. When the tab omits it, it is withdrawn and a copy saved earlier is removed. Without a tab answer a saved copy stays, because Atom views lag behind a real upload. The tab is asked once per entry, not on every pass while the stream waits. A stream appears in the feed after it airs and has views.
+- **Pitfall:** Atom feed headers now omit the `UC` prefix of the channel ID. Matching must tolerate it, or every feed is rejected and all channels fall back to the Videos tab with estimated dates.
+- Browse-only dates are estimated from English relative ages.
+- The feed is a rolling window of discovered uploads. It does not backfill old pages or reliably detect current broadcasts.
+
+## Storage
+
+[RoomSubscriptions](../storage/src/main/kotlin/io/github/artogai/graypipe/storage/Storage.kt) uses Room 3 with bundled SQLite (`databases/subscriptions.db`).
+
+- Tables: channels, subscription generations with refresh state, and indexed videos. A transaction checks the generation before merging videos and advancing refresh state, so a result from before an unsubscribe cannot land.
+- Removing a channel cascades to its subscription and videos. A collaboration listed by several subscribed channels keeps a row per channel; the feed shows it once and prefers an exact Atom time.
+- Retention is 180 days. The first available thumbnail URL stays stable across Atom and browse updates to avoid image reloads.
+- Keep the versioned Room schema and write migrations for changes. Version 1 was rewritten once while only one phone had data; do not do that again once others use the app.
+- [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) observes the database, keeps stable keys during refresh, formats rows on a background dispatcher and stops collecting while hidden.
+- Feed thumbnails use a 150 MiB Coil disk cache, separate from memory-only search images. Android's **Clear cache** empties it. Avatars are private WebP files, refreshed weekly and removed on unsubscribe. An avatar URL refused with an HTTP error is not retried for a day.
+- Settings are SharedPreferences (`shared_prefs/settings.xml`). Unknown stored values are ignored on read and fall back to defaults. An unset search language or country means Device.
+- Android backup is disabled. Exported files are the user's backup.
+
+## Import and export
+
+[SubscriptionFiles](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SubscriptionFiles.kt) parses NewPipe JSON and Takeout CSV and writes JSON. The Android document picker chooses the files. Imports use validated channel IDs, skip duplicates and never overwrite existing subscriptions. A first import of a few hundred channels takes minutes and may miss older items.

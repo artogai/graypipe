@@ -1,0 +1,117 @@
+# GrayPipe architecture
+
+Start here. This document and the ones it links describe how GrayPipe works and why, so a change can be planned without reading all of the code. Code and tests remain the source of truth for details.
+
+| Document | Covers |
+| --- | --- |
+| [architecture.md](architecture.md) | Goals, modules, runtime map, YouTube requests, settled decisions |
+| [playback.md](playback.md) | Player behavior, source selection, recovery, background, quality, audio, details, player UI |
+| [discovery.md](discovery.md) | Search, links, channel pages, subscription refresh, Atom feeds, storage, import and export |
+| [development.md](development.md) | Build, install, tests, live checks, the video diagnostic, logs |
+| [backlog.md](backlog.md) | Planned work as cards |
+
+## Goals
+
+GrayPipe is a personal YouTube client for Android. It exists because NewPipe sometimes stops playing and Grayjay feels cluttered.
+
+- Keep the feature set small and the interface light.
+- Make playback failures recover on their own and easy to diagnose.
+- YouTube only, without sign-in. Local subscriptions are the only home feed.
+- Respect the viewer's language and region and keep YouTube's search order.
+- Extraction and media checks must run on Linux with a JDK alone, without the Android SDK or an emulator.
+- Breakages caused by YouTube changes should be caught by nightly checks and fixed through automatically prepared pull requests (see [CI and nightly checks](backlog.md#ci-and-nightly-checks) and [automatic fixes](backlog.md#automatic-fixes) in the backlog). This is why extraction is testable on Linux and every live failure needs an offline regression test.
+
+## Modules
+
+| Module | Depends on | Responsibility |
+| --- | --- | --- |
+| `:core` | nothing | Kotlin models, contracts, source selection, recovery and refresh rules, test fixtures |
+| `:youtube` | `:core` | InnerTubeX adapter, client profiles, parsing, HTTP policy, error translation, Linux diagnostic |
+| `:storage` | `:core` | Room schema, transactions, queries, observable feed |
+| `:app` | all | Compose UI, Media3, Android lifecycle, settings and wiring |
+
+- Keep Android, Media3 and InnerTubeX types out of `:core`, so its rules run in plain JVM tests.
+- Android and the Linux diagnostic use the same extraction code.
+- Use constructor injection and service interfaces. Avoid speculative abstractions for data types.
+- JVM-only libraries are fine behind adapters. KMP is not a requirement; revisit only if an iOS client becomes real.
+
+## Runtime map
+
+One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPipeApp.kt) creates the long-lived objects once: the catalog (YouTube or offline, chosen by build type), settings, network monitor, profile history, avatars and the database.
+
+- [MainActivity](../app/src/main/kotlin/io/github/artogai/graypipe/MainActivity.kt) shows the feed, binds to the playback service and provides settings to the UI through `LocalSettings`.
+- [Browser](../app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps search, channel pages and settings in activity memory and handles Back. [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) is the feed. [Results](../app/src/main/kotlin/io/github/artogai/graypipe/Results.kt) and [ChannelPages](../app/src/main/kotlin/io/github/artogai/graypipe/ChannelPages.kt) are the lists.
+- [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) owns ExoPlayer and the MediaSession; [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) owns the rules. See [playback](playback.md).
+- [FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
+- [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. Every default equals the behavior before the setting existed.
+
+| Setting | Default | Read by |
+| --- | --- | --- |
+| Auto quality limit | 1080p | PlaybackController, per video |
+| Audio language | Original | PlaybackController, per video |
+| Search language, country | Device | YouTubeSearch, per request |
+| Show upcoming streams | Off | Lists in the UI |
+
+## YouTube requests
+
+All YouTube traffic goes through the `:youtube` adapter ([ApiPolicy](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/ApiPolicy.kt)).
+
+- Reuse one extractor instance. It serializes extractions with a 30-second timeout. InnerTubeX creates isolated Ktor clients on a shared OkHttp engine, so the API interceptor sees library calls too.
+- Budget per extraction: 12 calls, at least 250 ms between starts.
+- HTTP 429 stops the current work and pauses the client until Retry-After (seconds or HTTP date, at least one second). A valid deadline is shared by feed, search and playback. Without a header only the affected client pauses, for 1, 5, 15 and then 60 minutes while limits repeat; an hour without limits starts over. Successful responses do not reset the sequence, because Atom and visitor requests can succeed while browse or player stay limited. Timers live in memory and do not schedule retries.
+- Visitor data is reused within a launch and refreshed only on a bot check ("Sign in to confirm you're not a bot"). Age gates also report LOGIN_REQUIRED, but a new visitor cannot lift them.
+- Requests that do not act as a specific YouTube client (Atom, captions, storyboards, images) send the desktop browser User-Agent of the InnerTubeX WEB client, as NewPipe does. Otherwise Ktor and OkHttp announce themselves.
+- InnerTubeX is pinned at v0.14.0 with remote configuration off.
+- Media buffering and range reads are separate from API throttling.
+- Never log or store signed URLs, cookies, tokens or raw headers.
+
+## Settled decisions
+
+Decided already, with the reason. Change one only with new evidence, and update this list.
+
+**Product**
+- No sign-in, no YouTube home feed, no swipe-based Shorts feed. Shorts open in the regular player.
+- No local search history. YouTube still receives typed text for suggestions.
+- Original audio by default, independent of the phone language: automatic dubbing in other clients was unwanted. The device-language dub is an opt-in setting.
+- Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
+- No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache. No in-app log export: logs are read with adb.
+- Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
+
+**Playback**
+- GrayPipe chooses the profile order itself and tests each profile alone. Automatic library selection with SABR off failed where an explicit VisionOS Direct succeeded.
+- "Unavailable" falls through to the next profile. Stopping early was tried and reverted: InnerTubeX reports client-specific blocks the same way.
+- `LIVE_STREAM_OFFLINE` stops at once: every client says the same.
+- SABR stays last. YouTube can demand verification after playback starts.
+- Media3 with custom Compose controls. Both reference clients use the ExoPlayer family; mpv or VLC would add native integration without a clear gain.
+- Video is disabled while hidden only for progressive sources; HLS and SABR keep it (see [playback](playback.md#background-playback)).
+- Visitor data is not persisted. It would save one request per cold start but tie all viewing to one long-lived visitor identity.
+
+**Interface**
+- The minimize gesture slides the whole page into an opaque bar. No dimmed video in the bar.
+- No predictive back: the main phone uses three-button navigation, where Android shows no preview.
+- System bars stay hidden in fullscreen, because the controls have a back arrow.
+
+**Engineering**
+- Diagnostics stay in release builds, logcat included.
+- Default tests never contact YouTube. Live checks are opt-in, budgeted and rare.
+- Kotlin/JVM rather than KMP or Rust. Cross-language debugging would cost more than it gives now.
+
+## Known pitfalls
+
+Each is explained where it lives.
+
+- Atom feeds list scheduled streams with zero views, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-the-videos-tab)).
+- HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
+- Swapping media sources without stopping the decoder shows stale frames ([playback](playback.md#quality)).
+- Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).
+- Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).
+- The library may select segmented live formats as files; VisionOS HLS reads the player response itself ([playback](playback.md#source-selection)).
+- A fixed `en`/`US` locale changes search relevance ([discovery](discovery.md#search-and-channel-pages)).
+
+## Maintaining the docs
+
+- Update the matching document in the same change as the code when behavior, a module boundary or a decision changes. Describe the current state, not the history.
+- Record a new pitfall where it lives and add a line to [Known pitfalls](#known-pitfalls). Record a decision with its reason in [Settled decisions](#settled-decisions).
+- New work goes to [backlog.md](backlog.md) as a card. When it is done, move what matters into the relevant document and delete the card.
+- Keep routine implementation details in code and tests. Link files instead of copying code.
+- Write in English, in short plain sentences.

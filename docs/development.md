@@ -1,0 +1,114 @@
+# Development
+
+Building, installing, testing and diagnosing GrayPipe.
+
+## Requirements
+
+- JDK 25 for everything.
+- For the app: Android SDK Platform 37.2 and Build Tools 37.0.0, with `ANDROID_HOME` set.
+- Use the Gradle wrapper. The first run downloads dependencies.
+
+The app supports Android 8 (API 26) and later.
+
+## Build and install
+
+```sh
+./gradlew :app:assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease    # app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+- **Release** is the one for daily use. R8 removes unused code but keeps names (`-dontobfuscate`), so stack traces stay readable. It is signed with the local debug key, so it installs over a debug build and keeps the data.
+- `install -r` keeps data. Uninstalling or clearing data drops subscriptions; export them first.
+- Before sharing builds with other people, create a separate signing key, keep it outside the repository and back it up: updates need the same key.
+
+Build types: debug and release use `app/src/online` (YouTube and ranged HTTP). The `ui` build type uses `app/src/ui` with the offline catalog, a separate application ID (`.uitest`) and no internet permission.
+
+### Dependency verification
+
+Gradle checks every dependency against `gradle/verification-metadata.xml`. JitPack builds InnerTubeX and QuackJS from tags on demand, so a moved tag would otherwise change code silently. After changing versions, regenerate and review the diff:
+
+```sh
+./gradlew --no-configuration-cache --write-verification-metadata sha256 test :app:assembleDebug :app:assembleRelease :app:assembleUi :app:assembleUiAndroidTest
+```
+
+## Tests
+
+| Check | Command | When | What it proves |
+| --- | --- | --- | --- |
+| JVM tests | `./gradlew -PjvmOnly test` | Every change | Playback rules with a fake player, fallback, cancellation, parsing, error mapping, refresh scheduling, storage |
+| Android UI tests | `./gradlew uiTest` | UI and player changes | Offline search, channels, subscriptions, playback, rotation, gestures, settings, screenshots, recovery |
+| Live checks | `./gradlew -PjvmOnly :youtube:liveTest` | Explicit request | Real YouTube formats, media reads, search, Atom |
+| Video diagnostic | `./gradlew -PjvmOnly :youtube:diagnose -Pvideo=...` | Investigating one video | Per-profile playback and seeks on Linux |
+
+Default `test` and `build` never contact YouTube. Keep fallback decisions, URL handling, autocomplete encoding and parser edge cases offline with sanitized fixtures. Prefer a failing test first, then the fix. Avoid tests that restate the implementation.
+
+### Offline data
+
+The [offline catalog](../core/src/testFixtures/kotlin/io/github/artogai/graypipe/core/OfflineCatalog.kt) shares videos, channels, tabs and continuations between JVM and Android tests through `VideoCatalog`. Extend it with new screens. Keep focused fakes for resolver and rate-limit rules. The `ui` build plays a synthetic 20-second MP4 with silent audio from assets. A one-shot HTTP 403 at the media boundary pauses the following metadata refresh so a test can inspect the watch page before recovery resumes.
+
+### Android UI tests
+
+Start an unlocked phone emulator, set `ANDROID_HOME`, and set `ANDROID_SERIAL` if several devices are connected. `uiTest` builds and installs the `.uitest` app and clears only its data on each run.
+
+```sh
+./gradlew uiTest
+GRAYPIPE_UI_TEST=rotationKeepsSeekBarVisibleAndTouchable ./gradlew uiTest   # one method
+```
+
+Results and captures go to `app/build/reports/uiTest/`. [PlayerUiTest](../app/src/androidTest/kotlin/io/github/artogai/graypipe/PlayerUiTest.kt) drives MainActivity, Room, PlaybackService and Media3 through Compose and Espresso. Screenshots of the paused player at five seconds are compared with reviewed images in `app/src/androidTest/assets/`. The reference device is an English API 35 emulator, 540 × 1140 px, 220 dpi, default font scale, no cutout. Other devices still run the interaction, geometry and color checks. Review intended visual changes before replacing the reference images.
+
+A headless emulator that works with KVM:
+
+```sh
+emulator -avd GrayPipe_API_35 -no-window -no-snapshot -no-audio -gpu software -feature -Vulkan -no-metrics
+```
+
+Swiftshader with Vulkan crashed during boot. Wait for connectivity before launching the app.
+
+### Live checks
+
+```sh
+./gradlew -PjvmOnly :youtube:liveTest
+./gradlew -PjvmOnly -PextendedLive :youtube:liveTest --tests "*readsIosProducerHls"
+```
+
+- Four checks: direct audio and video (HTTP 206, range, MIME type, 16 KiB per track), an active HLS broadcast (4 KiB per segment), search with channel pagination and the Atom feed, and metadata (chapters, subtitle text and a preview sheet from one player lookup).
+- `-PextendedLive` adds iOS Producer HLS, VisionOS HLS on a reported video and alternate audio. `-PbroadcastId=VIDEO_ID` replaces an offline broadcast fixture.
+- One run shares a 40-request budget, spaces request starts by at least a second and stops after HTTP 429. Separate runs reset the budget, so avoid concurrent runs and respect Retry-After. `--test-dry-run` shows the selection without requests.
+- Keep live runs rare: they spend real requests from one IP.
+
+### Check a specific video
+
+The optional decoder uses Python 3 and PyAV and receives temporary media URLs or SABR fragments through a pipe.
+
+```sh
+python3 -m venv /tmp/graypipe-av
+source /tmp/graypipe-av/bin/activate
+python3 -m pip install av==19.1.0
+./gradlew -PjvmOnly :youtube:diagnose '-Pvideo=https://youtu.be/16MMUCSy2s0'
+```
+
+- `-Pvideo` takes a URL or an ID. The check plays up to 120 seconds in real time and samples three seek positions on recorded videos. HLS checks decode selected segments and follow live playlist updates. `-Pseconds=15` shortens it (1–600).
+- It stops at the first playable source. `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct`, `ios-combined` or `visionos-sabr` isolates one. `-Pprofile=all` requires every profile to pass; some videos work only on a subset.
+- It tests sources one by one and does not simulate Media3 recovery. Android decoding, sync and lifecycle need device checks. Each profile can use a lot of bandwidth.
+
+## Logs
+
+[Diagnostics](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt) is a process-wide sink, kept in release builds too. Android mirrors each line to logcat with the tag `GrayPipe` plus the area (`GrayPipePlayback`, `GrayPipeFeed`, …) and to two rotating private files of 512 KiB, written on a background thread. Logcat on a busy phone keeps only minutes, so the file is the record for problems noticed later.
+
+```sh
+adb logcat -s GrayPipePlayback
+adb shell run-as io.github.artogai.graypipe cat no_backup/logs/diagnostics.log   # debug builds
+```
+
+- Each refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads, stop reason and duration.
+- Parser failures, unknown extraction errors and storage failures log a warning, with a stack trace on the first occurrence of each kind.
+- An uncaught exception is written synchronously before the process ends. On Android 11+ the next start records why earlier processes ended (crash, ANR, low memory, user stop).
+- Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video IDs or titles. Sanitize fixtures and reports.
+
+There is no in-app log export; read logs with adb.
+
+## Investigating a live failure
+
+First tell a YouTube change from a network or IP restriction on the machine running the check. Then reproduce, add a regression case with a sanitized fixture, fix and verify. Keep InnerTubeX pinned. For urgent library fixes try local Gradle substitution or a fork; some fixes may involve QuackJS. Consider remote configuration only when a recurring failure can be fixed by parameters alone.
