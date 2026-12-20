@@ -41,14 +41,9 @@ See the [backlog](docs/backlog.md) for details.
 
 ## Install
 
-There are no published builds yet. Build from source with JDK 25 and the Android SDK, then install with adb:
+Download the APK from [Releases](https://github.com/artogai/graypipe/releases) and install it on Android 8 or later. A newer release installs over an older one and keeps your data. Export your subscriptions before uninstalling or clearing app data.
 
-```sh
-./gradlew :app:assembleRelease
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-
-Android 8 or later. `install -r` keeps your data. Export your subscriptions before uninstalling or clearing app data. See [development](docs/development.md) for tests and diagnostics.
+To build from source, use JDK 25 and the Android SDK. A local build is signed with the release key only if you have it; otherwise it uses the debug key and cannot update a release. See [development](docs/development.md) for building, tests and diagnostics.
 
 ## Documentation
 
