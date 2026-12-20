@@ -129,7 +129,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     }
 
     // Reuse the session's visitor. A fresh identity for every video costs a request and looks
-    // like many new visitors from one address. Refresh it only when YouTube asks to sign in.
+    // like many new visitors from one address. Refresh it only for a bot check.
     private suspend fun playerDetails(videoId: VideoId): String? {
         for (fresh in listOf(false, true)) {
             val visitor = (if (fresh) tube.fetchFreshVisitorData() else tube.fetchFreshVisitorData(tube.sessionSnapshot()))
@@ -140,7 +140,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
                 408, in 500..599 -> throw IOException("Transient player request failure")
                 else -> null
             }
-            if (!fresh && body != null && "\"LOGIN_REQUIRED\"" in body) {
+            if (!fresh && body != null && asksForFreshVisitor(body)) {
                 Diagnostics.info("extract", "visitor refresh after sign-in request")
                 continue
             }
@@ -220,13 +220,18 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
     currentCoroutineContext().ensureActive()
     when (e) {
         is IOException -> Failure.NETWORK
-        is StreamResolveException -> when (e.reason) {
-            Reason.NETWORK -> Failure.NETWORK
-            Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
-            // The library also reports client-specific blocks such as "not available on this app"
-            // as unavailable, so another profile may still play the video.
-            Reason.UNAVAILABLE, Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
-            Reason.UNKNOWN -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unknown resolve failure", e) }
+        is StreamResolveException -> {
+            // Record why YouTube refused, per client. Outcomes carry playability status and reason, not links.
+            Diagnostics.info("extract", "refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
+                .joinToString(" ") { "${it.clientName}=${sanitize(it.outcome).take(120)}" })
+            when (e.reason) {
+                Reason.NETWORK -> Failure.NETWORK
+                Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
+                // The library also reports client-specific blocks such as "not available on this app"
+                // as unavailable, so another profile may still play the video.
+                Reason.UNAVAILABLE, Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
+                Reason.UNKNOWN -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unknown resolve failure", e) }
+            }
         }
         else -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unexpected extraction error", e) }
     }
@@ -272,4 +277,17 @@ internal fun ExtractedStream.toCombined(id: VideoId): Extraction {
     ) return Failure.NO_STREAM
     return Extraction.Combined(id, YouTubeExtractor.iosCombined, audioUrl, headers.toMap(), contentLengthBytes,
         expiresAt, mediaMetadata?.title, mediaMetadata?.author)
+}
+
+/** A sign-in request that a new visitor can answer. Age gates also say LOGIN_REQUIRED but stay closed. */
+internal fun asksForFreshVisitor(body: String): Boolean {
+    val status = try {
+        kotlinx.serialization.json.Json.parseToJsonElement(body)
+            .let { it as? kotlinx.serialization.json.JsonObject }?.get("playabilityStatus")
+            as? kotlinx.serialization.json.JsonObject
+    } catch (_: kotlinx.serialization.SerializationException) {
+        null
+    } ?: return false
+    fun text(key: String) = (status[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+    return text("status") == "LOGIN_REQUIRED" && "not a bot" in text("reason").lowercase()
 }

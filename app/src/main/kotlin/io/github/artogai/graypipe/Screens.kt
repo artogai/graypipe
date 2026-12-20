@@ -23,7 +23,7 @@ import androidx.media3.ui.PlayerView
 @Composable
 internal fun PlaybackScreen(
     player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
-    modifier: Modifier, mini: Boolean, recovering: Boolean, poster: OpenedRow?,
+    modifier: Modifier, mini: Boolean, poster: OpenedRow?,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
     retry: () -> Unit,
@@ -58,11 +58,9 @@ internal fun PlaybackScreen(
                 TextButton(onClick = anotherLink) { Text(stringResource(R.string.back), color = Color.White) }
             }
             player == null -> {
+                // Recovery looks like any other load. Viewers cannot act on the difference.
                 if (waitingForNetwork) Text(stringResource(R.string.waiting_network), color = Color.White)
-                else if (recovering) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
-                    Text(stringResource(R.string.reconnecting), Modifier.padding(top = 10.dp), color = Color.White)
-                } else CircularProgressIndicator()
+                else CircularProgressIndicator()
                 TextButton(onClick = anotherLink, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text(stringResource(R.string.back), color = Color.White)
                 }

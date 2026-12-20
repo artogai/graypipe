@@ -125,4 +125,14 @@ class YouTubeExtractorTest {
         assertEquals<Extraction>(Failure.PROFILE_MISMATCH, stream().toHls(id))
         assertEquals<Extraction>(Failure.NO_STREAM, stream("IOS_PRODUCER__nopo", manifest).toHls(id))
     }
+
+    // A new visitor answers a bot check. It cannot lift an age gate, so asking again only costs a request.
+    @Test
+    fun onlyBotChecksAskForAFreshVisitor() {
+        fun body(status: String, reason: String) = """{"playabilityStatus":{"status":"$status","reason":"$reason"}}"""
+        assertTrue(asksForFreshVisitor(body("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot")))
+        assertFalse(asksForFreshVisitor(body("LOGIN_REQUIRED", "Sign in to confirm your age")))
+        assertFalse(asksForFreshVisitor(body("OK", "not a bot")))
+        assertFalse(asksForFreshVisitor("not json"))
+    }
 }

@@ -63,7 +63,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyVisibility(exo: ExoPlayer) {
         val handle = playback.state.value.player as? ExoHandle
-        // A SABR session restarts to resume video, and live HLS downloads muxed segments anyway.
+        // Only progressive files resume video seamlessly. HLS keeps downloading video while the track
+        // is disabled (ExoPlayer issue 9282, noted by NewPipe), and re-enabling it restarted the variant
+        // and paused audio for a moment on return. A SABR session restarts to resume video.
         val keep = handle != null && !handle.audioOnlyCapable
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !visible && !keep)
@@ -181,7 +183,7 @@ class PlaybackService : MediaSessionService() {
         private var released = false
         private var rejoinedLive = false
         val exo: ExoPlayer = createPlayer(this@PlaybackService, initial, audio, clock)
-        val audioOnlyCapable get() = source !is Extraction.Segmented && (source as? Extraction.Hls)?.live != true
+        val audioOnlyCapable get() = source is Extraction.Direct || source is Extraction.Combined
 
         init {
             constrain(start.height, start.autoHeight)
@@ -274,10 +276,28 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
                 val status = error.httpStatus()
+                if (status != null) logHttpFailure(error, status)
                 events.failed(error.problem(), status?.let { "HTTP $it" } ?: error.errorCodeName, status, error.retryAfter())
             }
         }
     }
+}
+
+/**
+ * Which request failed, without the signed link: track type and itag, the byte offset and the
+ * link's age. Repeated HTTP 403 on a fresh VisionOS Direct link needs this to tell causes apart.
+ */
+@UnstableApi
+private fun logHttpFailure(error: PlaybackException, status: Int) {
+    val failure = generateSequence<Throwable>(error) { it.cause }
+        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull() ?: return
+    val spec = failure.dataSpec
+    val uri = spec.uri
+    val expires = uri.getQueryParameter("expire")?.toLongOrNull()
+    val left = expires?.let { it - System.currentTimeMillis() / 1000 }
+    Diagnostics.info("playback", "httpFailure status=$status host=${uri.host?.substringBefore('.')} " +
+        "mime=${uri.getQueryParameter("mime")} itag=${uri.getQueryParameter("itag")} offset=${spec.position} " +
+        "length=${spec.length} expiresInS=$left server=${failure.headerFields["Server"]?.firstOrNull()}")
 }
 
 /** The ExoPlayer behind a controller handle, for views and tests. */

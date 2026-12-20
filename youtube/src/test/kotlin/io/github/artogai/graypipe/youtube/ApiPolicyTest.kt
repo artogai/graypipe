@@ -53,7 +53,13 @@ class ApiPolicyTest {
             clock++
             assertFalse(policy.limited(), "$minutes")
         }
-        policy.succeeded()
+        // Only an hour without limits after the last pause resets the sequence. A successful
+        // response cannot: Atom feeds and visitor requests succeed while browse stays limited.
+        clock += 60 * 60_000
+        policy.pause(null)
+        clock += 60 * 60_000 - 1
+        assertTrue(policy.limited())
+        clock += 60 * 60_000 + 2
         policy.pause(null)
         clock += 60_000
         assertFalse(policy.limited())

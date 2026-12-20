@@ -1,6 +1,7 @@
 package io.github.artogai.graypipe.youtube
 
 import com.metrolist.innertubex.models.YouTubeClient
+import io.github.artogai.graypipe.core.Diagnostics
 import io.github.artogai.graypipe.core.Extraction
 import io.github.artogai.graypipe.core.Extraction.Failure
 import io.github.artogai.graypipe.core.VideoId
@@ -15,7 +16,12 @@ internal fun visionManifest(body: String, id: VideoId): Extraction {
     when (status) {
         "OK" -> Unit
         "LOGIN_REQUIRED", "AGE_CHECK_REQUIRED", "CONTENT_CHECK_REQUIRED" -> return Failure.RESTRICTED
-        else -> return Failure.NO_STREAM
+        else -> {
+            val reason = root["playabilityStatus"]?.jsonObject?.get("reason")?.jsonPrimitive?.content
+            Diagnostics.info("extract",
+                "manifest refused status=$status reason=${reason?.take(120)}")
+            return Failure.NO_STREAM
+        }
     }
     val video = root["videoDetails"]?.jsonObject ?: return Failure.NO_STREAM
     if (video["videoId"]?.jsonPrimitive?.content != id.value) return Failure.NO_STREAM

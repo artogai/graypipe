@@ -175,7 +175,8 @@ class PlayerUiTest {
                 LocalPlayback.forbidden.set(true)
                 player.prepare()
             }
-            visible("Restoring playback…")
+            // Recovery shows the ordinary loader over the opened row, and the page stays.
+            until { view == null }
             visible("Local flight notes")
         } finally {
             resume.complete(Unit)

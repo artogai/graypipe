@@ -51,5 +51,4 @@
     <string name="description">Video description</string>
     <string name="recommended">Recommended</string>
     <string name="no_recommendations">No recommendations available</string>
-    <string name="reconnecting">Restoring playback…</string>
 </resources>

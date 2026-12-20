@@ -74,17 +74,15 @@ internal class ApiPolicy(
         }
         if (deadline == null) {
             // Without a deadline, back off longer while limits repeat: 1, 5, 15, then 60 minutes.
+            // An hour without limits after the last pause starts over. Successful responses cannot reset
+            // it, because Atom feeds and visitor requests succeed while browse or player stay limited.
+            if (time - blockedUntil > 60 * 60_000L) strikes = 0
             val minutes = longArrayOf(1, 5, 15, 60)[strikes.coerceAtMost(3)]
             strikes++
             blockedUntil = maxOf(blockedUntil, time + minutes * 60_000)
         } else {
             sharedDeadline.updateAndGet { maxOf(it, deadline, time + 1000) }
         }
-    }
-
-    @Synchronized
-    internal fun succeeded() {
-        strikes = 0
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -96,7 +94,6 @@ internal class ApiPolicy(
             response.close()
             throw IOException("API rate limited")
         }
-        if (response.isSuccessful) succeeded()
         return response
     }
 }

@@ -38,8 +38,8 @@ internal fun WatchScreen(
     val id = state.video ?: return@BoxWithConstraints
     val player = state.player.exo
     val source = state.page
-    // Until extraction finishes, show the page with the row the video was opened from.
-    val poster = opened?.takeIf { it.video.id == id && source == null && state.failure == null }
+    // While no player exists, at the start or during recovery, show the row the video was opened from.
+    val poster = opened?.takeIf { it.video.id == id && state.failure == null }
     val page = source != null || poster != null
     val title = source?.title ?: poster?.video?.title
     val author = source?.author ?: poster?.video?.let { it.author ?: it.channel?.title }
@@ -84,7 +84,7 @@ internal fun WatchScreen(
                 .graphicsLayer { alpha = ((motion.progress - .7f) / .3f).coerceIn(0f, 1f) }
                 .background(Color(0xff242428)))
             PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height,
-                viewport, mini || moving, source != null, poster, controls, close, playback::retry)
+                viewport, mini || moving, poster, controls, close, playback::retry)
             if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
                 .graphicsLayer { alpha = ((motion.progress - .85f) / .15f).coerceIn(0f, 1f) }) {
                 MiniBar(player, title, author, expand, close)

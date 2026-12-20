@@ -224,9 +224,12 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
 
     // Back leaves fullscreen first, then minimizes like YouTube and NewPipe. Close stays on the mini-player.
+    // Large screens, multi-window and freeform windows ignore orientation requests. If an earlier
+    // portrait request left the window landscape, Back minimizes instead of asking again.
     private fun back() {
-        if (landscape()) lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        else minimize()
+        if (landscape() && requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) {
+            lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        } else minimize()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
