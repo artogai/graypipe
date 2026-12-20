@@ -24,6 +24,10 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 - Debug builds install as a separate app, `io.github.artogai.graypipe.debug` named "GrayPipe debug", with their own data. Use them for checks on a phone that runs the release.
 - `install -r` keeps data.
 
+### Releases
+
+Run `/release [version]` in Claude Code. Versions are `MAJOR.MINOR.PATCH`: minor for new features, patch for fixes only. The [release skill](../.claude/skills/release/SKILL.md) checks the tree, proposes the version from the changes, bumps `versionCode` and `versionName`, runs the tests, builds the release, checks the signing certificate and writes short notes from the commits since the last tag. It then shows the version, notes and checks together for one review, and after a yes tags `v<version>`, pushes and creates the GitHub release with `graypipe-<version>.apk`. It needs `gh`, logged in, in the dev container.
+
 Build types: debug and release use `app/src/online` (YouTube and ranged HTTP). The `ui` build type uses `app/src/ui` with the offline catalog, a separate application ID (`.uitest`) and no internet permission.
 
 ### Dependency verification
