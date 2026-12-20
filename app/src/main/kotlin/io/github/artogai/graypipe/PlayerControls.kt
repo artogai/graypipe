@@ -36,11 +36,21 @@ internal class PlayerHeader(context: android.content.Context, attrs: android.uti
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val compact = MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
+        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val title = findViewById<LinearLayout>(R.id.title_row)
+        (name.parent as View).visibility = if (portrait) GONE else VISIBLE
+        findViewById<android.widget.ImageButton>(R.id.close_video).apply {
+            val icon = if (portrait) R.drawable.ic_down else R.drawable.ic_back
+            if (tag != icon) {
+                tag = icon
+                setImageResource(icon)
+                contentDescription = context.getString(if (portrait) R.string.minimize else R.string.back)
+            }
+        }
+        val compact = !portrait && MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
         val target = if (compact) VERTICAL else HORIZONTAL
         if (orientation != target) {
             orientation = target
-            val title = findViewById<LinearLayout>(R.id.title_row)
             title.gravity = if (compact) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.TOP
             title.layoutParams = LayoutParams(if (compact) LayoutParams.MATCH_PARENT else 0,
                 LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
@@ -67,6 +77,7 @@ internal class PlayerControls(
     subtitleState: SubtitleState,
     onAudio: (PlayerMenu) -> Unit,
     onBack: () -> Unit,
+    onMinimize: () -> Unit,
     onFullscreen: () -> Unit,
     onSpeed: (Float) -> Unit,
 ) : Player.Listener {
@@ -77,7 +88,7 @@ internal class PlayerControls(
     private val quality = view.findViewById<TextView>(R.id.quality)
     private val speed = view.findViewById<TextView>(R.id.speed)
     private var chapters = emptyList<Chapter>()
-    private val footer = view.findViewById<PlayerFooter>(MediaR.id.exo_bottom_bar)
+    private val footer = view.findViewById<PlayerFooter>(R.id.player_footer)
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
     private val menu = PlayerMenu(view)
     private val subtitles = SubtitleControls(view, player, source.videoId, subtitleState, menu)
@@ -94,7 +105,9 @@ internal class PlayerControls(
         view.player = player
         view.findViewById<TextView>(R.id.video_title).text = source.title ?: context.getString(R.string.app_name)
         view.findViewById<TextView>(R.id.channel).text = source.author
-        view.findViewById<View>(R.id.close_video).setOnClickListener { onBack() }
+        view.findViewById<View>(R.id.close_video).setOnClickListener {
+            if (gestures.portrait) onMinimize() else onBack()
+        }
         view.findViewById<View>(R.id.more).setOnClickListener {
             val options = mutableListOf(context.getString(R.string.audio_tracks))
             if (chapters.isNotEmpty()) options += context.getString(R.string.chapters)
@@ -191,7 +204,13 @@ internal class PlayerControls(
         context.startActivity(chooser)
     }
 
-    fun update(items: List<Chapter>, height: Int?) {
+    fun update(items: List<Chapter>, height: Int?, mini: Boolean) {
+        if (view.useController == mini) {
+            menu.dismiss()
+            view.useController = !mini
+            if (mini) view.hideController()
+        }
+        gestures.layoutChanged(mini)
         preferredHeight = height
         if (items == chapters) return
         chapters = items

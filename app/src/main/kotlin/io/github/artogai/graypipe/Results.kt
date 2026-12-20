@@ -84,7 +84,7 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
 }
 
 @Composable
-private fun Thumbnail(url: String?, modifier: Modifier, disk: Boolean) {
+internal fun Thumbnail(url: String?, modifier: Modifier, disk: Boolean) {
     val context = LocalContext.current
     val request = remember(context, url, disk) {
         ImageRequest.Builder(context).data(url).apply {

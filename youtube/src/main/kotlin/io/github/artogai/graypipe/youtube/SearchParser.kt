@@ -47,7 +47,7 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
         details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()))
 }
 
-private fun lockup(row: JsonElement, owner: Channel?): SearchVideo? {
+private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = false): SearchVideo? {
     if (row.at("contentType").str() != "LOCKUP_CONTENT_TYPE_VIDEO") return null
     val id = row.at("contentId").str()?.takeIf(videoId::matches) ?: return null
     val thumb = row.at("contentImage", "thumbnailViewModel")
@@ -55,16 +55,18 @@ private fun lockup(row: JsonElement, owner: Channel?): SearchVideo? {
         it.at("thumbnailBottomOverlayViewModel", "badges").list().firstOrNull().at("thumbnailBadgeViewModel")
     }
     val meta = row.at("metadata", "lockupMetadataViewModel")
-    val parts = meta.at("metadata", "contentMetadataViewModel", "metadataRows").list()
+    val rows = meta.at("metadata", "contentMetadataViewModel", "metadataRows").list()
+    val parts = rows
         .flatMap { it.at("metadataParts").list() }.map { it.at("text") }
     val by = parts.firstOrNull()
     val authorId = by.at("commandRuns").list().firstOrNull()
         .at("onTap","innertubeCommand","browseEndpoint","browseId").str()?.takeIf(channelId::matches)
+    val hasByline = authorId != null || (recommendation && rows.size >= 2)
     val author = owner ?: authorId?.let { id -> by.text()?.let { Channel(id, it) } }
     return SearchVideo(VideoId(id), meta.at("title").text() ?: return null,
-        thumb.at("image", "sources").image(), author?.title, author, badge.at("text").str(),
+        thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author, badge.at("text").str(),
         badge.at("badgeStyle").str()?.contains("LIVE") == true,
-        parts.drop(if (authorId != null) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null })
+        parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null })
 }
 
 internal fun parseSearch(body: String, feed: Feed): SearchPage {
@@ -105,4 +107,31 @@ internal fun channelMetadata(body: String, channel: Channel): Channel {
     if (id != null && id != channel.id) throw SearchFailure(SearchProblem.FORMAT)
     return channel.copy(title = meta.at("title").str() ?: channel.title,
         image = meta.at("avatar", "thumbnails").image() ?: channel.image)
+}
+
+// Only the secondary watch column contains recommendations. Avoid playlist, ad and comment panels.
+internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
+    val root = Json.parseToJsonElement(body)
+    val watch = root.at("contents", "twoColumnWatchNextResults")
+    val rows = watch.at("results", "results", "contents").list()
+    val primary = rows.firstNotNullOfOrNull { it.at("videoPrimaryInfoRenderer") }
+    val secondary = rows.firstNotNullOfOrNull { it.at("videoSecondaryInfoRenderer") }
+    val owner = secondary.at("owner", "videoOwnerRenderer")
+    val name = owner.at("title").text()
+    val creator = owner.at("navigationEndpoint", "browseEndpoint", "browseId").str()
+    val channel = if (creator != null && channelId.matches(creator) && name != null)
+        Channel(creator, name, owner.at("thumbnail", "thumbnails").image()) else null
+    val views = primary.at("viewCount", "videoViewCountRenderer")
+    val related = watch.at("secondaryResults", "secondaryResults", "results").list()
+        .flatMap { it.at("itemSectionRenderer", "contents")?.list() ?: listOf(it) }
+        .mapNotNull { row ->
+            val compact = row.at("compactVideoRenderer") ?: row.at("videoRenderer")
+            if (compact?.at("upcomingEventData") != null) return@mapNotNull null
+            compact?.let { video(it, null) } ?: row.at("lockupViewModel")?.let { lockup(it, null, recommendation = true) }
+        }.filter { it.id != id }.distinctBy { it.id }
+    return WatchInfo(parseChapters(root), channel,
+        secondary.at("attributedDescription").text() ?: secondary.at("description").text(),
+        views.at("shortViewCount").text() ?: views.at("viewCount").text(),
+        primary.at("relativeDateText").text() ?: primary.at("dateText").text(),
+        views.at("viewCount").text(), primary.at("dateText").text(), related)
 }

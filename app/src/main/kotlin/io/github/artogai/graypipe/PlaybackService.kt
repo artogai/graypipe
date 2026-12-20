@@ -56,6 +56,15 @@ class PlaybackService : MediaSessionService() {
     internal var failure by mutableStateOf<String?>(null)
     private var loading: Job? = null
     internal lateinit var source: Extraction.Source
+    internal var pageSource by mutableStateOf<Extraction.Source?>(null)
+        private set
+    internal var detachView: (() -> Unit)? = null
+    private var sessionNumber = 0
+    private var attemptNumber = 0
+    private var attemptStart = 0L
+    private fun trace(event: String) {
+        Log.i(TAG, "session=$sessionNumber attempt=$attemptNumber $event")
+    }
     internal var height by mutableStateOf<Int?>(null)
     private var session: MediaSession? = null
     private var muted = false
@@ -64,6 +73,8 @@ class PlaybackService : MediaSessionService() {
     private var tracks = emptyList<AudioTrack>()
     internal var subtitles = SubtitleState(youtube)
     internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
+    internal var watchInfo by mutableStateOf<WatchInfo?>(null)
+    internal var infoLoaded by mutableStateOf(false)
     private var metadataJob: Job? = null
     private var switching: Job? = null
     @Volatile private var segmentPosition = 0L
@@ -86,11 +97,11 @@ class PlaybackService : MediaSessionService() {
             previousNetwork = active
             return true
         }
-        Log.i(TAG, "network action=wait")
+        trace("network action=wait")
         waitingForNetwork = true
         return try {
             val ready = network.awaitConnection()
-            Log.i(TAG, "network connected=$ready")
+            trace("network connected=$ready")
             youtube.discardIdleConnections()
             previousNetwork = network.activeNetwork
             ready
@@ -100,17 +111,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun resolver() = OrderedPlaybackResolver(youtube, profiles, retryNetwork = {
-        Log.i(TAG, "resolve action=retryNetwork")
+        trace("resolve action=retryNetwork")
         delay(1000)
         youtube.discardIdleConnections()
         connectionReady()
     }) { profile, failure, elapsed ->
-        Log.i(TAG, "resolve profile=${profile.value} outcome=${failure?.name ?: "OK"} elapsedMs=$elapsed")
+        trace("resolve profile=${profile.value} outcome=${failure?.name ?: "OK"} elapsedMs=$elapsed")
     }
 
     fun restore(savedInstanceState: Bundle) {
         if (video != null) return
         video = savedInstanceState.getString("video")?.let(::VideoId)
+        if (video != null) sessionNumber++
         position = savedInstanceState.getLong("position")
         height = savedInstanceState.getInt("height").takeIf { it > 0 }
         muted = savedInstanceState.getBoolean("muted")
@@ -135,8 +147,13 @@ class PlaybackService : MediaSessionService() {
 
     internal fun select(id: VideoId?) {
         release()
+        if (id != null) sessionNumber++
+        attemptNumber = 0
+        pageSource = null
         subtitles = SubtitleState(youtube)
         chapters = emptyList()
+        watchInfo = null
+        infoLoaded = false
         height = null
         audioId = null
         tracks = emptyList()
@@ -154,43 +171,82 @@ class PlaybackService : MediaSessionService() {
         if (id != null) load() else stopSelf()
     }
 
-    private fun load(delayMs: Long = 0, refreshLinks: Boolean = false) {
+    private fun load(delayMs: Long = 0, refreshLinks: Boolean = false, retryProfile: ProfileId? = null) {
         val id = video ?: return
         release()
         failure = null
+        attemptNumber++
+        attemptStart = SystemClock.elapsedRealtime()
+        trace("load profile=${startAt?.value ?: profiles.first().value} refresh=$refreshLinks")
         loading = scope.launch {
             if (delayMs > 0) delay(delayMs)
             if (!connectionReady()) {
+                trace("stage=network outcome=offline")
                 failure = "NETWORK"
                 return@launch
             }
-            if (refreshLinks) {
-                tracks = emptyList()
-                subtitles.tracks = null
-                youtube.invalidateDetails(id)
+            val limit = when {
+                retryProfile != null -> 8_000L
+                pageSource != null -> 15_000L
+                else -> 35_000L
             }
-            when (val result = resolver().resolve(id, height ?: MAX_HEIGHT, startAt)) {
-                is Extraction.Failure -> failure = result.name
-                is Extraction.Source -> {
-                    if (result is Extraction.Hls && result.live) audioId = null
-                    if (audioId != null && selectedAudio() == null) {
-                        tracks = youtube.audioTracks(id)
-                        if (selectedAudio() == null) {
-                            audioId = null
-                            notifyUser(R.string.audio_fallback)
+            var stage = "invalidate"
+            var interruption = "timeout"
+            val result = try {
+                withTimeoutOrNull(limit) {
+                    if (refreshLinks) {
+                        tracks = emptyList()
+                        subtitles.tracks = null
+                        youtube.invalidateDetails(id)
+                    }
+                    stage = "resolve"
+                    trace("stage=resolve")
+                    val resolved = resolver().resolve(id, height ?: MAX_HEIGHT, startAt)
+                    if (resolved is Extraction.Source) {
+                        if (resolved is Extraction.Hls && resolved.live) audioId = null
+                        if (audioId != null && selectedAudio() == null) {
+                            stage = "audio"
+                            tracks = youtube.audioTracks(id)
+                            if (selectedAudio() == null) {
+                                audioId = null
+                                notifyUser(R.string.audio_fallback)
+                            }
                         }
                     }
-                    startPlayer(result)
+                    resolved
                 }
+            } catch (e: CancellationException) {
+                ensureActive()
+                interruption = "interrupted"
+                null
+            }
+            ensureActive()
+            when (result) {
+                null -> {
+                    trace("stage=$stage outcome=$interruption elapsedMs=${SystemClock.elapsedRealtime() - attemptStart}")
+                    val fallback = retryProfile?.let { profiles.dropWhile { it != retryProfile }.getOrNull(1) }
+                    if (fallback != null && network.online()) {
+                        trace("recover action=fallback profile=${fallback.value}")
+                        startAt = fallback
+                        loading = null
+                        load()
+                    } else failure = "NETWORK"
+                }
+                is Extraction.Failure -> {
+                    trace("stage=resolve outcome=${result.name} totalMs=${SystemClock.elapsedRealtime() - attemptStart}")
+                    failure = result.name
+                }
+                is Extraction.Source -> startPlayer(result)
             }
         }
     }
 
     private fun startPlayer(initial: Extraction.Source) {
         source = initial
+        pageSource = initial
         startAt = initial.profile
         val live = (initial as? Extraction.Hls)?.live == true
-        Log.i(TAG, "prepare profile=${initial.profile.value} positionMs=$position live=$live")
+        trace("prepare profile=${initial.profile.value} positionMs=$position live=$live")
         segmentPosition = position
         val current = createPlayer(this, source, selectedAudio()) { segmentPosition }
         configure(current)
@@ -219,15 +275,21 @@ class PlaybackService : MediaSessionService() {
 
             override fun onRenderedFirstFrame() {
                 if (player !== current || metadataJob != null) return
-                Log.i(TAG, "firstFrame profile=${source.profile.value} live=${current.isCurrentMediaItemLive}")
-                if (live || current.isCurrentMediaItemLive) return
+                trace("firstFrame profile=${source.profile.value} live=${current.isCurrentMediaItemLive} elapsedMs=${SystemClock.elapsedRealtime() - attemptStart}")
                 metadataJob = scope.launch {
+                    // Avoid competing with an immediate media failure for the extractor lock.
+                    delay(250)
                     val id = initial.videoId
-                    tracks = youtube.audioTracks(id)
-                    subtitles.tracks = youtube.captions(id)
-                    if (chapters.isNotEmpty()) return@launch
-                    val result = youtube.chapters(id)
-                    if (player === current) chapters = result.filter { current.duration <= 0 || it.startMs < current.duration }
+                    if (!live && !current.isCurrentMediaItemLive) {
+                        tracks = youtube.audioTracks(id)
+                        subtitles.tracks = youtube.captions(id)
+                    }
+                    if (watchInfo != null) return@launch
+                    val info = youtube.watchInfo(id)
+                    if (player !== current) return@launch
+                    watchInfo = info
+                    infoLoaded = true
+                    chapters = info?.chapters.orEmpty().filter { current.duration <= 0 || it.startMs < current.duration }
                 }
             }
 
@@ -238,7 +300,7 @@ class PlaybackService : MediaSessionService() {
                     if (player !== current) return@launch
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !rejoinedLive) {
                         rejoinedLive = true
-                        Log.i(TAG, "behindLiveWindow action=rejoin")
+                        trace("behindLiveWindow action=rejoin")
                         current.seekToDefaultPosition()
                         current.prepare()
                         return@launch
@@ -254,6 +316,7 @@ class PlaybackService : MediaSessionService() {
         current.prepare()
         val progress = PlaybackProgress()
         scope.launch {
+            var bufferingSeconds = 0
             while (player === current) {
                 delay(1000)
                 if (player !== current) break
@@ -261,6 +324,9 @@ class PlaybackService : MediaSessionService() {
                 val expected = current.playWhenReady &&
                     current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                     (current.playbackState == Player.STATE_READY || current.playbackState == Player.STATE_BUFFERING)
+                if (expected && current.playbackState == Player.STATE_BUFFERING) {
+                    if (++bufferingSeconds == 3) trace("buffering positionMs=$segmentPosition bufferedMs=${current.totalBufferedDuration}")
+                } else bufferingSeconds = 0
                 if (progress.stalled(SystemClock.elapsedRealtime(), current.currentPosition, expected)) {
                     recover(PlaybackProblem.STALLED, "PLAYBACK_STALLED")
                     break
@@ -276,7 +342,7 @@ class PlaybackService : MediaSessionService() {
             !network.online() -> PlaybackProblem.OFFLINE
             else -> cause
         }
-        Log.w(TAG, "failure profile=${profile.value} cause=$message group=$problem positionMs=${player?.currentPosition}")
+        Log.w(TAG, "session=$sessionNumber attempt=$attemptNumber failure profile=${profile.value} cause=$message group=$problem positionMs=${player?.currentPosition}")
         val invalidLink = problem == PlaybackProblem.ACCESS || problem == PlaybackProblem.MISSING
         val dropAudio = when (problem) {
             PlaybackProblem.ACCESS, PlaybackProblem.MISSING -> refreshed == profile
@@ -284,7 +350,7 @@ class PlaybackService : MediaSessionService() {
             else -> false
         }
         if (audioId != null && dropAudio) {
-            Log.i(TAG, "recover action=originalAudio")
+            trace("recover action=originalAudio")
             audioId = null
             notifyUser(R.string.audio_fallback)
             replace(source)
@@ -298,7 +364,7 @@ class PlaybackService : MediaSessionService() {
         }
         when (action) {
             Recovery.Stop -> {
-                Log.i(TAG, "recover action=stop")
+                trace("recover action=stop")
                 release()
                 failure = when (problem) {
                     PlaybackProblem.RATE_LIMIT -> "RATE_LIMITED"
@@ -310,15 +376,15 @@ class PlaybackService : MediaSessionService() {
             }
             Recovery.WaitForNetwork -> load(refreshLinks = true)
             is Recovery.Retry -> {
-                Log.i(TAG, "recover action=retry delayMs=${action.delayMs}")
+                trace("recover action=retry delayMs=${action.delayMs}")
                 load(action.delayMs)
             }
             is Recovery.Resolve -> {
                 val next = action.profile
                 if (next == profile) refreshed = next
-                Log.i(TAG, "recover action=${if (next == profile) "refresh" else "fallback"} profile=${next.value}")
+                trace("recover action=${if (next == profile) "refresh" else "fallback"} profile=${next.value}")
                 startAt = next
-                load(refreshLinks = invalidLink || expired)
+                load(refreshLinks = invalidLink || expired, retryProfile = next.takeIf { it == profile && invalidLink })
             }
         }
     }
@@ -337,11 +403,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun release() {
+        if (loading?.isActive == true) trace("load action=cancel")
         loading?.cancel()
+        loading = null
         switching?.cancel()
         metadataJob?.cancel()
         metadataJob = null
         player?.let {
+            detachView?.invoke()
+            detachView = null
             session?.let { active ->
                 removeSession(active)
                 active.release()
@@ -383,7 +453,7 @@ class PlaybackService : MediaSessionService() {
             val started = SystemClock.elapsedRealtime()
             val result = youtube.extract(original.videoId, original.profile, request ?: MAX_HEIGHT)
             val outcome = (result as? Extraction.Failure)?.name ?: "OK"
-            Log.i(TAG, "quality profile=${original.profile.value} outcome=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
+            trace("quality profile=${original.profile.value} outcome=$outcome elapsedMs=${SystemClock.elapsedRealtime() - started}")
             val resolvedHeight = when (result) {
                 is Extraction.Direct -> result.height
                 is Extraction.Segmented -> result.height

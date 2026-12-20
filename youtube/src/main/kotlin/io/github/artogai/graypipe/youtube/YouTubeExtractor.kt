@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoExtractor, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
+class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoExtractor, WatchInfoProvider, ChapterProvider, AudioTrackProvider, CaptionProvider, StoryboardProvider {
     constructor() : this(null)
 
     companion object {
@@ -120,10 +120,12 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
         }
     }
 
-    override suspend fun chapters(videoId: VideoId) = metadata {
+    override suspend fun chapters(videoId: VideoId) = watchInfo(videoId)?.chapters.orEmpty()
+
+    override suspend fun watchInfo(videoId: VideoId) = metadata {
         val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
-        if (response.status.value == 200) parseChapters(response.bodyAsText()) else emptyList()
-    }.orEmpty()
+        if (response.status.value == 200) parseWatchInfo(response.bodyAsText(), videoId) else null
+    }
 
     private suspend fun playerDetails(videoId: VideoId): String? {
         val visitor = tube.fetchFreshVisitorData() ?: throw IOException("Visitor data unavailable")

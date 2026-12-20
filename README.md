@@ -15,9 +15,13 @@ The feed keeps up to 180 days of discovered videos. A first import fetches recen
 
 ## Playback
 
+In portrait, tap the title to see the description, full view count and date. Scroll through recommendations while the video stays pinned. Selecting a recommendation starts that video. Playback stops at the end unless you select another video.
+
+Swipe down on the picture or tap its down arrow to minimize. Tap the channel below the picture to open its uploads and subscription controls with the mini-player visible. Tap the mini-player or swipe up to expand. Use the pause button to pause or resume and **×** to close.
+
 Tap the video for playback controls.
 
-Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. Swipe vertically on the left to adjust brightness for this player or on the right to change device media volume.
+Double-tap the left or right side to seek by 10 seconds. Keep tapping to add more steps. Hold for 2× playback and release to restore the previous speed. In fullscreen, swipe vertically on the left to adjust brightness for this player or on the right to change device media volume.
 
 Tap the resolution or speed to open an in-player menu. Tap outside it or press Back to dismiss. Tap Copy to copy the video link without a timestamp. Hold Copy to copy a link at the displayed time or share the plain link through Android. Tap CC to select an available subtitle language or turn subtitles off. The speaker mutes just this video. Open **⋮** to choose an audio track or jump to a chapter. Tap a truncated title to expand it.
 

@@ -8,8 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,16 +22,14 @@ import androidx.media3.ui.PlayerView
 @Composable
 internal fun PlaybackScreen(
     player: ExoPlayer?, failure: String?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
+    modifier: Modifier, mini: Boolean, recovering: Boolean,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
     retry: () -> Unit,
 ) {
-    // Transient system bars overlay fullscreen playback. Resizing the surface during
-    // their animation can leave a stale crop after rotating an AndroidView.
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val insets = if (landscape) WindowInsets.displayCutout else WindowInsets.safeDrawing
-    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets), contentAlignment = Alignment.Center) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         when {
+            mini && player == null -> if (failure == null) CircularProgressIndicator(Modifier.size(20.dp))
             failure != null -> Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -56,7 +52,10 @@ internal fun PlaybackScreen(
             }
             player == null -> {
                 if (waitingForNetwork) Text(stringResource(R.string.waiting_network), color = Color.White)
-                else CircularProgressIndicator()
+                else if (recovering) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                    Text(stringResource(R.string.reconnecting), Modifier.padding(top = 10.dp), color = Color.White)
+                } else CircularProgressIndicator()
                 TextButton(onClick = anotherLink, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     Text(stringResource(R.string.back), color = Color.White)
                 }
@@ -70,7 +69,7 @@ internal fun PlaybackScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = { (it.tag as PlayerControls).release() },
-                    update = { (it.tag as PlayerControls).update(chapters, height) },
+                    update = { (it.tag as PlayerControls).update(chapters, height, mini) },
                 )
             }
         }

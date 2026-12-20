@@ -12,8 +12,9 @@ private fun JsonElement?.text() = (this as? JsonPrimitive)?.contentOrNull
 private fun JsonElement?.label() = path("simpleText").text()
     ?: path("runs").items().joinToString("") { it.path("text").text().orEmpty() }
 
-internal fun parseChapters(body: String): List<Chapter> {
-    val root = Json.parseToJsonElement(body)
+internal fun parseChapters(body: String) = parseChapters(Json.parseToJsonElement(body))
+
+internal fun parseChapters(root: JsonElement): List<Chapter> {
     val panels = root.path("engagementPanels").items()
     val manual = panels.mapNotNull { it.path("engagementPanelSectionListRenderer") }
         .firstOrNull { it.path("panelIdentifier").text() == "engagement-panel-macro-markers-description-chapters" }

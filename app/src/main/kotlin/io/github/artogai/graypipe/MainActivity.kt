@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +24,7 @@ import io.github.artogai.graypipe.core.YouTubeLink
 class MainActivity : ComponentActivity(), ServiceConnection {
     private var playback by mutableStateOf<PlaybackService?>(null)
     private var shared: String? = null
+    private var mini by mutableStateOf(false)
     private val browser = BrowserState()
     private val subscriptions get() = (application as GrayPipeApp).subscriptions
     private var pending: Bundle? = null
@@ -59,8 +62,11 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         shared = link(intent)
         if (savedInstanceState == null) shared?.let(browser::receive)
+        mini = savedInstanceState?.getBoolean("mini") == true
         pending = savedInstanceState
         bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL), this, BIND_AUTO_CREATE)
         setContent {
@@ -70,21 +76,26 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 surface = androidx.compose.ui.graphics.Color(0xFF121214),
             )) {
                 val service = playback ?: return@MaterialTheme
-                BackHandler(enabled = service.video != null, onBack = ::back)
-                if (service.video == null) {
-                    Browser(browser, youtube.search, subscriptions, ::select)
-                } else {
-                    PlaybackScreen(service.player, service.failure, service.waitingForNetwork, service.chapters, service.height,
-                        { view, player ->
-                            PlayerControls(view, window, player, { service.source }, service::quality,
-                                youtube, service.subtitles, service::audio, ::back, ::rotate) { service.speed = it }
-                        }, { select(null) }, service::retry)
+                BackHandler(enabled = service.video != null && !mini, onBack = ::back)
+                val content = @Composable { Browser(browser, youtube.search, subscriptions, ::select) }
+                if (service.video == null) content()
+                else WatchScreen(service, mini, content, ::select,
+                    visit = { browser.visit(it); minimize() },
+                    minimize = ::minimize, expand = { mini = false; systemBars() },
+                    close = { select(null) },
+                ) { view, player ->
+                    PlayerControls(view, window, player, { service.source }, service::quality,
+                        youtube, service.subtitles, service::audio, ::back, ::minimize, ::rotate) { service.speed = it }.also {
+                        val surface = java.lang.ref.WeakReference(view)
+                        service.detachView = { surface.get()?.player = null }
+                    }
                 }
             }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("mini", mini)
         playback?.save(outState)
         super.onSaveInstanceState(outState)
     }
@@ -94,10 +105,20 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         super.onDestroy()
     }
 
+    private fun minimize() {
+        if (mini || playback?.video == null) return
+        mini = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (!browser.searching && browser.channel == null) subscriptions.refresh()
+        systemBars()
+    }
+
     private fun select(id: VideoId?) {
         if (playback != null) shared = null
-        val returningHome = id == null && playback?.video != null && !browser.searching && browser.channel == null
-        playback?.select(id)
+        val returningHome = !mini && id == null && playback?.video != null && !browser.searching && browser.channel == null
+        val resume = mini && id != null && id == playback?.video
+        mini = false
+        if (!resume) playback?.select(id)
         if (returningHome) subscriptions.refresh()
         systemBars()
     }
@@ -136,7 +157,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private fun systemBars() {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (landscape() && playback?.video != null) bars.hide(WindowInsetsCompat.Type.systemBars())
+        if (landscape() && !mini && playback?.video != null) bars.hide(WindowInsetsCompat.Type.systemBars())
         else bars.show(WindowInsetsCompat.Type.systemBars())
     }
 }

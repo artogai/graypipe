@@ -44,4 +44,11 @@
     <string name="decoder_failure">This device could not decode the video.</string>
     <string name="waiting_network">Waiting for a connection…</string>
     <string name="session_rejected">YouTube requires additional verification for this playback session.</string>
+    <string name="minimize">Minimize video</string>
+    <string name="close_video">Close video</string>
+    <string name="pause">Pause</string>
+    <string name="description">Video description</string>
+    <string name="recommended">Recommended</string>
+    <string name="no_recommendations">No recommendations available</string>
+    <string name="reconnecting">Restoring playback…</string>
 </resources>

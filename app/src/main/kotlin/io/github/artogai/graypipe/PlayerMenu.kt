@@ -23,7 +23,7 @@ internal class PlayerMenu(private val parent: PlayerView) {
     private val context = parent.context
     private fun dp(n: Int) = (n * parent.resources.displayMetrics.density).roundToInt()
     private val center = parent.findViewById<View>(MediaR.id.exo_center_controls)
-    private val footer = parent.findViewById<View>(MediaR.id.exo_bottom_bar)
+    private val footer = parent.findViewById<View>(R.id.player_footer)
     private val actions = parent.findViewById<ViewGroup>(R.id.player_actions)
     private val timeout = parent.controllerShowTimeoutMs
     private var active: View? = null

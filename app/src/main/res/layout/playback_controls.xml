@@ -63,7 +63,8 @@
             android:contentDescription="@string/play_video" />
     </FrameLayout>
 
-    <io.github.artogai.graypipe.PlayerFooter android:id="@id/exo_bottom_bar"
+    <!-- Media3 hides exo_bottom_bar in compact players. This footer has its own compact layout. -->
+    <io.github.artogai.graypipe.PlayerFooter android:id="@+id/player_footer"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="bottom" android:background="@drawable/player_bottom_shade"
         android:paddingTop="24dp" android:paddingStart="14dp" android:paddingEnd="6dp"

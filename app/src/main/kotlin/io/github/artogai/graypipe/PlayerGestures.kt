@@ -17,6 +17,18 @@ internal class PlayerGestures(
     private val player: Player,
 ) : GestureDetector.SimpleOnGestureListener() {
     private val context = view.context
+    val portrait get() = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+    private var compact = false
+
+    fun layoutChanged(mini: Boolean) {
+        compact = mini
+        if (mini) resetTaps()
+        if ((portrait || mini) && changedBrightness) {
+            window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
+            changedBrightness = false
+        }
+    }
+
     private val audio = context.getSystemService(AudioManager::class.java)
     private val originalBrightness = window.attributes.screenBrightness
     private var changedBrightness = false
@@ -43,6 +55,7 @@ internal class PlayerGestures(
         // PlayerView dispatches to buttons and the time bar before this listener.
         @Suppress("ClickableViewAccessibility") // Single taps call performClick via singleTap.
         view.setOnTouchListener { _, event ->
+            if (compact) return@setOnTouchListener false
             if (event.pointerCount > 1) vertical = false
             detector.onTouchEvent(event)
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
@@ -117,6 +130,7 @@ internal class PlayerGestures(
             resetTaps()
             vertical = abs(distance) > abs(first.x - event.x) * 1.2f
             if (vertical == true) view.hideController()
+            if (portrait) return false
             brightness = first.x < view.width / 2
             start = if (brightness) {
                 window.attributes.screenBrightness.takeIf { it >= 0f }
@@ -127,7 +141,7 @@ internal class PlayerGestures(
                 volume.toFloat() / maxVolume
             }
         }
-        if (vertical != true) return false
+        if (portrait || vertical != true) return false
         val level = (start + distance / (view.height * .65f)).coerceIn(0f, 1f)
         val percent = if (brightness) {
             val value = level.coerceAtLeast(.02f)

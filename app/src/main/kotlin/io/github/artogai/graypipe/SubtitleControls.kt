@@ -63,7 +63,7 @@ internal class SubtitleControls(
 
     private fun positionText() {
         if (display.height == 0) return
-        val controls = view.findViewById<View>(MediaR.id.exo_bottom_bar)
+        val controls = view.findViewById<View>(R.id.player_footer)
         val spaceBelowVideo = (view.height - display.height) / 2
         val overlap = if (view.isControllerFullyVisible) controls.height - spaceBelowVideo else 0
         display.setBottomPaddingFraction((overlap.toFloat() / display.height).coerceIn(.08f, .40f))

@@ -26,7 +26,7 @@ internal class ScrubPreview(
     private val bar = playerView.findViewById<View>(MediaR.id.exo_progress)
     private val center = playerView.findViewById<View>(MediaR.id.exo_center_controls)
     private val header = playerView.findViewById<View>(MediaR.id.exo_top_controls)
-    private val footer = playerView.findViewById<View>(MediaR.id.exo_bottom_bar)
+    private val footer = playerView.findViewById<View>(R.id.player_footer)
     private val buttons = playerView.findViewById<View>(R.id.playback_buttons)
     private val bubble = PreviewBubble(playerView.context)
     private val sheets = object : LruCache<Int, Bitmap>(6 * 1024 * 1024) {

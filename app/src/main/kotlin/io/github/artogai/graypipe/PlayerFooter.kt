@@ -113,6 +113,8 @@ internal class PlayerFooter(context: Context, attrs: AttributeSet) : FrameLayout
         (separator.layoutParams as LayoutParams).leftMargin = timeWidth
         (timeline.layoutParams as LayoutParams).apply {
             topMargin = secondLine
+            // Media3 reserves space below exo_progress for its stock bottom bar. Our buttons share this row.
+            bottomMargin = 0
             leftMargin = if (wide) timeWidth else 0
             rightMargin = if (wide) buttons.measuredWidth + durationWidth else 0
         }

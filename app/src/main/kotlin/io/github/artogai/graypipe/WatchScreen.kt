@@ -1,0 +1,201 @@
+package io.github.artogai.graypipe
+
+import android.content.res.Configuration
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import io.github.artogai.graypipe.core.*
+import kotlinx.coroutines.delay
+
+@UnstableApi
+@Composable
+internal fun WatchScreen(
+    service: PlaybackService, mini: Boolean, browser: @Composable () -> Unit,
+    play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
+    controls: (PlayerView, ExoPlayer) -> PlayerControls,
+) {
+    val id = service.video ?: return
+    val player = service.player
+    val source = service.pageSource
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val full = !mini && (landscape || source == null)
+    val motion = remember(id, landscape, source == null) { PlayerMotion(mini) }
+    val moving by remember(motion, mini) {
+        derivedStateOf { motion.dragging || motion.progress != (if (mini) 1f else 0f) }
+    }
+    LaunchedEffect(motion, mini, motion.dragging, motion.releaseCount) {
+        if (!motion.dragging) motion.settle(mini)
+    }
+    val scroll = key(id) { rememberLazyListState() }
+    var expanded by rememberSaveable(id.value) { mutableStateOf(false) }
+    // Transient system bars must not resize the playback surface in fullscreen.
+    val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
+    val drag = with(motion) {
+        Modifier.playerDrags(!landscape && source != null) { if (it) minimize() else expand() }
+    }
+    val viewport = with(motion) { Modifier.videoViewport(full) }
+    // Match the letterbox around the camera cutout while keeping controls inside the safe area.
+    Surface(Modifier.fillMaxSize(), color = if (full) Color.Black else MaterialTheme.colorScheme.surface) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(insets).clipToBounds().then(drag)) {
+            if (mini || moving) Box(Modifier.fillMaxSize().padding(bottom = miniHeight)
+                .graphicsLayer { alpha = ((motion.progress - .25f) / .35f).coerceIn(0f, 1f) }) {
+                browser()
+            }
+            if ((!mini || moving) && !full && source != null) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    alpha = (1f - motion.progress * 4f).coerceIn(0f, 1f)
+                    translationY = motion.progress * (size.height - size.width * 9f / 16 - 3.dp.toPx())
+                }.background(MaterialTheme.colorScheme.surface)) {
+                    Column {
+                        Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
+                        WatchDetails(source, service.watchInfo, service.infoLoaded, scroll, expanded,
+                            { expanded = !expanded }, play, visit)
+                    }
+                }
+            }
+            if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
+                .graphicsLayer { alpha = ((motion.progress - .7f) / .3f).coerceIn(0f, 1f) }
+                .background(Color(0xff242428)))
+            PlaybackScreen(player, service.failure, service.waitingForNetwork, service.chapters, service.height,
+                viewport, mini || moving, source != null, controls, close, service::retry)
+            if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
+                .graphicsLayer { alpha = ((motion.progress - .85f) / .15f).coerceIn(0f, 1f) }) {
+                MiniBar(player, source, expand, close)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchDetails(
+    source: Extraction.Source, info: WatchInfo?, loaded: Boolean, scroll: LazyListState, expanded: Boolean,
+    toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit,
+) {
+    val owner = info?.channel
+    val name = owner?.title ?: source.author
+    val stats = if (expanded) listOf(info?.fullViews ?: info?.views, info?.fullDate ?: info?.date)
+        else listOf(info?.views, info?.date)
+    val detail = stats.filterNotNull().joinToString(" · ")
+    val related = info?.related.orEmpty()
+    VideoListWidth(true) { width ->
+        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 12.dp)) {
+            item {
+                Column(Modifier.padding(horizontal = 14.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).heightIn(min = 44.dp)
+                        .padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(source.title ?: stringResource(R.string.app_name), Modifier.weight(1f),
+                            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Icon(painterResource(R.drawable.ic_down),
+                            stringResource(R.string.description), Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (name != null) Row(Modifier.weight(1f, false).heightIn(min = 40.dp)
+                            .clickable(enabled = owner != null) { owner?.let(visit) },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            val avatar = Modifier.size(24.dp).clip(CircleShape)
+                            if (owner?.image != null) Thumbnail(owner.image, avatar, false)
+                            else Box(avatar.background(Color.DarkGray), contentAlignment = Alignment.Center) {
+                                Text(name.take(1), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(name, Modifier.padding(start = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (!expanded && detail.isNotEmpty()) Text(if (name != null) "  ·  $detail" else detail,
+                            modifier = Modifier.widthIn(max = 208.dp),
+                            color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (expanded) {
+                        if (detail.isNotBlank()) Text(detail, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        info?.description?.let {
+                            SelectionContainer { Text(it, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = .12f))
+                    Text(stringResource(R.string.recommended), Modifier.padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            items(related, key = { it.key }) { video ->
+                VideoRow(video, width, { play(video.id) }, visit)
+            }
+            if (related.isEmpty()) item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    if (!loaded) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.no_recommendations), color = Color.LightGray)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniBar(player: Player?, source: Extraction.Source?, expand: () -> Unit, close: () -> Unit) {
+    var playing by remember(player) { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            }
+        }
+        playing = player != null && player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = expand)
+                .padding(start = 114.dp, end = 4.dp), verticalArrangement = Arrangement.Center) {
+                Text(source?.title ?: stringResource(R.string.app_name), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                source?.author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = Color.LightGray) }
+            }
+            if (player != null) IconButton(onClick = {
+                if (playing) player.pause() else {
+                    if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                    player.play()
+                }
+            }) {
+                Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                    stringResource(if (playing) R.string.pause else R.string.play_video), Modifier.size(26.dp))
+            }
+            Action(R.drawable.ic_clear, R.string.close_video, close)
+        }
+        if (player != null) MiniProgress(player, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun MiniProgress(player: Player, modifier: Modifier) {
+    val progress by produceState(0f, player) {
+        while (true) {
+            value = if (player.duration > 0) (player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f) else 0f
+            delay(500)
+        }
+    }
+    Box(modifier.fillMaxWidth().height(2.dp).background(Color.DarkGray)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(MaterialTheme.colorScheme.primary))
+    }
+}
