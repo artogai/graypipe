@@ -97,18 +97,19 @@ Budgets: the first resolve has 35 seconds once connectivity is available. Refres
 | --- | --- |
 | Offline | Wait up to 60 seconds for a default internet network. Allow 1.2 seconds for a handover and drop stale idle API sockets. Closing the video cancels the wait. |
 | Connection error or HTTP 5xx | Retry after one and two seconds with up to 250 ms jitter. Reset after two minutes without a retry. Exhaustion stops on connection errors and advances on server errors. |
-| HTTP 403, 404, 410, expired link or stuck HLS playlist | Refresh once per profile, then move on. Refresh signed alternate audio links on access failures. A repeated failure with alternate audio tries the original audio first. |
+| HTTP 403 or 410 on Direct | Move to the next profile at once, at the same position. Refresh first only when the link expired, a dub plays, or Direct is the last profile. |
+| HTTP 404, 403 or 410 on other profiles, expired link or stuck HLS playlist | Refresh once per profile, then move on. Refresh signed alternate audio links on access failures. A repeated failure with alternate audio tries the original audio first. |
 | Decoder or format error | Drop alternate audio if active, then try another source. |
 | No progress for 15 seconds while playback is expected | Refresh HLS or SABR once or move to the next profile. Pause and audio suppression reset the timer. |
 | SABR session verification | Stop and explain. |
 | HTTP 429 | Stop and pause API requests until Retry-After. |
 | Other errors | Stop and offer Retry, unless alternate audio or an expired source can be replaced. |
 
-A repeated access failure after a refresh of the same profile on two different videos within ten minutes moves that profile to the end for ten minutes. The order is fixed during one video. History lives in memory. One missing video, outage or decoder error cannot demote a profile.
+One access failure moves that profile to the end for ten minutes: at once for Direct, after its refresh for other profiles. The order is fixed during one video. History lives in memory. One missing video, outage or decoder error cannot demote a profile.
 
 The watch page keeps the last source while the player is replaced. Only the video area shows recovery. The service detaches the view before releasing Media3. Metadata waits 250 ms after the first frame so an immediate access failure does not start extra lookups.
 
-Evidence so far: emulator runs with injected 403s recovered via a Direct refresh and then VisionOS HLS at the saved position. Real 403s on startup played via HLS. This shows the path works, not a long-term success rate.
+Evidence: in a day of phone logs (December 2026), 15 of 75 videos got Direct 403, mostly on the audio stream at the start or at the second megabyte, some later in long videos. A refreshed Direct link failed again in 14 of 16 cases, and VisionOS HLS played every one. So Direct no longer refreshes on 403, and one failure demotes it. HLS starts about 2 s slower, which costs less than two restarts per video.
 
 ## Background playback
 

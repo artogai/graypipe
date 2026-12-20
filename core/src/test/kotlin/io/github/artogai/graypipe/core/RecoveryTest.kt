@@ -14,14 +14,23 @@ class RecoveryTest {
 
     private fun plan(
         problem: PlaybackProblem, source: Extraction.Source = direct, refreshed: ProfileId? = null,
-        expired: Boolean = false, now: Long = 0,
-    ) = budget.decide(problem, source, profiles, refreshed, expired, now)
+        expired: Boolean = false, now: Long = 0, alternateAudio: Boolean = false,
+    ) = budget.decide(problem, source, profiles, refreshed, expired, now, alternateAudio)
+
+    // Phone logs: a fresh Direct link got 403 again every time, while HLS played. Direct moves on at once.
+    @Test
+    fun directAccessFailureMovesOnWithoutARefresh() {
+        assertEquals(Recovery.Resolve(last), plan(ACCESS))
+        // An expired link, a dub link, or Direct as the last profile still get one refresh.
+        assertEquals(Recovery.Resolve(first), plan(ACCESS, expired = true))
+        assertEquals(Recovery.Resolve(first), plan(ACCESS, alternateAudio = true))
+        assertEquals(Recovery.Resolve(first), budget.decide(ACCESS, direct, listOf(first), null, false, 0))
+        assertEquals(Recovery.Stop, budget.decide(ACCESS, direct, listOf(first), first, false, 0))
+    }
 
     @Test
-    fun accessRefreshesEachProfileOnceAndStops() {
-        assertEquals(Recovery.Resolve(first), plan(ACCESS))
-        assertEquals(Recovery.Resolve(last), plan(ACCESS, refreshed = first))
-        assertEquals(Recovery.Resolve(last), plan(ACCESS, hls, first))
+    fun accessRefreshesOtherProfilesOnceAndStops() {
+        assertEquals(Recovery.Resolve(last), plan(ACCESS, hls))
         assertEquals(Recovery.Stop, plan(ACCESS, hls, last))
         assertEquals(Recovery.Resolve(first), plan(OTHER, expired = true))
         assertEquals(Recovery.Stop, plan(OTHER))
@@ -66,12 +75,11 @@ class RecoveryTest {
         }
     }
 
+    // One confirmed access failure is enough: the next videos start on the next profile for ten minutes.
     @Test
-    fun demotionNeedsDistinctVideosExpiresAndPreservesLastResort() {
+    fun oneAccessFailureDemotesForTenMinutes() {
         val history = ProfileHistory()
-        repeat(3) { history.failed(first, id, 0) }
-        assertEquals(profiles, history.order(profiles, 10))
-        history.failed(first, VideoId("b1234567890"), 20)
+        history.failed(first, 20)
         assertEquals(listOf(last, first), history.order(profiles, 100))
         assertEquals(profiles, history.order(profiles, 600020))
     }

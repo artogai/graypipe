@@ -34,6 +34,7 @@ class RecoveryBudget(private val jitter: () -> Long = { Random.nextLong(251) }) 
         refreshed: ProfileId?,
         expired: Boolean,
         nowMs: Long,
+        alternateAudio: Boolean = false,
     ): Recovery {
         val index = profiles.indexOf(source.profile)
         if (index < 0 || problem == PlaybackProblem.RATE_LIMIT || problem == PlaybackProblem.ATTESTATION) return Recovery.Stop
@@ -50,24 +51,28 @@ class RecoveryBudget(private val jitter: () -> Long = { Random.nextLong(251) }) 
         val refreshable = expired || problem == PlaybackProblem.ACCESS ||
             problem == PlaybackProblem.MISSING || problem == PlaybackProblem.PLAYLIST ||
             (problem == PlaybackProblem.STALLED && (source is Extraction.Hls || source is Extraction.Segmented))
+        // A fresh Direct link failed again on every access failure in phone logs, while HLS played.
+        // Expired links and dub links still get their refresh.
+        val next = profiles.getOrNull(index + 1)
+        if (problem == PlaybackProblem.ACCESS && source is Extraction.Direct && !expired && !alternateAudio && next != null) {
+            return Recovery.Resolve(next)
+        }
         if (refreshable && refreshed != source.profile) return Recovery.Resolve(source.profile)
         if (!refreshable && problem == PlaybackProblem.OTHER) return Recovery.Stop
         return profiles.getOrNull(index + 1)?.let { Recovery.Resolve(it) } ?: Recovery.Stop
     }
 }
 
-/** Demote a profile only after repeated access failures on distinct videos. */
+/** A confirmed access failure moves a profile behind the others for ten minutes. */
 class ProfileHistory {
-    private data class Strike(val video: VideoId, val until: Long, val demoted: Boolean)
-    private val strikes = mutableMapOf<ProfileId, Strike>()
+    private val demoted = mutableMapOf<ProfileId, Long>()
 
-    fun failed(profile: ProfileId, video: VideoId, nowMs: Long) {
-        val old = strikes[profile]?.takeIf { it.until > nowMs }
-        strikes[profile] = Strike(video, nowMs + 600_000, old != null && (old.demoted || old.video != video))
+    fun failed(profile: ProfileId, nowMs: Long) {
+        demoted[profile] = nowMs + 600_000
     }
 
     fun order(profiles: List<ProfileId>, nowMs: Long): List<ProfileId> {
-        strikes.entries.removeAll { it.value.until <= nowMs }
-        return profiles.sortedBy { strikes[it]?.demoted == true }
+        demoted.entries.removeAll { it.value <= nowMs }
+        return profiles.sortedBy { it in demoted }
     }
 }

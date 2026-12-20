@@ -461,9 +461,12 @@ class PlaybackController(
         }
         val expired = failed.expiresAt?.let { it <= now() } == true
         val time = elapsed()
-        val action = budget.decide(problem, failed, profiles, refreshed, expired, time)
-        if (problem == PlaybackProblem.ACCESS && refreshed == profile && !expired) {
-            history.failed(profile, failed.videoId, time)
+        val alternateAudio = selectedAudioId != null
+        val action = budget.decide(problem, failed, profiles, refreshed, expired, time, alternateAudio)
+        // Direct counts at once, as it is not refreshed; other profiles after their refresh failed too.
+        if (problem == PlaybackProblem.ACCESS && !expired &&
+            (refreshed == profile || (failed is Extraction.Direct && !alternateAudio))) {
+            history.failed(profile, time)
         }
         when (action) {
             Recovery.Stop -> {

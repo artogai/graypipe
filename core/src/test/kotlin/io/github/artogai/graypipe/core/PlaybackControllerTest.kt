@@ -215,7 +215,7 @@ class PlaybackControllerTest {
         var refreshing = false
         catalog.extractor = { profile, _ ->
             if (profile == a && refreshing) awaitCancellation()
-            direct(profile)
+            if (profile == a) hls(profile) else direct(profile)
         }
         val playback = controller()
         playback.select(video)
@@ -233,6 +233,23 @@ class PlaybackControllerTest {
         assertEquals(b, players.last().source.profile)
         assertEquals(42_000, players.last().start.positionMs)
         assertSame(players.last(), playback.state.value.player)
+    }
+
+    @Test
+    fun directAccessFailureFallsBackAtOnceAndDemotesDirectForTheNextVideo() = test {
+        catalog.extractor = { profile, _ -> if (profile == a) direct(profile) else hls(profile) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        players.single().positionMs = 42_000
+        players.single().events.failed(PlaybackProblem.ACCESS, "HTTP 403", 403)
+        runCurrent()
+        assertEquals(listOf(a, b), catalog.extractions.map { it.first })
+        assertEquals(42_000, players.last().start.positionMs)
+        catalog.extractions.clear()
+        playback.select(VideoId("b1234567890"))
+        runCurrent()
+        assertEquals(b, catalog.extractions.first().first)
     }
 
     @Test

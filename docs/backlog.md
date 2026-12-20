@@ -106,15 +106,15 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Direct HTTP 403 on the second and later videos
+### Direct HTTP 403
 
 **Status:** waiting (logs)
 
-**Why:** phone logs showed Direct 403 at startup and after playback began, mostly on videos opened after the first one. Recovery to HLS works but costs time.
+**Why:** Direct got 403 on 15 of 75 videos in one day of phone logs. Recovery moves to HLS at once and demotes Direct for ten minutes, but the cause is unknown. Likely a missing proof-of-origin token: failures often start at the second megabyte of audio.
 
-**Scope:** collect `httpFailure` lines from the phone, compare with the first video of a session, then decide whether a refresh, a visitor change or a profile order change helps.
+**Scope:** compare Direct failure rates with the demotion in place. If Direct keeps failing, consider HLS first, or a PO token when InnerTubeX supports one.
 
-**Done when:** the cause is identified or ruled out with evidence; any fix has a regression test.
+**Done when:** the cause is identified or Direct is dropped from first place with evidence.
 
 ---
 
