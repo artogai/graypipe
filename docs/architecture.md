@@ -79,6 +79,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 
 **Playback**
+- GrayPipe is GPL-3.0-or-later. InnerTubeX and QuackJS are GPL-3.0 and ship inside the APK, so a permissive or closed license is not possible without replacing them.
 - GrayPipe chooses the profile order itself and tests each profile alone. Automatic library selection with SABR off failed where an explicit VisionOS Direct succeeded.
 - An HTTP 403 on Direct goes straight to the next profile and demotes Direct for ten minutes. Phone logs showed a refreshed Direct link failing again in 14 of 16 cases, while HLS played (see [playback](playback.md#failure-and-recovery)).
 - "Unavailable" falls through to the next profile. Stopping early was tried and reverted: InnerTubeX reports client-specific blocks the same way.

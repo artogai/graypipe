@@ -57,3 +57,7 @@ Android 8 or later. `install -r` keeps your data. Export your subscriptions befo
 - [Search, channels and subscriptions](docs/discovery.md)
 - [Development](docs/development.md) — building, testing, logs
 - [Backlog](docs/backlog.md)
+
+## License
+
+GrayPipe is free software under the [GNU General Public License v3.0](LICENSE) or any later version. It builds on InnerTubeX and QuackJS, which are GPL-3.0.
