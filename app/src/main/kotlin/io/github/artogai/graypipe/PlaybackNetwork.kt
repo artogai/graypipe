@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
+import io.github.artogai.graypipe.core.NetworkMonitor
 import io.github.artogai.graypipe.core.PlaybackProblem
 import io.github.artogai.graypipe.core.classifyHttp
 import io.github.artogai.graypipe.core.SegmentFailure
@@ -14,6 +15,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal class AndroidNetwork(private val manager: ConnectivityManager) : NetworkMonitor {
+    override fun online() = manager.online()
+    override fun current(): Any? = manager.activeNetwork
+    override suspend fun awaitConnection() = manager.awaitConnection()
+}
 
 internal fun ConnectivityManager.online(): Boolean =
     getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true

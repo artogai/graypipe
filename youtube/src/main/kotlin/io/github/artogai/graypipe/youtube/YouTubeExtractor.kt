@@ -24,8 +24,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoCatalog, ChapterProvider {
+class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.Interceptor?) : VideoCatalog {
     constructor() : this(null)
+
+    internal enum class Delivery { DIRECT, VISION_MANIFEST, HLS, COMBINED, SABR }
+
+    /** One row per playback profile: the library client and how its response becomes a source. */
+    internal class ProfileSpec(val client: String, val delivery: Delivery) {
+        // The library tags the profile it actually used. A mismatch means it silently fell back.
+        val libraryProfile get() = "${client}__nopo"
+    }
 
     companion object {
         val visionOsDirect = ProfileId("visionos-direct")
@@ -34,7 +42,15 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
         val samsungDirect = ProfileId("samsung-direct")
         val iosCombined = ProfileId("ios-combined")
         val visionSabr = ProfileId("visionos-sabr")
-        val playbackProfiles = listOf(visionOsDirect, visionOsHls, iosProducerHls, samsungDirect, iosCombined, visionSabr)
+        internal val specs = linkedMapOf(
+            visionOsDirect to ProfileSpec("VISIONOS", Delivery.DIRECT),
+            visionOsHls to ProfileSpec("VISIONOS", Delivery.VISION_MANIFEST),
+            iosProducerHls to ProfileSpec("IOS_PRODUCER", Delivery.HLS),
+            samsungDirect to ProfileSpec("TVHTML5_SAMSUNG", Delivery.DIRECT),
+            iosCombined to ProfileSpec("IOS_PRODUCER", Delivery.COMBINED),
+            visionSabr to ProfileSpec("VISIONOS_SABR", Delivery.SABR),
+        )
+        val playbackProfiles = specs.keys.toList()
     }
 
     private val lock = Mutex()
@@ -48,25 +64,9 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     // Discard stale sockets after a handover without resetting the API rate limiter.
     override suspend fun discardIdleConnections() = withContext(Dispatchers.IO) { pool.evictAll() }
 
-    private val http = HttpClient(OkHttp) {
-        followRedirects = false
-        engine {
-            config {
-                connectionPool(pool)
-                retryOnConnectionFailure(false)
-                followRedirects(false)
-                followSslRedirects(false)
-                addInterceptor(policy)
-                networkGuard?.let { addNetworkInterceptor(it) }
-            }
-        }
-        install(HttpTimeout) {
-            requestTimeoutMillis = 20_000
-            connectTimeoutMillis = 10_000
-            socketTimeoutMillis = 15_000
-        }
-        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-    }
+    private val http = youtubeClient(pool, networkGuard, policy)
+    // Preview sheets are static images. Keep them out of the extraction lock and the API call budget.
+    private val images = lazy { youtubeClient(pool, networkGuard, null) }
     private val searchHttp = lazy { auxiliaryClient(pool, searchPolicy, networkGuard) }
     private val feedHttp = lazy { auxiliaryClient(pool, feedPolicy, networkGuard) }
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
@@ -81,46 +81,38 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
 
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         require(maxHeight > 0)
-        val client = when (profile) {
-            visionOsDirect, visionOsHls -> "VISIONOS"
-            iosProducerHls, iosCombined -> "IOS_PRODUCER"
-            visionSabr -> "VISIONOS_SABR"
-            samsungDirect -> "TVHTML5_SAMSUNG"
-            else -> return Failure.UNSUPPORTED_PROFILE
-        }
+        val spec = specs[profile] ?: return Failure.UNSUPPORTED_PROFILE
         return withContext(Dispatchers.IO) {
             lock.withLock {
                 if (policy.limited()) return@withLock Failure.RATE_LIMITED
                 policy.begin()
                 val result = attempt {
-                    if (profile == visionOsHls) {
+                    if (spec.delivery == Delivery.VISION_MANIFEST) {
                         val body = playerDetails(videoId) ?: return@attempt Failure.NO_STREAM
                         return@attempt visionManifest(body, videoId)
                     }
                     val hints = ContentHints(
-                        wantVideo = profile != iosCombined,
-                        playbackClientOverrideId = client,
+                        wantVideo = spec.delivery != Delivery.COMBINED,
+                        playbackClientOverrideId = spec.client,
                         maxVideoHeight = maxHeight,
                     ).withStreamCapabilities(
-                        allowHls = profile == iosProducerHls,
-                        allowProgressive = profile == iosCombined,
-                        allowSabr = profile == visionSabr,
+                        allowHls = spec.delivery == Delivery.HLS,
+                        allowProgressive = spec.delivery == Delivery.COMBINED,
+                        allowSabr = spec.delivery == Delivery.SABR,
                     )
                     val stream = extractor.extract(videoId.value, hints, audioQuality = AudioQuality.HIGH)
                         ?: return@attempt Failure.NO_STREAM
-                    when (profile) {
-                        visionSabr -> stream.toSegmented(videoId, auxiliary.value)
-                        iosProducerHls -> stream.toHls(videoId)
-                        iosCombined -> stream.toCombined(videoId)
-                        else -> stream.toDirect(videoId, profile)
+                    when (spec.delivery) {
+                        Delivery.SABR -> stream.toSegmented(videoId, auxiliary.value)
+                        Delivery.HLS -> stream.toHls(videoId)
+                        Delivery.COMBINED -> stream.toCombined(videoId)
+                        Delivery.DIRECT, Delivery.VISION_MANIFEST -> stream.toDirect(videoId, profile)
                     }
                 }
                 if (policy.received429) Failure.RATE_LIMITED else result
             }
         }
     }
-
-    override suspend fun chapters(videoId: VideoId) = watchInfo(videoId)?.chapters.orEmpty()
 
     override suspend fun watchInfo(videoId: VideoId) = metadata {
         val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
@@ -150,7 +142,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
 
     override fun pauseForRateLimit(retryAfter: String?) = policy.pause(retryAfter)
 
-    override suspend fun audioTracks(videoId: VideoId) = details.get(videoId)?.audio.orEmpty()
+    override suspend fun audioTracks(videoId: VideoId) = details.get(videoId)?.audio
 
     override suspend fun captions(videoId: VideoId) = details.get(videoId)?.captions
 
@@ -165,12 +157,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
 
     override suspend fun storyboard(videoId: VideoId) = details.get(videoId)?.storyboard
 
-    private suspend fun loadSheet(url: String) = metadata(timeoutMs = 3500) {
-        http.prepareGet(url).execute { response ->
-            if (response.status.value != 200) return@execute null
-            response.bodyAsChannel().readBuffer(1_000_001L).readByteArray().takeIf { it.size in 1..1_000_000 }
-        }
-    }
+    private suspend fun loadSheet(url: String) = fetchImage(images.value, url)
 
     private suspend fun <T> metadata(timeoutMs: Long = 8_000, block: suspend () -> T?): T? = withContext(Dispatchers.IO) {
         lock.withLock {
@@ -195,6 +182,7 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
                 if (feedHttp.isInitialized()) feedHttp.value.close()
                 if (searchHttp.isInitialized()) searchHttp.value.close()
                 if (auxiliary.isInitialized()) auxiliary.value.close()
+                if (images.isInitialized()) images.value.close()
                 cipher.dispose()
             } finally {
                 tube.close()
@@ -223,12 +211,9 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
 }
 
 internal fun ExtractedStream.toDirect(id: VideoId, profile: ProfileId = YouTubeExtractor.visionOsDirect): Extraction {
-    val expected = when (profile) {
-        YouTubeExtractor.visionOsDirect -> "VISIONOS__nopo"
-        YouTubeExtractor.samsungDirect -> "TVHTML5_SAMSUNG__nopo"
-        else -> return Failure.UNSUPPORTED_PROFILE
-    }
-    if (profileId != expected) return Failure.PROFILE_MISMATCH
+    val spec = YouTubeExtractor.specs[profile]?.takeIf { it.delivery == YouTubeExtractor.Delivery.DIRECT }
+        ?: return Failure.UNSUPPORTED_PROFILE
+    if (profileId != spec.libraryProfile) return Failure.PROFILE_MISMATCH
     val video = videoUrl
     val height = videoHeight
     if (videoId != id.value || video.isNullOrBlank() || audioUrl.isBlank() ||
@@ -248,7 +233,7 @@ internal fun ExtractedStream.toDirect(id: VideoId, profile: ProfileId = YouTubeE
 }
 
 internal fun ExtractedStream.toHls(id: VideoId): Extraction {
-    if (profileId != "IOS_PRODUCER__nopo") return Failure.PROFILE_MISMATCH
+    if (profileId != YouTubeExtractor.specs.getValue(YouTubeExtractor.iosProducerHls).libraryProfile) return Failure.PROFILE_MISMATCH
     if (videoId != id.value || !mimeType.equals("application/x-mpegURL", ignoreCase = true) ||
         !audioUrl.startsWith("https://") || audioUrl != videoUrl
     ) return Failure.NO_STREAM
@@ -257,7 +242,7 @@ internal fun ExtractedStream.toHls(id: VideoId): Extraction {
 
 // iOS itag 18 carries both audio and video in the URL returned as the audio selection.
 internal fun ExtractedStream.toCombined(id: VideoId): Extraction {
-    if (profileId != "IOS_PRODUCER__nopo") return Failure.PROFILE_MISMATCH
+    if (profileId != YouTubeExtractor.specs.getValue(YouTubeExtractor.iosCombined).libraryProfile) return Failure.PROFILE_MISMATCH
     val url = audioUrl.toHttpUrlOrNull() ?: return Failure.NO_STREAM
     if (videoId != id.value || itag != 18 || mimeType?.substringBefore(';') != "video/mp4" ||
         !url.isHttps || url.port != 443 || !url.host.endsWith(".googlevideo.com") ||

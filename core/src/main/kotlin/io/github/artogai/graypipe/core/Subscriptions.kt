@@ -150,20 +150,35 @@ class SubscriptionRefresh(
     private suspend fun checkChannel(sub: Subscription, seed: List<SearchVideo>): SearchFailure? {
         val result = try {
             source.load(sub, seed)
-        } catch (e: SearchFailure) {
-            if (e.problem == SearchProblem.RATE_LIMIT) return e
-            val delay = (5L shl sub.failures.coerceAtMost(6)) * MINUTE
-            store.save(sub.copy(failures = sub.failures + 1, next = clock() + delay), null)
-            return e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = e as? SearchFailure ?: SearchFailure(SearchProblem.FORMAT)
+            if (failure.problem != SearchProblem.RATE_LIMIT) backOff(sub)
+            return failure
         }
         val now = clock()
         val times = result.videos.map { it.published }
         val latest = maxOf(sub.latest, times.maxOrNull() ?: 0)
-        store.save(sub.copy(
-            checked = now, latest = latest, failures = 0,
-            next = now + interval(times + listOfNotNull(latest.takeIf { it > 0 }), now),
-            reconciled = if (result.reconciled) now else sub.reconciled,
-        ), result)
+        try {
+            store.save(sub.copy(
+                checked = now, latest = latest, failures = 0,
+                next = now + interval(times + listOfNotNull(latest.takeIf { it > 0 }), now),
+                reconciled = if (result.reconciled) now else sub.reconciled,
+            ), result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A result the store rejects must not block this channel on every later pass.
+            // A store that cannot record the failure either surfaces the original error.
+            try { backOff(sub) } catch (_: Exception) { throw e }
+            return SearchFailure(SearchProblem.FORMAT)
+        }
         return null
+    }
+
+    private suspend fun backOff(sub: Subscription) {
+        val delay = (5L shl sub.failures.coerceAtMost(6)) * MINUTE
+        store.save(sub.copy(failures = sub.failures + 1, next = clock() + delay), null)
     }
 }

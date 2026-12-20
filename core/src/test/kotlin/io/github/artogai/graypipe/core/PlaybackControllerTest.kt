@@ -1,0 +1,279 @@
+package io.github.artogai.graypipe.core
+
+import kotlin.test.*
+import kotlin.time.Instant
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaybackControllerTest {
+    private val video = VideoId("a1234567890")
+    private val a = ProfileId("a")
+    private val b = ProfileId("b")
+    private val c = ProfileId("c")
+    private val future = Instant.DISTANT_FUTURE
+
+    private class FakePlayer(
+        val source: Extraction.Source, val audio: AudioTrack?, val start: PlayerStart, val events: PlayerEvents,
+    ) : PlayerHandle {
+        override var positionMs = start.positionMs
+        override var playWhenReady = start.playWhenReady
+        override var muted = start.muted
+        override var live = false
+        override var durationMs = 600_000L
+        override var expectsProgress = false
+        override var buffering = false
+        override val bufferedMs = 0L
+        var released = false
+        val switches = mutableListOf<Extraction.Source>()
+        override fun constrain(height: Int?, autoHeight: Int) = check(!released)
+        override fun switchTo(source: Extraction.Source, audio: AudioTrack?) {
+            check(!released) { "Switched a released player" }
+            switches += source
+        }
+        override fun release() { released = true }
+    }
+
+    private class FakeCatalog : VideoCatalog {
+        var extractor: suspend (ProfileId, Int) -> Extraction = { _, _ -> Extraction.Failure.NO_STREAM }
+        var tracks: List<AudioTrack>? = emptyList()
+        val extractions = mutableListOf<Pair<ProfileId, Int>>()
+        var invalidations = 0
+        var discards = 0
+        val pauses = mutableListOf<String?>()
+        override val search: SearchProvider get() = error("unused")
+        override val subscriptions: ChannelSource get() = error("unused")
+        override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
+            extractions += profile to maxHeight
+            return extractor(profile, maxHeight)
+        }
+        override suspend fun watchInfo(videoId: VideoId): WatchInfo? = null
+        override suspend fun audioTracks(videoId: VideoId) = tracks
+        override suspend fun captions(videoId: VideoId): List<CaptionTrack>? = emptyList()
+        override suspend fun storyboard(videoId: VideoId): Storyboard? = null
+        override suspend fun invalidateDetails(videoId: VideoId) { invalidations++ }
+        override suspend fun discardIdleConnections() { discards++ }
+        override fun pauseForRateLimit(retryAfter: String?) { pauses += retryAfter }
+    }
+
+    private class FakeNetwork : NetworkMonitor {
+        var online = true
+        var id = Any()
+        var connection = CompletableDeferred<Boolean>()
+        override fun online() = online
+        override fun current(): Any? = id.takeIf { online }
+        override suspend fun awaitConnection() = connection.await()
+    }
+
+    private val catalog = FakeCatalog()
+    private val network = FakeNetwork()
+    private val players = mutableListOf<FakePlayer>()
+    private val notices = mutableListOf<PlaybackNotice>()
+
+    private fun direct(profile: ProfileId, height: Int = 1080) = Extraction.Direct(
+        video, profile, "video$height", "audio", emptyMap(), height, listOf(1080, 720, 480), null,
+    )
+
+    private fun hls(profile: ProfileId) = Extraction.Hls(video, profile, "manifest", emptyMap(), null)
+
+    private fun track(id: String) = AudioTrack(id, id, "audio-$id", null, emptyMap(), future)
+
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    // Unlike backgroundScope, this work counts for advanceUntilIdle.
+    private fun test(body: suspend TestScope.() -> Unit) = runTest {
+        try { body() } finally { scopes.forEach { it.cancel() } }
+    }
+
+    private fun TestScope.controller(profiles: List<ProfileId> = listOf(a, b, c)) = PlaybackController(
+        catalog,
+        { source, audio, start, events -> FakePlayer(source, audio, start, events).also { players += it } },
+        PlaybackSettings(profiles),
+        CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()).also { scopes += it },
+        network,
+        elapsed = { testScheduler.currentTime },
+        now = { Instant.fromEpochMilliseconds(0) },
+        notify = { notices += it },
+    )
+
+    @Test
+    fun lateQualityResultCannotTouchTheReplacementPlayer() = test {
+        val slow = CompletableDeferred<Unit>()
+        catalog.extractor = { profile, height ->
+            if (height == 480) slow.await()
+            direct(profile, height)
+        }
+        catalog.tracks = listOf(track("ru"))
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        assertEquals(listOf("ru"), playback.audioTracks()?.map { it.id })
+        playback.selectAudio("ru")
+        val dubbed = players.last()
+        assertEquals("ru", dubbed.audio?.id)
+        playback.quality(480)
+        runCurrent()
+        dubbed.events.failed(PlaybackProblem.DECODER, "DECODER")
+        val original = players.last()
+        assertNotSame(dubbed, original)
+        assertNull(original.audio)
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(dubbed.switches.isEmpty())
+        assertTrue(original.switches.isEmpty())
+        assertSame(original.source, playback.source)
+        assertNull(playback.state.value.height)
+        assertEquals(listOf(PlaybackNotice.AUDIO_FALLBACK), notices)
+    }
+
+    @Test
+    fun qualityChangeSwapsMediaOnTheSamePlayer() = test {
+        catalog.extractor = { profile, height -> direct(profile, height) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        playback.quality(720)
+        advanceUntilIdle()
+        val player = players.single()
+        assertEquals(720, (player.switches.single() as Extraction.Direct).height)
+        assertEquals(720, playback.state.value.height)
+        assertEquals(720, playback.snapshot()?.height)
+    }
+
+    @Test
+    fun slowRefreshAfterAccessFailureFallsBackToTheNextProfile() = test {
+        var refreshing = false
+        catalog.extractor = { profile, _ ->
+            if (profile == a && refreshing) awaitCancellation()
+            direct(profile)
+        }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        refreshing = true
+        players.single().positionMs = 42_000
+        players.single().events.failed(PlaybackProblem.ACCESS, "HTTP 403", 403)
+        assertTrue(players.single().released)
+        assertEquals(PlaybackState(video = video, page = players.single().source), playback.state.value.copy(player = null))
+        advanceTimeBy(7_999)
+        assertEquals(1, players.size)
+        advanceUntilIdle()
+        assertEquals(listOf(a, a, b), catalog.extractions.map { it.first })
+        assertEquals(1, catalog.invalidations)
+        assertEquals(b, players.last().source.profile)
+        assertEquals(42_000, players.last().start.positionMs)
+        assertSame(players.last(), playback.state.value.player)
+    }
+
+    @Test
+    fun waitsForTheNetworkBeforeResolving() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        network.online = false
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        assertTrue(playback.state.value.waitingForNetwork)
+        assertTrue(catalog.extractions.isEmpty())
+        network.online = true
+        network.connection.complete(true)
+        runCurrent()
+        assertFalse(playback.state.value.waitingForNetwork)
+        assertEquals(1, catalog.discards)
+        assertEquals(1, players.size)
+    }
+
+    @Test
+    fun stallWatchdogRunsOnlyWhilePlaybackShouldAdvance() = test {
+        catalog.extractor = { profile, _ -> hls(profile) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        val paused = players.single()
+        advanceTimeBy(60_000)
+        assertEquals(1, players.size)
+        paused.expectsProgress = true
+        paused.events.stateChanged()
+        advanceTimeBy(14_000)
+        runCurrent()
+        assertEquals(1, players.size)
+        // Progress at 74 s is observed on the next one-second check, so the stall ends at 90 s.
+        paused.positionMs = 1_000
+        advanceTimeBy(14_900)
+        assertFalse(paused.released)
+        advanceTimeBy(1_200)
+        assertTrue(paused.released)
+        assertEquals(listOf(a, a), catalog.extractions.map { it.first })
+        assertEquals(0, catalog.invalidations)
+    }
+
+    @Test
+    fun rateLimitStopsRecoveryAndPausesTheApi() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        players.single().events.failed(PlaybackProblem.RATE_LIMIT, "HTTP 429", 429, "120")
+        advanceUntilIdle()
+        assertEquals(listOf<String?>("120"), catalog.pauses)
+        val failure = assertNotNull(playback.state.value.failure)
+        assertEquals(PlaybackFailure.Kind.RATE_LIMITED, failure.kind)
+        assertFalse(failure.retryable)
+        assertEquals(1, catalog.extractions.size)
+        assertNull(playback.state.value.player)
+    }
+
+    @Test
+    fun resolutionFailuresBecomeTypedFailures() = test {
+        for ((result, kind) in listOf(
+            Extraction.Failure.RESTRICTED to PlaybackFailure.Kind.RESTRICTED,
+            Extraction.Failure.NO_STREAM to PlaybackFailure.Kind.UNAVAILABLE,
+        )) {
+            catalog.extractor = { _, _ -> result }
+            val playback = controller(listOf(a))
+            playback.select(video)
+            advanceUntilIdle()
+            assertEquals(kind, playback.state.value.failure?.kind)
+        }
+    }
+
+    @Test
+    fun restoreKeepsTheSavedProfileOrderAndPosition() = test {
+        catalog.extractor = { profile, _ -> if (profile == b) direct(profile) else Extraction.Failure.NO_STREAM }
+        val playback = controller()
+        playback.restore(PlaybackSnapshot(video, 7_000, false, 720, true, 1.5f, null, listOf(b, a, c), b, b))
+        runCurrent()
+        assertEquals(listOf(b to 720), catalog.extractions)
+        val player = players.single()
+        assertEquals(PlayerStart(7_000, false, 1.5f, true, 720, 1080), player.start)
+        val saved = assertNotNull(playback.snapshot())
+        assertEquals(listOf(b, a, c), saved.profiles)
+        assertEquals(b, saved.startAt)
+        assertEquals(b, saved.refreshed)
+        assertEquals(1.5f, saved.speed)
+    }
+
+    @Test
+    fun audioLookupFailureIsDistinctFromNoAlternatives() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        catalog.tracks = null
+        assertNull(playback.audioTracks())
+        catalog.tracks = emptyList()
+        assertEquals(emptyList(), playback.audioTracks())
+    }
+
+    @Test
+    fun closingTheVideoCancelsPendingWork() = test {
+        catalog.extractor = { _, _ -> awaitCancellation() }
+        val playback = controller()
+        playback.select(video)
+        runCurrent()
+        playback.select(null)
+        advanceUntilIdle()
+        assertEquals(PlaybackState(), playback.state.value)
+        assertTrue(players.isEmpty())
+        assertNull(playback.snapshot())
+    }
+}

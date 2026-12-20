@@ -12,6 +12,7 @@
     <string name="auto_quality">Auto</string>
     <string name="audio_default">Prefer original</string>
     <string name="no_audio_options">No other audio tracks available</string>
+    <string name="audio_tracks_failed">Couldn’t load audio tracks. Try again later.</string>
     <string name="switch_failed">Couldn’t load this option. Current playback continues.</string>
     <string name="speed">Playback speed</string>
     <string name="audio_fallback">Playback interrupted. Trying original audio.</string>

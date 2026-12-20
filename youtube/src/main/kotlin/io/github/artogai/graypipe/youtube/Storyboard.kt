@@ -3,9 +3,33 @@ package io.github.artogai.graypipe.youtube
 import io.github.artogai.graypipe.core.PreviewGrid
 import io.github.artogai.graypipe.core.Storyboard
 import io.github.artogai.graypipe.core.VideoId
+import io.ktor.client.HttpClient
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readBuffer
+import kotlinx.coroutines.*
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.math.abs
+
+/** Download one preview sheet. Missing, oversized or slow images yield null. */
+internal suspend fun fetchImage(http: HttpClient, url: String, maxBytes: Int = 1_000_000, timeoutMs: Long = 3_500) =
+    withContext(Dispatchers.IO) {
+        try {
+            withTimeoutOrNull(timeoutMs) {
+                http.prepareGet(url).execute { response ->
+                    if (response.status.value != 200) return@execute null
+                    response.bodyAsChannel().readBuffer(maxBytes + 1L).readByteArray().takeIf { it.size in 1..maxBytes }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
 
 internal fun parseStoryboard(
     root: JsonObject,

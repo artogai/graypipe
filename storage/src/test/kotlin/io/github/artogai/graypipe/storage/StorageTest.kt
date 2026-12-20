@@ -216,4 +216,29 @@ class StorageTest {
             assertTrue(sub.due(sub.next, false))
         }
     }
+
+    @Test
+    fun videoListedByTwoChannelsKeepsEachCopy() = runBlocking {
+        val db = open()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf(a, b))
+            val subs = store.channels.first().associateBy { it.channel.id }.mapValues { it.value.copy(checked = now) }
+            val shared = video(a, now - DAY, "collab")
+            store.save(subs.getValue("a"), ChannelUpdate(a, listOf(shared), false))
+            val listed = Publication(shared.video.copy(author = b.title, channel = b), now - 2 * DAY, exact = false)
+            store.save(subs.getValue("b"), ChannelUpdate(b, listOf(listed), true))
+            val feed = store.videos.first().single()
+            assertEquals(now - DAY, feed.published)
+            assertTrue(feed.exact)
+            assertEquals("a", feed.video.channel?.id)
+            store.unfollow("b")
+            assertEquals(now - DAY, store.videos.first().single().published)
+            store.follow(listOf(b))
+            val again = store.channels.first().single { it.channel.id == "b" }.copy(checked = now)
+            store.save(again, ChannelUpdate(b, listOf(listed), true))
+            store.unfollow("a")
+            assertEquals("b", store.videos.first().single().video.channel?.id)
+        } finally { db.close() }
+    }
 }

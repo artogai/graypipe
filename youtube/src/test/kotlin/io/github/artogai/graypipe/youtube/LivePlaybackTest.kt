@@ -151,7 +151,7 @@ class LivePlaybackTest : LiveChecks() {
     fun alternateAudioIsReadable() = runBlocking {
         val extractor = YouTubeExtractor(budget)
         try {
-            val tracks = extractor.audioTracks(VideoId("0e3GPea1Tyg"))
+            val tracks = checkNotNull(extractor.audioTracks(VideoId("0e3GPea1Tyg")))
             println("Audio tracks: ${tracks.size}")
             check(tracks.size > 1)
             val track = tracks.firstOrNull { it.id.startsWith("ru.") } ?: tracks.first()

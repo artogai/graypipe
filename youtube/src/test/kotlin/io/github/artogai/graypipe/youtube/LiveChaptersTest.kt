@@ -12,7 +12,7 @@ class LiveChaptersTest : LiveChecks() {
         try {
             val id = VideoId("rfscVS0vtbw")
             // All three consumers share the same cached player response.
-            assertTrue(extractor.chapters(id).size > 1)
+            assertTrue(extractor.watchInfo(id)?.chapters.orEmpty().size > 1)
             val tracks = checkNotNull(extractor.captions(id))
             assertTrue(checkNotNull(tracks.first().load()).isNotEmpty())
             val board = checkNotNull(extractor.storyboard(id)).detail

@@ -24,6 +24,13 @@ android {
     }
     testBuildType = "ui"
     buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // A personal build installs over debug builds and keeps their data.
+            signingConfig = signingConfigs.getByName("debug")
+        }
         create("ui") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".uitest"
@@ -39,6 +46,10 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
 dependencies {

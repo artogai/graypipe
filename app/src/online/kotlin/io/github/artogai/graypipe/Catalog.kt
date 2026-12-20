@@ -1,13 +1,19 @@
 package io.github.artogai.graypipe
 
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import io.github.artogai.graypipe.core.NetworkMonitor
 import io.github.artogai.graypipe.core.VideoCatalog
 import io.github.artogai.graypipe.youtube.YouTubeExtractor
 
-internal val youtube: VideoCatalog by lazy { YouTubeExtractor() }
-internal val requiresNetwork = true
+/** Dependencies that differ between the online app and the offline UI test build. */
+internal object Flavor {
+    fun catalog(): VideoCatalog = YouTubeExtractor()
+    fun network(context: Context): NetworkMonitor =
+        AndroidNetwork(checkNotNull(context.getSystemService(ConnectivityManager::class.java)))
+}
 
 @UnstableApi
 internal fun progressiveDataSource(context: Context, http: DataSource.Factory, bytes: Long?): DataSource {

@@ -12,6 +12,11 @@ object YouTubeLink {
         return if (positionMs == null) base else "$base?t=${positionMs.coerceAtLeast(0) / 1000}"
     }
 
+    /** Shared text often wraps the link in a title or punctuation. Return the first recognized video. */
+    fun find(text: String): VideoId? = parse(text) ?: text.split(Regex("""\s+""")).firstNotNullOfOrNull { word ->
+        parse(word.trim { !it.isLetterOrDigit() && it != '/' && it != '_' && it != '-' })
+    }
+
     fun parse(input: String): VideoId? {
         val (host, target) = link.matchEntire(input.trim())?.destructured ?: return null
         val path = target.substringBefore('?').removeSuffix("/")

@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -28,13 +29,14 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 internal fun WatchScreen(
-    service: PlaybackService, mini: Boolean, browser: @Composable () -> Unit,
+    playback: PlaybackController, mini: Boolean, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val id = service.video ?: return@BoxWithConstraints
-    val player = service.player
-    val source = service.pageSource
+    val state by playback.state.collectAsState()
+    val id = state.video ?: return@BoxWithConstraints
+    val player = state.player.exo
+    val source = state.page
     // Configuration can lag a frame behind the window. Avoid resizing the paused video to stale insets.
     val landscape = maxWidth > maxHeight
     val full = !mini && (landscape || source == null)
@@ -67,7 +69,7 @@ internal fun WatchScreen(
                 }.background(MaterialTheme.colorScheme.surface)) {
                     Column {
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
-                        WatchDetails(source, service.watchInfo, service.infoLoaded, scroll, expanded,
+                        WatchDetails(source, state.watchInfo, state.infoLoaded, scroll, expanded,
                             { expanded = !expanded }, play, visit)
                     }
                 }
@@ -75,8 +77,8 @@ internal fun WatchScreen(
             if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
                 .graphicsLayer { alpha = ((motion.progress - .7f) / .3f).coerceIn(0f, 1f) }
                 .background(Color(0xff242428)))
-            PlaybackScreen(player, service.failure, service.waitingForNetwork, service.chapters, service.height,
-                viewport, mini || moving, source != null, controls, close, service::retry)
+            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height,
+                viewport, mini || moving, source != null, controls, close, playback::retry)
             if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
                 .graphicsLayer { alpha = ((motion.progress - .85f) / .15f).coerceIn(0f, 1f) }) {
                 MiniBar(player, source, expand, close)
@@ -182,19 +184,25 @@ private fun MiniBar(player: Player?, source: Extraction.Source?, expand: () -> U
             }
             Action(R.drawable.ic_clear, R.string.close_video, close)
         }
-        if (player != null) MiniProgress(player, Modifier.align(Alignment.BottomCenter))
+        if (player != null) MiniProgress(player, playing, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun MiniProgress(player: Player, modifier: Modifier) {
-    val progress by produceState(0f, player) {
-        while (true) {
-            value = if (player.duration > 0) (player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f) else 0f
+private fun MiniProgress(player: Player, playing: Boolean, modifier: Modifier) {
+    // Reading the tick only while drawing invalidates the draw phase, not composition.
+    var tick by remember(player) { mutableIntStateOf(0) }
+    LaunchedEffect(player, playing) {
+        tick++
+        while (playing) {
             delay(500)
+            tick++
         }
     }
-    Box(modifier.fillMaxWidth().height(2.dp).background(Color.DarkGray)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(MaterialTheme.colorScheme.primary))
-    }
+    val color = MaterialTheme.colorScheme.primary
+    Box(modifier.fillMaxWidth().height(2.dp).background(Color.DarkGray).drawBehind {
+        tick
+        val progress = if (player.duration > 0) (player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f) else 0f
+        drawRect(color, size = size.copy(width = size.width * progress))
+    })
 }

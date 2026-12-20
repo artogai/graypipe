@@ -34,9 +34,16 @@ class OrderedPlaybackResolver(
                 when (result) {
                     is Extraction.Source -> return result
                     is Failure -> {
-                        if (result == Failure.NETWORK && !retried && retryNetwork()) {
-                            retried = true
-                            continue
+                        if (result == Failure.NETWORK) {
+                            // Offline: every profile would fail the same way.
+                            if (!retryNetwork()) return result
+                            if (!retried) {
+                                retried = true
+                                continue
+                            }
+                            // Online and still failing: a server or client-specific problem.
+                            last = result
+                            break
                         }
                         if (!result.tryNextProfile()) return result
                         last = result

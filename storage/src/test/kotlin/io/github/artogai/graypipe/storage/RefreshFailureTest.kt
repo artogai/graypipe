@@ -65,6 +65,31 @@ class RefreshFailureTest {
     }
 
     @Test
+    fun unexpectedChannelErrorBacksOffWithoutAbortingThePass() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf(Channel("bad", "Bad"), Channel("good", "Good")))
+            val time = DAY * 1000
+            val calls = mutableListOf<String>()
+            val sync = SubscriptionRefresh(store, { sub, _ ->
+                calls += sub.channel.id
+                require(sub.channel.id != "bad") { "Malformed channel" }
+                ChannelUpdate(sub.channel, emptyList(), false)
+            }, { time }, parallelism = 1)
+            sync.refresh()
+            assertEquals(listOf("bad", "good"), calls)
+            val saved = store.channels.first().associateBy { it.channel.id }
+            assertEquals(1, saved.getValue("bad").failures)
+            assertTrue(saved.getValue("bad").next > time)
+            assertEquals(time, saved.getValue("good").checked)
+            sync.refresh(true)
+            assertEquals(listOf("bad", "good"), calls)
+            assertNull(sync.state.value)
+        } finally { db.close() }
+    }
+
+    @Test
     fun partialSuccessStopsQueueUntilExactServerDeadline() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
         try {

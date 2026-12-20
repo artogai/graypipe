@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 class StoryboardTest {
     private val base = "https://i.ytimg.com/sb/example/storyboard3_L\$L/\$N.jpg?source=test"
@@ -57,5 +58,22 @@ class StoryboardTest {
         assertNotNull(parseStoryboard(Json.parseToJsonElement(body).jsonObject, id) { null })
         assertNull(parseStoryboard(Json.parseToJsonElement(body).jsonObject, VideoId("A1234567890")) { null })
         assertNull(parseStoryboard(Json.parseToJsonElement("""{"videoDetails":$details}""").jsonObject, id) { null })
+    }
+
+    @Test
+    fun sheetDownloadsRejectMissingEmptyAndOversizedImages() = runBlocking {
+        val bodies = mapOf("/ok" to (200 to ByteArray(10)), "/missing" to (404 to ByteArray(10)),
+            "/huge" to (200 to ByteArray(21)), "/empty" to (200 to ByteArray(0)))
+        val http = youtubeClient(okhttp3.ConnectionPool(), null) { chain ->
+            val (code, body) = bodies.getValue(chain.request().url.encodedPath)
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(code).message("x").body(body.toResponseBody()).build()
+        }
+        try {
+            assertEquals(10, fetchImage(http, "https://i.ytimg.com/ok", maxBytes = 20)?.size)
+            for (path in listOf("missing", "huge", "empty")) {
+                assertNull(fetchImage(http, "https://i.ytimg.com/$path", maxBytes = 20), path)
+            }
+        } finally { http.close() }
     }
 }

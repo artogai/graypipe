@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "bb802a5e3748649993ecd28bdde8d06a",
+    "identityHash": "f01aeca6336e81f900b7d67a48d2fc2e",
     "entities": [
       {
         "tableName": "channels",
@@ -124,7 +124,7 @@
       },
       {
         "tableName": "videos",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`videoId` TEXT NOT NULL, `creator` TEXT NOT NULL, `title` TEXT NOT NULL, `thumbnail` TEXT, `duration` TEXT, `detailText` TEXT, `live` INTEGER NOT NULL, `published` INTEGER NOT NULL, `exact` INTEGER NOT NULL, PRIMARY KEY(`videoId`), FOREIGN KEY(`creator`) REFERENCES `channels`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`videoId` TEXT NOT NULL, `creator` TEXT NOT NULL, `title` TEXT NOT NULL, `thumbnail` TEXT, `duration` TEXT, `detailText` TEXT, `live` INTEGER NOT NULL, `published` INTEGER NOT NULL, `exact` INTEGER NOT NULL, PRIMARY KEY(`videoId`, `creator`), FOREIGN KEY(`creator`) REFERENCES `channels`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "videoId",
@@ -181,7 +181,8 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
-            "videoId"
+            "videoId",
+            "creator"
           ]
         },
         "indices": [
@@ -222,7 +223,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'bb802a5e3748649993ecd28bdde8d06a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f01aeca6336e81f900b7d67a48d2fc2e')"
     ]
   }
 }

@@ -7,8 +7,12 @@ import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal val requiresNetwork = false
-internal val youtube: VideoCatalog = LocalPlayback
+/** Dependencies that differ between the online app and the offline UI test build. */
+internal object Flavor {
+    fun catalog(): VideoCatalog = LocalPlayback
+    @Suppress("UNUSED_PARAMETER")
+    fun network(context: Context): NetworkMonitor = NetworkMonitor.AlwaysOnline
+}
 
 // Fail one media open, then let the test inspect the page before the replacement is ready.
 internal object LocalPlayback : VideoCatalog by OfflineCatalog("asset:///player.mp4") {

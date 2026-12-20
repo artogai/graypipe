@@ -14,13 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 class GrayPipeApp : Application(), SingletonImageLoader.Factory {
-    internal val avatars by lazy { AvatarStore(this) }
-
-    internal val subscriptions by lazy {
-        val database = Room.databaseBuilder<SubscriptionDatabase>(this, "subscriptions.db")
-            .setDriver(BundledSQLiteDriver()).build()
-        SubscriptionModel(RoomSubscriptions(database), avatars, this)
-    }
+    internal val graph by lazy { AppGraph(this) }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .diskCache {
@@ -29,13 +23,30 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
         }.build()
 }
 
+/** Application-wide dependencies. Activities and services read them through [graph]. */
+internal class AppGraph(app: Application) {
+    val catalog = Flavor.catalog()
+    val network = Flavor.network(app)
+    // Demotions apply across videos for the lifetime of the process.
+    val profileHistory = ProfileHistory()
+    val avatars = AvatarStore(app)
+    val subscriptions by lazy {
+        val database = Room.databaseBuilder<SubscriptionDatabase>(app, "subscriptions.db")
+            .setDriver(BundledSQLiteDriver()).build()
+        SubscriptionModel(RoomSubscriptions(database), catalog.subscriptions, avatars, app)
+    }
+}
+
+internal val Context.graph get() = (applicationContext as GrayPipeApp).graph
+
 internal class SubscriptionModel(
     private val store: SubscriptionStore,
+    source: ChannelSource,
     private val avatars: AvatarStore,
     private val app: Application,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val sync = SubscriptionRefresh(store, youtube.subscriptions)
+    private val sync = SubscriptionRefresh(store, source)
     val progress = sync.state
     val channels = store.channels.map { rows -> rows.map { it.channel } }.distinctUntilChanged()
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)

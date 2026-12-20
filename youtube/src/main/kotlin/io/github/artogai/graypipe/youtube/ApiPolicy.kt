@@ -5,6 +5,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import java.io.IOException
 import java.time.ZonedDateTime
@@ -90,7 +91,8 @@ internal class ApiPolicy(
     }
 }
 
-internal fun auxiliaryClient(pool: ConnectionPool, policy: ApiPolicy, networkGuard: Interceptor?) = HttpClient(OkHttp) {
+/** Shared transport settings. Each client adds its own throttling interceptor. */
+internal fun youtubeClient(pool: ConnectionPool, networkGuard: Interceptor?, interceptor: Interceptor?) = HttpClient(OkHttp) {
     followRedirects = false
     engine {
         config {
@@ -98,25 +100,29 @@ internal fun auxiliaryClient(pool: ConnectionPool, policy: ApiPolicy, networkGua
             retryOnConnectionFailure(false)
             followRedirects(false)
             followSslRedirects(false)
+            interceptor?.let { addInterceptor(it) }
             networkGuard?.let { addNetworkInterceptor(it) }
-            addInterceptor { chain ->
-                if (policy.limited()) throw ApiRateLimit()
-                val response = chain.proceed(chain.request())
-                if (response.code == 429) {
-                    policy.pause(response.header("Retry-After"))
-                    response.close()
-                    throw ApiRateLimit()
-                }
-                response
-            }
         }
     }
-    install(ContentNegotiation) { json() }
     install(HttpTimeout) {
         requestTimeoutMillis = 20_000
         connectTimeoutMillis = 10_000
         socketTimeoutMillis = 15_000
     }
+    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
 }
+
+// Library helpers and discovery do not pace requests. They honour and report rate limits only.
+internal fun auxiliaryClient(pool: ConnectionPool, policy: ApiPolicy, networkGuard: Interceptor?) =
+    youtubeClient(pool, networkGuard) { chain ->
+        if (policy.limited()) throw ApiRateLimit()
+        val response = chain.proceed(chain.request())
+        if (response.code == 429) {
+            policy.pause(response.header("Retry-After"))
+            response.close()
+            throw ApiRateLimit()
+        }
+        response
+    }
 
 internal class ApiRateLimit : IOException("API rate limited")

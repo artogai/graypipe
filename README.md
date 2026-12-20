@@ -102,3 +102,11 @@ Set `ANDROID_HOME` to the SDK directory, then run the debug build.
 ```
 
 Gradle writes the APK to `app/build/outputs/apk/debug/app-debug.apk`.
+
+For daily use, build the smaller optimized release. R8 removes unused code but keeps names, so stack traces stay readable. The release is signed with the local debug key, so it installs over a debug build and keeps its data.
+
+```sh
+./gradlew :app:assembleRelease
+```
+
+The release APK is written to `app/build/outputs/apk/release/app-release.apk`.

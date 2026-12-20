@@ -166,7 +166,15 @@ internal fun Home(state: BrowserState, model: SubscriptionModel, play: (VideoId)
 private fun FeedRows(rows: List<Publication>, state: BrowserState, progress: RefreshState?, play: (VideoId) -> Unit) {
     val scroll = state.homeScroll
     val scope = rememberCoroutineScope()
-    val now = remember(rows) { System.currentTimeMillis() }
+    val shown = remember(rows) {
+        val now = System.currentTimeMillis()
+        rows.map { item ->
+            val video = item.video
+            val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
+            video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }, age)
+                .joinToString(" · "))
+        }
+    }
     val atTop by remember { derivedStateOf { !scroll.canScrollBackward } }
     var head by remember { mutableStateOf(rows.firstOrNull()?.video?.id) }
     val newest = rows.firstOrNull()?.video?.id
@@ -186,12 +194,8 @@ private fun FeedRows(rows: List<Publication>, state: BrowserState, progress: Ref
                         else stringResource(R.string.loading_feed, progress.done, progress.total), color = Color.LightGray)
                 }
             }
-            items(rows, key = { it.video.key }) { item ->
-                val video = item.video
-                val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
-                val detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }, age)
-                    .joinToString(" · ")
-                VideoRow(video.copy(detail = detail), width, { play(video.id) }, state::visit, disk = true)
+            items(shown, key = { it.key }) { video ->
+                VideoRow(video, width, { play(video.id) }, state::visit, disk = true)
             }
         }
     }

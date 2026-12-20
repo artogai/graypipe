@@ -9,7 +9,8 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.utils.io.readBuffer
 import java.io.StringReader
-import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.*
 import kotlinx.io.readByteArray
@@ -102,6 +103,13 @@ internal fun datedUploads(rows: List<SearchVideo>, now: Long) = rows.mapIndexedN
     Publication(video, time - index, exact = false)
 }
 
+// Instant.parse accepts "+00:00" only from JDK 12. Older Android releases accept just "Z".
+private fun atomTime(text: String) = try {
+    OffsetDateTime.parse(text).toInstant().toEpochMilli()
+} catch (_: DateTimeParseException) {
+    null
+}
+
 private fun Element.child(name: String) = getElementsByTagName(name).item(0) as? Element
 private fun Element.value(name: String) = child(name)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -109,7 +117,9 @@ internal fun parseFeed(xml: String, channel: Channel): ChannelUpdate {
     require(!xml.contains("<!DOCTYPE", ignoreCase = true))
     val root = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         .parse(InputSource(StringReader(xml))).documentElement
-    require(root.tagName == "feed" && root.value("yt:channelId") == channel.id)
+    // The feed header may omit the "UC" prefix. Entries still carry the full ID.
+    val owner = root.value("yt:channelId")
+    require(root.tagName == "feed" && (owner == channel.id || "UC$owner" == channel.id))
     val author = channel.copy(title = root.child("author")?.value("name") ?: channel.title)
     val entries = root.getElementsByTagName("entry")
     val items = (0 until entries.length).mapNotNull { i ->
@@ -123,7 +133,7 @@ internal fun parseFeed(xml: String, channel: Channel): ChannelUpdate {
         val views = entry.child("media:statistics")?.getAttribute("views")?.toLongOrNull()
         val video = SearchVideo(VideoId(id), title, "https://i.ytimg.com/vi/$id/mqdefault.jpg",
             author.title, author, null, false, views?.let { "$it views" })
-        Publication(video, Instant.parse(date).toEpochMilli())
+        Publication(video, atomTime(date) ?: return@mapNotNull null)
     }
     return ChannelUpdate(author, items, false)
 }

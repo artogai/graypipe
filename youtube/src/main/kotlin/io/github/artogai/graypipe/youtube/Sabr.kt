@@ -10,7 +10,9 @@ import java.io.IOException
 import kotlinx.coroutines.flow.*
 
 internal fun ExtractedStream.toSegmented(id: VideoId, client: HttpClient): Extraction {
-    if (profileId != "VISIONOS_SABR__nopo") return Extraction.Failure.PROFILE_MISMATCH
+    if (profileId != YouTubeExtractor.specs.getValue(YouTubeExtractor.visionSabr).libraryProfile) {
+        return Extraction.Failure.PROFILE_MISMATCH
+    }
     val video = sabrVideoBootstrap ?: return Extraction.Failure.NO_STREAM
     val audio = sabrBootstrap ?: return Extraction.Failure.NO_STREAM
     val height = videoHeight ?: return Extraction.Failure.NO_STREAM

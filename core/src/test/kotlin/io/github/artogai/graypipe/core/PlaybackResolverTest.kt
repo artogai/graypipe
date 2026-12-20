@@ -93,11 +93,35 @@ class PlaybackResolverTest {
     }
 
     @Test
-    fun retriesNetworkOnlyOnceAndKeepsTheSameProfile() = runBlocking {
+    fun retriesNetworkOnceOnTheSameProfileThenAdvancesWhileOnline() = runBlocking {
         val r = OrderedPlaybackResolver(VideoExtractor { _, profile, _ ->
             calls += profile
             Failure.NETWORK
         }, listOf(first, backup), retryNetwork = { true })
+        assertEquals<Extraction>(Failure.NETWORK, r.resolve(video, 720))
+        assertEquals(listOf(first, first, backup), calls)
+    }
+
+    // A failed visitor lookup or a 5xx from one client must not hide the remaining profiles.
+    @Test
+    fun profileSpecificNetworkFailureFallsBackWhenTheConnectionIsReady() = runBlocking {
+        var checks = 0
+        val r = OrderedPlaybackResolver(VideoExtractor { _, profile, _ ->
+            calls += profile
+            if (profile == first) Failure.NETWORK else source(profile)
+        }, listOf(first, backup), retryNetwork = { checks++; true })
+        assertEquals(backup, assertIs<Extraction.Direct>(r.resolve(video, 720)).profile)
+        assertEquals(listOf(first, first, backup), calls)
+        assertEquals(2, checks)
+    }
+
+    @Test
+    fun networkFailureStopsWhenTheConnectionIsLost() = runBlocking {
+        var online = true
+        val r = OrderedPlaybackResolver(VideoExtractor { _, profile, _ ->
+            calls += profile
+            Failure.NETWORK
+        }, listOf(first, backup), retryNetwork = { online.also { online = false } })
         assertEquals<Extraction>(Failure.NETWORK, r.resolve(video, 720))
         assertEquals(listOf(first, first), calls)
     }

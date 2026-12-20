@@ -45,7 +45,7 @@ internal class BrowserState {
     }
 
     fun receive(link: String) {
-        if (YouTubeLink.parse(link) == null) {
+        if (YouTubeLink.find(link) == null) {
             channel = null
             results = null
             start(SearchFilter.ALL)

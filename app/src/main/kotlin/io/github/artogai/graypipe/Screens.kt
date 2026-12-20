@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.artogai.graypipe.core.Chapter
+import io.github.artogai.graypipe.core.PlaybackFailure
 import android.view.LayoutInflater
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -21,7 +22,7 @@ import androidx.media3.ui.PlayerView
 @UnstableApi
 @Composable
 internal fun PlaybackScreen(
-    player: ExoPlayer?, failure: String?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
+    player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?,
     modifier: Modifier, mini: Boolean, recovering: Boolean,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
@@ -36,16 +37,16 @@ internal fun PlaybackScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge, color = Color.White)
-                val reason = when (failure) {
-                    "RATE_LIMITED", "HTTP 429" -> stringResource(R.string.rate_limit)
-                    "ATTESTATION" -> stringResource(R.string.session_rejected)
-                    "RESTRICTED" -> stringResource(R.string.restricted)
-                    "DECODER" -> stringResource(R.string.decoder_failure)
-                    "NETWORK" -> stringResource(R.string.network_failure)
-                    else -> stringResource(R.string.unavailable, failure)
+                val reason = when (failure.kind) {
+                    PlaybackFailure.Kind.RATE_LIMITED -> stringResource(R.string.rate_limit)
+                    PlaybackFailure.Kind.ATTESTATION -> stringResource(R.string.session_rejected)
+                    PlaybackFailure.Kind.RESTRICTED -> stringResource(R.string.restricted)
+                    PlaybackFailure.Kind.DECODER -> stringResource(R.string.decoder_failure)
+                    PlaybackFailure.Kind.NETWORK -> stringResource(R.string.network_failure)
+                    PlaybackFailure.Kind.UNAVAILABLE -> stringResource(R.string.unavailable, failure.detail.orEmpty())
                 }
                 Text(reason, color = Color.LightGray)
-                if (failure != "RATE_LIMITED" && failure != "HTTP 429") {
+                if (failure.retryable) {
                     Button(onClick = retry) { Text(stringResource(R.string.retry)) }
                 }
                 TextButton(onClick = anotherLink) { Text(stringResource(R.string.back), color = Color.White) }

@@ -18,22 +18,27 @@ data class Following(
     val latest: Long = 0, val reconciled: Long = 0,
 )
 
-@Entity(tableName = "videos", indices = [Index("creator"), Index("published", "videoId")],
+// A collaboration can appear on several followed channels. Each channel keeps its own copy,
+// so unfollowing one of them leaves the others intact.
+@Entity(tableName = "videos", primaryKeys = ["videoId", "creator"], indices = [Index("creator"), Index("published", "videoId")],
     foreignKeys = [ForeignKey(entity = Creator::class, parentColumns = ["id"], childColumns = ["creator"], onDelete = ForeignKey.CASCADE)])
 data class Upload(
-    @PrimaryKey val videoId: String, val creator: String, val title: String, val thumbnail: String?,
+    val videoId: String, val creator: String, val title: String, val thumbnail: String?,
     val duration: String?, val detailText: String?, val live: Boolean, val published: Long, val exact: Boolean,
 )
 
-data class ChannelRow(@Embedded val author: Creator, @Embedded val sub: Following)
+data class SubscriptionRow(@Embedded val author: Creator, @Embedded val sub: Following)
 data class UploadRow(@Embedded val author: Creator, @Embedded val upload: Upload)
 
 @Dao
 interface FeedDao {
     @Query("SELECT * FROM channels JOIN subscriptions ON id = creator ORDER BY name COLLATE NOCASE, id")
-    fun subscriptions(): Flow<List<ChannelRow>>
+    fun subscriptions(): Flow<List<SubscriptionRow>>
 
-    @Query("SELECT * FROM videos JOIN channels ON creator = id ORDER BY published DESC, videoId DESC")
+    // Show each video once. Prefer an exact timestamp, then the first channel by ID.
+    @Query("""SELECT * FROM videos AS v JOIN channels ON v.creator = id WHERE NOT EXISTS (
+        SELECT 1 FROM videos AS o WHERE o.videoId = v.videoId AND (o.exact > v.exact OR (o.exact = v.exact AND o.creator < v.creator))
+    ) ORDER BY v.published DESC, v.videoId DESC""")
     fun feed(): Flow<List<UploadRow>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

@@ -18,6 +18,8 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
 import io.github.artogai.graypipe.core.Chapter
 import io.github.artogai.graypipe.core.Extraction
+import io.github.artogai.graypipe.core.PlaybackController
+import kotlinx.coroutines.*
 import java.util.Locale
 import androidx.media3.ui.R as MediaR
 
@@ -71,17 +73,15 @@ internal class PlayerControls(
     private val view: PlayerView,
     window: Window,
     private val player: androidx.media3.exoplayer.ExoPlayer,
-    private val sourceProvider: () -> Extraction.Source,
-    private val onQuality: (Int?) -> Unit,
+    private val playback: PlaybackController,
     provider: io.github.artogai.graypipe.core.StoryboardProvider,
-    subtitleState: SubtitleState,
-    onAudio: (PlayerMenu) -> Unit,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onFullscreen: () -> Unit,
-    onSpeed: (Float) -> Unit,
 ) : Player.Listener {
-    private val source get() = sourceProvider()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var audioMenu: Job? = null
+    private val source get() = checkNotNull(playback.source)
     private val live get() = (source as? Extraction.Hls)?.live == true || player.isCurrentMediaItemLive
     private val context = view.context
     private val mute = view.findViewById<android.widget.ImageButton>(R.id.mute)
@@ -91,7 +91,7 @@ internal class PlayerControls(
     private val footer = view.findViewById<PlayerFooter>(R.id.player_footer)
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
     private val menu = PlayerMenu(view)
-    private val subtitles = SubtitleControls(view, player, source.videoId, subtitleState, menu)
+    private val subtitles = SubtitleControls(view, player, source.videoId, playback.captions, menu)
     private val gestures = PlayerGestures(view, window, player)
     private var preferredHeight: Int? = null
     private var buffering = false
@@ -112,7 +112,7 @@ internal class PlayerControls(
             val options = mutableListOf(context.getString(R.string.audio_tracks))
             if (chapters.isNotEmpty()) options += context.getString(R.string.chapters)
             menu.show(R.string.more, options, -1) { index ->
-                if (index == 0) onAudio(menu) else showChapters()
+                if (index == 0) showAudio() else showChapters()
             }
         }
         view.findViewById<View>(R.id.live_edge).setOnClickListener {
@@ -143,7 +143,7 @@ internal class PlayerControls(
         }
         view.setFullscreenButtonClickListener { onFullscreen() }
         quality.setOnClickListener {
-            val heights = when (val source = sourceProvider()) {
+            val heights = when (val source = source) {
                 is Extraction.Combined -> listOf(player.videoFormat?.height ?: 360)
                 is Extraction.Segmented -> source.availableHeights + source.height
                 is Extraction.Direct -> source.availableHeights + source.height
@@ -155,14 +155,14 @@ internal class PlayerControls(
             }.filter { it > 0 }.distinct().sortedDescending()
             val options = listOf(context.getString(R.string.auto_quality)) + heights.map { "${it}p" }
             menu.show(R.string.quality, options, heights.indexOf(preferredHeight) + 1) {
-                onQuality(heights.getOrNull(it - 1))
+                playback.quality(heights.getOrNull(it - 1))
             }
         }
         mute.setOnClickListener { player.volume = if (player.volume == 0f) 1f else 0f }
         speed.setOnClickListener {
             val speeds = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
             menu.show(R.string.speed, speeds.map(::speedText), speeds.indexOf(player.playbackParameters.speed)) {
-                onSpeed(speeds[it])
+                playback.speed = speeds[it]
                 player.setPlaybackSpeed(speeds[it])
             }
         }
@@ -218,6 +218,25 @@ internal class PlayerControls(
         view.setExtraAdGroupMarkers(times, BooleanArray(times.size))
     }
 
+    private fun showAudio() {
+        if (audioMenu?.isActive == true) return
+        audioMenu = scope.launch {
+            val stillOpen = if (playback.audioReady) { { true } } else menu.loading(R.string.audio_tracks)
+            val tracks = playback.audioTracks()
+            if (!stillOpen()) return@launch
+            if (tracks == null || tracks.size < 2 && playback.audioId == null) {
+                menu.dismiss()
+                val text = if (tracks == null) R.string.audio_tracks_failed else R.string.no_audio_options
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val options = listOf(context.getString(R.string.audio_default)) + tracks.map { it.name }
+            menu.show(R.string.audio_tracks, options, tracks.indexOfFirst { it.id == playback.audioId } + 1) { i ->
+                playback.selectAudio(tracks.getOrNull(i - 1)?.id)
+            }
+        }
+    }
+
     private fun showChapters() {
         val items = chapters
         val selected = items.indexOfLast { it.startMs <= player.currentPosition }
@@ -260,6 +279,7 @@ internal class PlayerControls(
     private fun speedText(value: Float) = value.toString().removeSuffix(".0") + "×"
 
     fun release() {
+        scope.cancel()
         footer.livePlayer = null
         if (preview.isInitialized()) preview.value.release()
         subtitles.release()

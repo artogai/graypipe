@@ -52,6 +52,26 @@ class SubscriptionTest {
         assertFalse(relative.single().exact)
     }
 
+    // Since December 2026 the feed header omits the "UC" prefix while entries keep the full ID.
+    @Test
+    fun acceptsFeedHeaderWithoutTheChannelPrefix() {
+        val xml = feed().replaceFirst("<yt:channelId>${channel.id}", "<yt:channelId>${channel.id.removePrefix("UC")}")
+        assertEquals("abcdefghijk", parseFeed(xml, channel).videos.single().video.id.value)
+        assertFails { parseFeed(xml.replace("<yt:channelId>${channel.id.removePrefix("UC")}", "<yt:channelId>other"), channel) }
+    }
+
+    // Android 8-13 java.time rejects offsets in Instant.parse, and one bad entry must not drop the feed.
+    @Test
+    fun readsOffsetTimestampsAndSkipsOnlyMalformedEntries() {
+        val xml = feed()
+            .replace("2026-11-05T04:23:00+00:00", "2026-11-05T06:23:00+02:00")
+            .replace("</feed>", """<entry><yt:videoId>zyxwvutsrqp</yt:videoId><yt:channelId>${channel.id}</yt:channelId>
+                <title>Broken</title><published>yesterday</published></entry></feed>""")
+        val update = parseFeed(xml, channel)
+        assertEquals(listOf("abcdefghijk"), update.videos.map { it.video.id.value })
+        assertEquals(Instant.parse("2026-11-05T04:23:00Z").toEpochMilli(), update.videos.single().published)
+    }
+
     @Test
     fun reconcilesOnlyWhenNeededAndKeepsExactTimes() = runBlocking {
         val routes = mutableListOf<String>()

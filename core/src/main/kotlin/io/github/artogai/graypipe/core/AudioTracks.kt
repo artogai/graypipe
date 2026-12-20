@@ -13,5 +13,6 @@ class AudioTrack(
 )
 
 fun interface AudioTrackProvider {
-    suspend fun audioTracks(videoId: VideoId): List<AudioTrack>
+    /** Null when the lookup failed, empty when the video has no alternate audio. */
+    suspend fun audioTracks(videoId: VideoId): List<AudioTrack>?
 }

@@ -17,19 +17,12 @@ import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.*
 import androidx.media3.ui.R as MediaR
 
-/** Keep the selected text across player replacements for this video only. */
-internal class SubtitleState(val provider: CaptionProvider) {
-    var tracks: List<CaptionTrack>? = null
-    var selected: String? = null
-    var cues = emptyList<Caption>()
-}
-
 @UnstableApi
 internal class SubtitleControls(
     private val view: PlayerView,
     private val player: Player,
     private val videoId: VideoId,
-    private val state: SubtitleState,
+    private val state: CaptionState,
     private val menu: PlayerMenu,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -131,10 +124,11 @@ internal class SubtitleControls(
             shown = cue
             display.setCues(cue?.let { listOf(Cue.Builder().setText(it.text).build()) } ?: emptyList())
         }
-        if (state.cues.isNotEmpty() && player.isPlaying &&
-            lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
-        ) {
-            display.postDelayed(tick, 120)
+        if (player.isPlaying && lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) {
+            // Seeks and speed changes arrive as player events and reschedule this check.
+            val next = state.cues.nextChange(player.currentPosition) ?: return
+            val speed = player.playbackParameters.speed.coerceAtLeast(.1f)
+            display.postDelayed(tick, ((next - player.currentPosition) / speed).toLong().coerceIn(16, 1_000))
         }
     }
 

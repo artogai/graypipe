@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.first
 
 /** Keeps an existing refresh alive when the user switches apps. Never schedules work. */
 class FeedService : Service() {
-    private val model get() = (application as GrayPipeApp).subscriptions
+    private val model get() = graph.subscriptions
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onBind(intent: Intent?) = null
