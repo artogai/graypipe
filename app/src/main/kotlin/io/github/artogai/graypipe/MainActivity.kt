@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         pending = null
         if (state != null) service.restore(state)
         else shared?.let(YouTubeLink::parse)?.let { if (it != service.video) service.select(it) }
+        if (service.video == null) subscriptions.refresh()
         systemBars()
     }
 
@@ -95,13 +96,15 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     private fun select(id: VideoId?) {
         if (playback != null) shared = null
+        val returningHome = id == null && playback?.video != null && !browser.searching && browser.channel == null
         playback?.select(id)
+        if (returningHome) subscriptions.refresh()
         systemBars()
     }
 
     override fun onStart() {
         super.onStart()
-        subscriptions.start()
+        subscriptions.start(checkFeed = playback?.let { it.video == null } == true)
         systemBars()
     }
 

@@ -1,5 +1,6 @@
 package io.github.artogai.graypipe.core
 
+import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -18,8 +19,18 @@ data class Subscription(
     val latest: Long = 0,
     val reconciled: Long = 0,
 ) {
-    fun due(now: Long, manual: Boolean) = now >= next ||
-        (manual && failures == 0 && now >= checked + 5 * MINUTE)
+    fun due(now: Long, manual: Boolean): Boolean {
+        if (now >= next) return true
+        if (!manual || failures != 0) return false
+        val minutes = when ((next - checked) / MINUTE) {
+            15L -> 5
+            30L -> 10
+            60L -> 15
+            240L -> 30
+            else -> 60
+        }
+        return now >= checked + minutes * MINUTE
+    }
 }
 
 data class Publication(val video: SearchVideo, val published: Long, val exact: Boolean = true)
@@ -39,6 +50,8 @@ interface SubscriptionStore {
 }
 
 fun interface ChannelSource {
+    // Keep the last deadline available even after a short cooldown expires mid-batch.
+    fun rateLimitUntil(): Long = 0
     suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate
 }
 
@@ -64,9 +77,9 @@ class SubscriptionRefresh(
     private val source: ChannelSource,
     private val clock: () -> Long = System::currentTimeMillis,
     private val parallelism: Int = 3,
+    private val waitBetweenBatches: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val gate = Mutex()
-    private var manualAfter = 0L
     private var retryAfter = 0L
     private val progress = MutableStateFlow<RefreshState?>(null)
     val state = progress.asStateFlow()
@@ -75,9 +88,14 @@ class SubscriptionRefresh(
         if (!gate.tryLock()) return
         try {
             val start = clock()
+            val initialLimit = source.rateLimitUntil()
+            if (start < maxOf(retryAfter, initialLimit)) return
             store.prune(start - FEED_RETENTION)
-            if (start < retryAfter) return
-            val pending = store.channels.first().filter { it.due(start, manual && start >= manualAfter) }
+            val following = seeds.isNotEmpty()
+            val pending = store.channels.first().filter {
+                if (following) it.channel.id in seeds && it.checked == 0L && it.due(start, false)
+                else it.due(start, manual)
+            }
                 // Prefer new and frequently publishing channels. Preserve oldest-first order
                 // for checks overdue by a day so interrupted batches cannot starve quiet channels.
                 .sortedWith(compareBy<Subscription> {
@@ -87,35 +105,42 @@ class SubscriptionRefresh(
                         else -> it.next - it.checked
                     }
                 }.thenBy { it.next })
+                .take(if (manual || following) Int.MAX_VALUE else 100)
             if (pending.isEmpty()) return
             progress.value = RefreshState(0, pending.size)
-            val queue = pending.iterator()
             val lock = Mutex()
             var consecutive = 0
-            try {
+            var stop: SearchFailure? = null
+            for ((index, batch) in pending.chunked(50).withIndex()) {
+                if (index > 0) waitBetweenBatches(Random.nextLong(6000L, 12001L))
+                val queue = batch.iterator()
                 coroutineScope {
-                    repeat(parallelism.coerceIn(1, 3).coerceAtMost(pending.size)) {
+                    repeat(parallelism.coerceIn(1, 3).coerceAtMost(batch.size)) {
                         launch {
                             while (isActive) {
-                                val sub = lock.withLock { if (queue.hasNext()) queue.next() else null } ?: break
+                                val sub = lock.withLock {
+                                    if (stop != null || !queue.hasNext() || source.rateLimitUntil() > initialLimit) null
+                                    else queue.next()
+                                } ?: break
                                 val failure = checkChannel(sub, seeds[sub.channel.id].orEmpty())
                                 lock.withLock {
                                     val p = checkNotNull(progress.value)
                                     progress.value = p.copy(done = p.done + 1,
                                         errors = p.errors + if (failure == null) 0 else 1)
                                     consecutive = if (failure == null) 0 else consecutive + 1
-                                    if (failure != null && (failure.problem == SearchProblem.RATE_LIMIT || consecutive >= 6))
-                                        throw failure
+                                    if (failure != null && (failure.problem == SearchProblem.RATE_LIMIT || consecutive >= 6)) {
+                                        stop = failure
+                                        if (source.rateLimitUntil() <= initialLimit) retryAfter = clock() + MINUTE
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } catch (e: SearchFailure) {
-                retryAfter = clock() + MINUTE
-                throw e
+                // Let in-flight responses reach storage before ending the pass.
+                if (source.rateLimitUntil() > initialLimit) throw SearchFailure(SearchProblem.RATE_LIMIT)
+                stop?.let { throw it }
             }
-            manualAfter = clock() + 5 * MINUTE
         } finally {
             progress.value = null
             gate.unlock()
@@ -126,6 +151,7 @@ class SubscriptionRefresh(
         val result = try {
             source.load(sub, seed)
         } catch (e: SearchFailure) {
+            if (e.problem == SearchProblem.RATE_LIMIT) return e
             val delay = (5L shl sub.failures.coerceAtMost(6)) * MINUTE
             store.save(sub.copy(failures = sub.failures + 1, next = clock() + delay), null)
             return e

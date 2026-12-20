@@ -79,4 +79,23 @@ class ApiPolicyTest {
         clock += 15000
         assertFalse(policy.limited())
     }
+
+    @Test
+    fun onlyExplicitRetryAfterBlocksOtherComponents() {
+        val shared = java.util.concurrent.atomic.AtomicLong()
+        val feed = ApiPolicy({ clock }, sharedDeadline = shared)
+        val playback = ApiPolicy({ clock }, sharedDeadline = shared)
+        playback.begin()
+        feed.pause(null)
+        playback.reserve()
+        assertFalse(playback.limited())
+        assertTrue(feed.limited())
+        feed.pause("15")
+        assertFailsWith<IOException> { playback.reserve() }
+        clock = 15000
+        playback.reserve()
+        assertTrue(feed.limited())
+        clock = 60000
+        assertFalse(feed.limited())
+    }
 }

@@ -7,7 +7,7 @@ You can also paste a YouTube video link in the search field and tap **Play video
 
 ## Subscriptions
 
-Open a channel and tap **Subscribe**. Tap **Subscribed** to remove it. On the home screen, tap **Subscriptions** to filter and open your channels. Swipe left on a channel to unsubscribe with confirmation. Pull down to update the feed while keeping the current list available. Tap **New videos** to jump to recent uploads.
+Open a channel and tap **Subscribe**. Tap **Subscribed** to remove it. On the home screen, tap **Subscriptions** to filter and open your channels. Swipe left on a channel to unsubscribe with confirmation. Automatic refresh checks up to 100 channels at a time. Pull down to check all eligible channels while keeping the current list available. Depending on channel activity, manual checks are available 5–60 minutes after the last successful check. Tap **New videos** to jump to recent uploads.
 
 Use **⋮** on the home screen to import a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data.
 

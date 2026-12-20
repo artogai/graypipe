@@ -27,33 +27,67 @@ class RefreshFailureTest {
             }, { now }, parallelism = 1)
             sync.refresh()
             val initial = store.videos.first()
-            now += 6 * MINUTE
+            now += 10 * MINUTE
             assertFailsWith<SearchFailure> { sync.refresh(true) }
             sync.refresh(true)
             assertEquals(3, attempts)
             assertEquals(initial, store.videos.first())
-            assertEquals(1, store.channels.first().sumOf { it.failures })
+            assertEquals(0, store.channels.first().sumOf { it.failures })
             assertNull(sync.state.value)
         } finally { db.close() }
     }
 
     @Test
-    fun rateLimitCancelsConcurrentRequestsAndStopsQueue() = runBlocking {
+    fun rateLimitDrainsConcurrentRequestsAndStopsQueue() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
         try {
             val store = RoomSubscriptions(db)
             store.follow((1..20).map { Channel("id$it", "Channel $it") })
             var started = 0
-            var cancelled = 0
-            val sync = SubscriptionRefresh(store, { _, _ ->
-                if (++started == 3) throw SearchFailure(SearchProblem.RATE_LIMIT)
-                try { awaitCancellation() } finally { cancelled++ }
+            val limited = CompletableDeferred<Unit>()
+            val sync = SubscriptionRefresh(store, { sub, _ ->
+                if (++started == 3) {
+                    limited.complete(Unit)
+                    throw SearchFailure(SearchProblem.RATE_LIMIT)
+                }
+                limited.await()
+                val c = sub.channel
+                val video = SearchVideo(VideoId(c.id), c.title, null, c.title, c, null, false, null)
+                ChannelUpdate(c, listOf(Publication(video, DAY * 1000)), false)
             }, { DAY * 1000 })
             withTimeout(5000) { assertFailsWith<SearchFailure> { sync.refresh() } }
             sync.refresh(true)
             assertEquals(3, started)
-            assertEquals(2, cancelled)
+            assertEquals(2, store.videos.first().size)
+            assertEquals(2, store.channels.first().count { it.checked != 0L })
             assertNull(sync.state.value)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun partialSuccessStopsQueueUntilExactServerDeadline() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf(Channel("a", "a"), Channel("b", "b")))
+            var time = DAY * 1000
+            var requests = 0
+            val source = object : ChannelSource {
+                var until = 0L
+                override fun rateLimitUntil() = until
+                override suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate {
+                    if (++requests == 1) until = time + 15000
+                    return ChannelUpdate(subscription.channel, emptyList(), false)
+                }
+            }
+            val sync = SubscriptionRefresh(store, source, { time }, parallelism = 1)
+            assertFailsWith<SearchFailure> { sync.refresh() }
+            time += 14999
+            sync.refresh(true)
+            assertEquals(1, requests)
+            time++
+            sync.refresh()
+            assertEquals(2, requests)
         } finally { db.close() }
     }
 }

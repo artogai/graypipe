@@ -12,8 +12,6 @@ import java.io.StringReader
 import java.time.Instant
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.io.readByteArray
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
@@ -22,16 +20,11 @@ internal val youtubeChannelId = Regex("UC[A-Za-z0-9_-]{22}")
 
 internal class YouTubeFeed(private val http: HttpClient, private val policy: ApiPolicy) : ChannelSource {
     private val web = InnerTube(http).apply { locale = YouTubeLocale("US", "en") }
-    private val gate = Mutex()
-    private var last = 0L
+    override fun rateLimitUntil() = policy.rateLimitUntil()
     fun close() = web.close()
 
     private suspend fun <T> fetch(block: suspend () -> T): T {
-        gate.withLock {
-            delay((last + 350 - System.nanoTime() / 1_000_000).coerceIn(0L, 350L))
-            if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
-            last = System.nanoTime() / 1_000_000
-        }
+        if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
         return try {
             withTimeout(8_000) { block() }
         } catch (e: Exception) {
@@ -46,6 +39,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
             val channel = subscription.channel
             require(youtubeChannelId.matches(channel.id))
             val now = System.currentTimeMillis()
+            val initialLimit = rateLimitUntil()
             val rss = try {
                 fetch {
                     http.prepareGet("https://www.youtube.com/feeds/videos.xml") {
@@ -60,6 +54,9 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
             } catch (e: SearchFailure) {
                 if (e.problem == SearchProblem.RATE_LIMIT) throw e
                 null
+            }
+            if (rateLimitUntil() > initialLimit) {
+                return@withContext rss ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
             }
             val author = rss?.channel ?: channel
             val changed = rss == null || rss.videos.any { it.published > subscription.latest }
@@ -77,7 +74,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
                     ChannelUpdate(owner, datedUploads(videos, now), true)
                 }
             } catch (e: SearchFailure) {
-                if (rss == null || e.problem == SearchProblem.RATE_LIMIT) throw e
+                if (rss == null) throw e
                 return@withContext rss
             }
             val exact = rss?.videos.orEmpty().associateBy { it.video.id }

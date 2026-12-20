@@ -10,6 +10,7 @@ import java.io.IOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -17,6 +18,7 @@ import okhttp3.Response
 internal class ApiPolicy(
     private val now: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val sharedDeadline: AtomicLong = AtomicLong(),
 ) : Interceptor {
     private var nextStart = 0L
     private var blockedUntil = 0L
@@ -31,7 +33,9 @@ internal class ApiPolicy(
     }
 
     @Synchronized
-    fun limited() = now() < blockedUntil
+    fun rateLimitUntil() = maxOf(blockedUntil, sharedDeadline.get())
+
+    fun limited() = now() < rateLimitUntil()
 
     @Synchronized
     internal fun reserve() {
@@ -46,6 +50,7 @@ internal class ApiPolicy(
                 throw IOException("API request interrupted", e)
             }
         }
+        if (limited()) throw IOException("API request paused")
         nextStart = now() + 250
     }
 
@@ -61,11 +66,15 @@ internal class ApiPolicy(
                 ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME)
                     .toInstant().toEpochMilli()
             } catch (_: DateTimeParseException) {
-                time + 60_000
+                null
             }
-            else -> time + 60_000
+            else -> null
         }
-        blockedUntil = maxOf(blockedUntil, deadline, time + 1000)
+        if (deadline == null) {
+            blockedUntil = maxOf(blockedUntil, time + 60_000)
+        } else {
+            sharedDeadline.updateAndGet { maxOf(it, deadline, time + 1000) }
+        }
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {

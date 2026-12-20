@@ -90,4 +90,39 @@ class SubscriptionTest {
             client.close()
         }
     }
+
+    @Test
+    fun preservesRssWhenRateLimitedDuringEitherRequest() = runBlocking {
+        for (limitOn in 1..2) {
+            val policy = ApiPolicy()
+            var requests = 0
+            val client = HttpClient(OkHttp) {
+                engine {
+                    config {
+                        addInterceptor { chain ->
+                            if (++requests == limitOn) policy.pause("30")
+                            val rss = requests == 1
+                            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                                .code(if (rss) 200 else 429).message("test")
+                                .body((if (rss) feed() else "").toResponseBody()).build()
+                        }
+                    }
+                }
+                install(ContentNegotiation) { json() }
+            }
+            val source = YouTubeFeed(client, policy)
+            try {
+                val sub = Subscription(channel, 1)
+                val update = source.load(sub, emptyList())
+                assertFalse(update.reconciled)
+                assertEquals("News & views", update.videos.single().video.title)
+                assertEquals(SearchProblem.RATE_LIMIT,
+                    assertFailsWith<SearchFailure> { source.load(sub, emptyList()) }.problem)
+                assertEquals(limitOn, requests)
+            } finally {
+                source.close()
+                client.close()
+            }
+        }
+    }
 }

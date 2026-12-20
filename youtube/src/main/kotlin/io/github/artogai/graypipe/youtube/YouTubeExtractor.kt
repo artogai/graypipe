@@ -38,7 +38,11 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
     }
 
     private val lock = Mutex()
-    private val policy = ApiPolicy()
+    // Only an explicit server deadline crosses component boundaries.
+    private val deadline = java.util.concurrent.atomic.AtomicLong()
+    private val policy = ApiPolicy(sharedDeadline = deadline)
+    private val searchPolicy = ApiPolicy(sharedDeadline = deadline)
+    private val feedPolicy = ApiPolicy(sharedDeadline = deadline)
     private val pool = okhttp3.ConnectionPool()
 
     // Discard stale sockets after a handover without resetting the API rate limiter.
@@ -63,11 +67,12 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
         }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
-    // Search and playback segments share the 429 cooldown without consuming extraction attempts.
+    private val searchHttp = lazy { auxiliaryClient(pool, searchPolicy, networkGuard) }
+    private val feedHttp = lazy { auxiliaryClient(pool, feedPolicy, networkGuard) }
     private val auxiliary = lazy { auxiliaryClient(pool, policy, networkGuard) }
-    private val discovery = lazy { YouTubeSearch(auxiliary.value, policy) }
+    private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy) }
     val search: SearchProvider get() = discovery.value
-    private val feeds = lazy { YouTubeFeed(auxiliary.value, policy) }
+    private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy) }
     val subscriptions: ChannelSource get() = feeds.value
     private val tube = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
@@ -185,6 +190,8 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
             try {
                 if (feeds.isInitialized()) feeds.value.close()
                 if (discovery.isInitialized()) discovery.value.close()
+                if (feedHttp.isInitialized()) feedHttp.value.close()
+                if (searchHttp.isInitialized()) searchHttp.value.close()
                 if (auxiliary.isInitialized()) auxiliary.value.close()
                 cipher.dispose()
             } finally {

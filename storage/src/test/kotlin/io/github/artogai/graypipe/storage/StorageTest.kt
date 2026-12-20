@@ -64,7 +64,7 @@ class StorageTest {
                 time += 2000L
                 if (++calls == 3) { entered.complete(Unit); awaitCancellation() }
                 ChannelUpdate(sub.channel, emptyList(), false)
-            }, { time }, parallelism = 1)
+            }, { time }, parallelism = 1, waitBetweenBatches = {})
             val job = launch { sync.refresh() }
             withTimeout(10000) { entered.await() }
             repeat(10) { sync.refresh(manual = true) }
@@ -155,5 +155,65 @@ class StorageTest {
             }, { now }, parallelism = 1).refresh()
             assertEquals(listOf("fresh", "stale", "b", "a"), order)
         } finally { db.close() }
+    }
+
+    @Test
+    fun automaticCapManualIntervalsAndFullImport() = runBlocking {
+        val db = open()
+        try {
+            val store = RoomSubscriptions(db)
+            val channels = (1..200).map { Channel("id$it", "Name $it") }
+            store.follow(channels)
+            val calls = mutableListOf<String>()
+            val pauses = mutableListOf<Long>()
+            var time = now
+            val sync = SubscriptionRefresh(store, { sub, _ ->
+                calls.add(sub.channel.id)
+                ChannelUpdate(sub.channel, emptyList(), false)
+            }, { time }, waitBetweenBatches = { pauses.add(it) })
+            sync.refresh()
+            assertEquals(100, calls.size)
+            assertEquals(1, pauses.size)
+            sync.refresh()
+            assertEquals(200, calls.distinct().size)
+            assertEquals(2, pauses.size)
+            val intervals = listOf(15L, 30L, 60L, 240L, 720L, 1440L)
+            store.channels.first().forEachIndexed { index, sub ->
+                store.save(sub.copy(next = now + intervals[index % 6] * MINUTE), null)
+            }
+            calls.clear()
+            time += 5 * MINUTE
+            sync.refresh(true)
+            assertEquals(34, calls.size)
+            sync.refresh(true)
+            assertEquals(34, calls.size)
+            time += DAY
+            val imported = (1..200).map { Channel("new$it", "New $it") }
+            store.follow(imported)
+            calls.clear()
+            pauses.clear()
+            sync.refresh(seeds = imported.associate { it.id to emptyList() })
+            assertEquals(imported.map { it.id }.toSet(), calls.toSet())
+            assertEquals(3, pauses.size)
+            assertTrue(pauses.all { it in 6000L..12000L })
+            calls.clear()
+            pauses.clear()
+            sync.refresh(true)
+            assertEquals(200, calls.distinct().size)
+            assertEquals(3, pauses.size)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun swipeThresholdsNeverOverrideFailureBackoff() {
+        for ((automatic, manual) in listOf(15 to 5, 30 to 10, 60 to 15, 240 to 30, 720 to 60, 1440 to 60)) {
+            val sub = Subscription(a, 1, checked = now, next = now + automatic * MINUTE)
+            val at = now + manual * MINUTE
+            assertFalse(sub.due(at - 1, true))
+            assertTrue(sub.due(at, true))
+            assertFalse(sub.due(at, false))
+            assertFalse(sub.copy(failures = 1).due(at, true))
+            assertTrue(sub.due(sub.next, false))
+        }
     }
 }

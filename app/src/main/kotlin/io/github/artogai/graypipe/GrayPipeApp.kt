@@ -60,8 +60,9 @@ internal class SubscriptionModel(
         }
     }
 
-    fun start() {
+    fun start(checkFeed: Boolean) {
         foreground = true
+        if (!checkFeed) return
         val previous = worker
         if (previous?.isCancelled == true && !previous.isCompleted) {
             scope.launch { previous.join(); refresh() }
