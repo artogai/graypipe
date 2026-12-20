@@ -22,6 +22,7 @@ import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
 import io.github.artogai.graypipe.core.ChannelTab
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 
 @UnstableApi
 class PlayerUiTest {
@@ -141,6 +142,32 @@ class PlayerUiTest {
         }
         onView(withId(MediaR.id.exo_progress)).perform(click())
         until { player.currentPosition in 9_500..10_500 }
+    }
+
+    // Swipe on the video, below the status bar. Release speed and direction decide, so a short flick
+    // is enough and a long pull is not required.
+    private fun dragVideo(distance: Float, millis: Long) = ui.onRoot().performTouchInput {
+        val start = Offset(centerX, 120.dp.toPx())
+        swipe(start, start.copy(y = start.y + distance.dp.toPx()), millis)
+    }
+
+    private fun settledExpanded() {
+        ui.waitForIdle()
+        assertEquals(0, ui.onAllNodesWithContentDescription("Close video").fetchSemanticsNodes().size)
+    }
+
+    @Test fun shortFlickMinimizesButANudgeDoesNot() {
+        open()
+        dragVideo(30f, 1_000)
+        settledExpanded()
+        dragVideo(30f, 80)
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+    }
+
+    @Test fun unhurriedMediumDragMinimizes() {
+        open()
+        dragVideo(100f, 700)
+        ui.waitUntil(5_000) { mini.isDisplayed() }
     }
 
     @Test fun minimizeAndExpandRetainSession() {

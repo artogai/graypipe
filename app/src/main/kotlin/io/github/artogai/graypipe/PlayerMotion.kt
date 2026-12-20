@@ -6,12 +6,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -34,7 +34,7 @@ internal class PlayerMotion(initialMini: Boolean) {
         velocity = 0f
         if (target == progress) return
         animate(progress, target, initialVelocity = speed,
-            animationSpec = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = .001f)
+            animationSpec = spring(dampingRatio = 1f, stiffness = 900f, visibilityThreshold = .001f)
         ) { value, _ ->
             if (!dragging) progress = value.coerceIn(0f, 1f)
         }
@@ -75,15 +75,13 @@ internal class PlayerMotion(initialMini: Boolean) {
                     change.consume()
                     progress = (start + (delta.y - offset) / travel).coerceIn(0f, 1f)
                     if (!change.pressed) {
-                        val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                        val measured = tracker.calculateVelocity().y
-                        val speed = if (elapsed < 220 && abs(measured) < 650.dp.toPx()) delta.y * 1000f / elapsed else measured
-                        velocity = (speed / travel).coerceIn(-6f, 6f)
-                        val threshold = minOf(150.dp.toPx(), travel * .4f)
+                        // Follow the finger at release: a short flick is enough and a slow nudge springs back.
+                        val speed = tracker.calculateVelocity().y
+                        velocity = (speed / travel).coerceIn(-8f, 8f)
                         val target = when {
-                            abs(speed) >= 650.dp.toPx() -> speed > 0
-                            abs(delta.y) >= threshold -> delta.y > 0
-                            else -> progress >= .5f
+                            abs(speed) >= 200.dp.toPx() -> speed > 0
+                            abs(delta.y) >= minOf(72.dp.toPx(), travel * .25f) -> delta.y > 0
+                            else -> start >= .5f
                         }
                         commit(target)
                         break
@@ -97,22 +95,27 @@ internal class PlayerMotion(initialMini: Boolean) {
         }
     }
 
-    // Keep Media3 and its surface at a fixed resolution. Only transform the layer on each frame.
+    // The page slides down as one sheet until its top edge becomes the mini bar.
+    // Keep Media3 and its surface at a fixed resolution. Only move the layer on each frame.
     fun Modifier.videoViewport(full: Boolean) = layout { measurable, constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val videoHeight = if (full) h else (w * 9f / 16).roundToInt().coerceAtMost(h)
         val child = measurable.measure(Constraints.fixed(w, videoHeight))
-        val miniScale = (104.dp.toPx() / w.coerceAtLeast(1)).coerceAtMost(1f)
-        val travel = h - (miniHeight.toPx() + videoHeight * miniScale) / 2
         layout(w, h) {
-            child.placeRelativeWithLayer(0, 0) {
-                val p = if (full) 0f else progress
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = 1f - (1f - miniScale) * p
-                scaleY = scaleX
-                translationY = travel * p
-            }
+            child.placeRelativeWithLayer(0, 0) { translationY = slide(h) * (if (full) 0f else progress) }
         }
     }
+
+    /** Moves the page with the video, or with [bar] only its top edge, where the mini bar appears. */
+    fun Modifier.slidingPage(bar: Boolean = false) = layout { measurable, constraints ->
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val child = measurable.measure(if (bar) Constraints.fixed(w, miniHeight.roundToPx()) else constraints)
+        layout(w, h) {
+            child.placeRelativeWithLayer(0, 0) { translationY = slide(h) * progress }
+        }
+    }
+
+    private fun Density.slide(height: Int) = (height - miniHeight.toPx()).coerceAtLeast(0f)
 }

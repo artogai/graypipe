@@ -19,7 +19,7 @@ The feed keeps up to 180 days of discovered videos. A first import fetches recen
 
 In portrait, tap the title to see the description, full view count and date. Scroll through recommendations while the video stays pinned. Selecting a recommendation starts that video. Playback stops at the end unless you select another video.
 
-Swipe down on the picture, tap its down arrow or press Back to minimize. Tap the channel below the picture to open its uploads and subscription controls with the mini-player visible. Tap the mini-player or swipe up to expand. Use the pause button to pause or resume and **×** to close.
+Swipe down on the picture, tap its down arrow or press Back to minimize. A short flick is enough. Tap the channel below the picture to open its uploads and subscription controls with the mini-player visible. Tap the mini-player or swipe up to expand. Use the pause button to pause or resume and **×** to close.
 
 Tap the video for playback controls.
 

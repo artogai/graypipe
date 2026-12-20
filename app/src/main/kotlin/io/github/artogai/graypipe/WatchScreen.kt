@@ -61,18 +61,17 @@ internal fun WatchScreen(
         Modifier.playerDrags(!landscape && page) { if (it) minimize() else expand() }
     }
     val viewport = with(motion) { Modifier.videoViewport(full) }
+    val sheet = with(motion) { Modifier.slidingPage() }
+    val bar = with(motion) { Modifier.slidingPage(bar = true) }
     // Match the letterbox around the camera cutout while keeping controls inside the safe area.
     Surface(Modifier.fillMaxSize(), color = if (full) Color.Black else MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(insets).clipToBounds().then(drag)) {
-            if (mini || moving) Box(Modifier.fillMaxSize().padding(bottom = miniHeight)
-                .graphicsLayer { alpha = ((motion.progress - .25f) / .35f).coerceIn(0f, 1f) }) {
-                browser()
+            if (mini || moving) {
+                Box(Modifier.fillMaxSize().padding(bottom = miniHeight)) { browser() }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.progress) * .6f }.background(Color.Black))
             }
             if ((!mini || moving) && !full && page) {
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    alpha = (1f - motion.progress * 4f).coerceIn(0f, 1f)
-                    translationY = motion.progress * (size.height - size.width * 9f / 16 - 3.dp.toPx())
-                }.background(MaterialTheme.colorScheme.surface)) {
+                Box(Modifier.fillMaxSize().then(sheet).background(MaterialTheme.colorScheme.surface)) {
                     Column {
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
                         WatchDetails(title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
@@ -80,14 +79,17 @@ internal fun WatchScreen(
                     }
                 }
             }
-            if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
-                .graphicsLayer { alpha = ((motion.progress - .7f) / .3f).coerceIn(0f, 1f) }
-                .background(Color(0xff242428)))
             PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height,
                 viewport, mini || moving, poster, controls, close, playback::retry)
-            if (mini || moving) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(miniHeight)
-                .graphicsLayer { alpha = ((motion.progress - .85f) / .15f).coerceIn(0f, 1f) }) {
-                MiniBar(player, title, author, expand, close)
+            // The opaque bar covers the video at the top of the lowered page instead of dimming it.
+            if (mini || moving) Box(Modifier.fillMaxSize().then(bar)) {
+                Box(Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = ((motion.progress - .6f) / .3f).coerceIn(0f, 1f) }
+                    .background(Color(0xff242428)))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((motion.progress - .8f) / .2f).coerceIn(0f, 1f) }) {
+                    MiniBar(player, poster?.video?.image, poster?.disk == true, title, author,
+                        loading = player == null && state.failure == null, expand, close)
+                }
             }
         }
     }
@@ -158,7 +160,10 @@ private fun WatchDetails(
 }
 
 @Composable
-private fun MiniBar(player: Player?, title: String?, author: String?, expand: () -> Unit, close: () -> Unit) {
+private fun MiniBar(
+    player: Player?, image: String?, disk: Boolean, title: String?, author: String?, loading: Boolean,
+    expand: () -> Unit, close: () -> Unit,
+) {
     var playing by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -172,8 +177,15 @@ private fun MiniBar(player: Player?, title: String?, author: String?, expand: ()
     }
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            // The row's thumbnail stands in for the video. Links and other pages may not have one.
+            if (image != null || loading) Box(Modifier.fillMaxHeight().width(104.dp).clickable(onClick = expand),
+                contentAlignment = Alignment.Center) {
+                if (image != null) Thumbnail(image, Modifier.fillMaxSize(), disk)
+                if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
             Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = expand)
-                .padding(start = 114.dp, end = 4.dp), verticalArrangement = Arrangement.Center) {
+                .padding(start = if (image != null || loading) 10.dp else 14.dp, end = 4.dp),
+                verticalArrangement = Arrangement.Center) {
                 Text(title ?: stringResource(R.string.app_name), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
