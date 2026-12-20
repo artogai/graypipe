@@ -16,6 +16,8 @@ import androidx.test.espresso.matcher.ViewMatchers.*
 import org.junit.*
 import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
+import io.github.artogai.graypipe.core.ChannelTab
+import androidx.compose.ui.semantics.SemanticsProperties
 
 @UnstableApi
 class PlayerUiTest {
@@ -66,7 +68,9 @@ class PlayerUiTest {
         search()
         playVideo("Orbit lesson 1")
         visible("Recommended")
-        until { view?.player?.isPlaying == true }
+        // Wait for the first decoded frame and post-start metadata before pausing for screenshots.
+        visible("Orbit lesson 2")
+        until { view?.player?.let { it.isPlaying && it.currentPosition >= 250 } == true }
         return ui.runOnIdle {
             val player = view!!.player!!
             player.pause()
@@ -182,5 +186,60 @@ class PlayerUiTest {
         until { view?.player?.let { it !== first && it.isPlaying } == true }
         visible("Recommended")
         ui.runOnIdle { assertEquals("Orbit lesson 2", view!!.player!!.mediaMetadata.title.toString()) }
+    }
+
+    @Test fun channelTabsLoadOnDemandAndRememberScroll() {
+        search()
+        browseCalls.clear()
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Videos").assertIsSelected()
+        visible("Orbit lesson 1")
+        ui.waitForIdle()
+        assertEquals(listOf(ChannelTab.VIDEOS), browseCalls.toList())
+        val list = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToIndex(9)
+        list.performScrollToNode(hasText("Orbit lesson 15"))
+        val before = visible("Orbit lesson 15").fetchSemanticsNode().boundsInRoot.top
+        val videoRequests = browseCalls.toList()
+        assertEquals(listOf(ChannelTab.VIDEOS, ChannelTab.VIDEOS), videoRequests)
+
+        list.performTouchInput { swipeLeft() }
+        visible("Mission control")
+        visible("Launch replay")
+        val top = visible("Live").fetchSemanticsNode().boundsInRoot.bottom
+        val first = visible("Mission control").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Live list starts below the tab row", first - top < 32 * activity.resources.displayMetrics.density)
+        visible("Live").assertIsSelected()
+        assertEquals(videoRequests + ChannelTab.LIVE, browseCalls.toList())
+        visible("Videos").performClick()
+        val after = visible("Orbit lesson 15").fetchSemanticsNode().boundsInRoot.top
+        assertEquals(before, after, 1f)
+        assertEquals(videoRequests + ChannelTab.LIVE, browseCalls.toList())
+
+        visible("Shorts").performClick()
+        visible("Quick launch")
+        assertEquals(videoRequests + listOf(ChannelTab.LIVE, ChannelTab.SHORTS), browseCalls.toList())
+        playVideo("Quick launch")
+        visible("Recommended")
+        until { view?.player?.isPlaying == true }
+        ui.runOnIdle { assertEquals("Quick launch", view!!.player!!.mediaMetadata.title.toString()) }
+        ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        visible("Shorts").assertIsSelected()
+        visible("Quick launch")
+        assertEquals(videoRequests + listOf(ChannelTab.LIVE, ChannelTab.SHORTS), browseCalls.toList())
+    }
+
+    @Test fun streamsOnlyChannelStartsOnLive() {
+        browseCalls.clear()
+        ui.waitUntil(10_000) { ui.onNodeWithContentDescription("Search YouTube").isDisplayed() }
+        ui.onNodeWithContentDescription("Search YouTube").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("radio")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        visible("Radio Lab").performClick()
+        visible("Radio broadcast")
+        assertEquals(listOf(ChannelTab.LIVE), browseCalls.toList())
+        visible("Live").assertIsSelected()
+        ui.onNodeWithText("Videos").assertDoesNotExist()
+        ui.onNodeWithText("Shorts").assertDoesNotExist()
     }
 }

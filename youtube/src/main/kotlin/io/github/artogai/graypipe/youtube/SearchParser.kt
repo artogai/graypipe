@@ -41,7 +41,8 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
     val badge = row.at("thumbnailOverlays").list().firstNotNullOfOrNull { it.at("thumbnailOverlayTimeStatusRenderer") }
     val live = badge.at("style").str() == "LIVE" ||
         row.at("badges").list().any { it.at("metadataBadgeRenderer", "style").str() == "BADGE_STYLE_TYPE_LIVE_NOW" }
-    return SearchVideo(VideoId(id), row.at("title").text() ?: return null,
+    if (owner != null && !live && (row.at("upcomingEventData") != null || badge.at("style").str() == "UPCOMING")) return null
+    return SearchVideo(VideoId(id), row.at("title").text() ?: row.at("headline").text() ?: return null,
         row.at("thumbnail", "thumbnails").image(), name, author,
         row.at("lengthText").text() ?: badge.at("text").text(), live,
         details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()))
@@ -55,6 +56,13 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
         it.at("thumbnailBottomOverlayViewModel", "badges").list().firstOrNull().at("thumbnailBadgeViewModel")
     }
     val meta = row.at("metadata", "lockupMetadataViewModel")
+    val style = badge.at("badgeStyle").str()
+    val live = style?.contains("LIVE") == true
+    val duration = badge.at("text").str()
+    // WEB uses the default time badge for localized "Upcoming" text as well as durations.
+    val upcoming = row.at("upcomingEventData") != null || style?.contains("UPCOMING") == true ||
+        (style == "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT" && duration?.none(Char::isDigit) == true)
+    if (owner != null && !live && upcoming) return null
     val rows = meta.at("metadata", "contentMetadataViewModel", "metadataRows").list()
     val parts = rows
         .flatMap { it.at("metadataParts").list() }.map { it.at("text") }
@@ -64,17 +72,49 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
     val hasByline = authorId != null || (recommendation && rows.size >= 2)
     val author = owner ?: authorId?.let { id -> by.text()?.let { Channel(id, it) } }
     return SearchVideo(VideoId(id), meta.at("title").text() ?: return null,
-        thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author, badge.at("text").str(),
-        badge.at("badgeStyle").str()?.contains("LIVE") == true,
+        thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author, duration, live,
         parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null })
+}
+
+private fun JsonElement.channelTab(): ChannelTab? {
+    val endpoint = at("endpoint")
+    val path = endpoint.at("commandMetadata", "webCommandMetadata", "url").str()
+        ?.substringBefore('?')?.trimEnd('/')?.substringAfterLast('/')
+    return when (path) {
+        "videos" -> ChannelTab.VIDEOS
+        "streams" -> ChannelTab.LIVE
+        "shorts" -> ChannelTab.SHORTS
+        else -> ChannelTab.entries.find { it.browseParams == endpoint.at("browseEndpoint", "params").str() }
+    }
+}
+
+private fun shortVideo(row: JsonElement, owner: Channel): SearchVideo? {
+    val id = row.at("onTap", "innertubeCommand", "reelWatchEndpoint", "videoId").str()
+        ?.takeIf(videoId::matches) ?: return null
+    val metadata = row.at("overlayMetadata")
+    val title = metadata.at("primaryText").text() ?: return null
+    val image = row.at("thumbnailViewModel", "thumbnailViewModel", "image", "sources").image()
+        ?: row.at("thumbnail", "sources").image()
+    return SearchVideo(VideoId(id), title, image, owner.title, owner, null, false, metadata.at("secondaryText").text())
 }
 
 internal fun parseSearch(body: String, feed: Feed): SearchPage {
     val root = Json.parseToJsonElement(body)
-    val owner = (feed as? Feed.Uploads)?.channel
+    val uploads = feed as? Feed.Uploads
+    val owner = uploads?.channel
     val filter = (feed as? Feed.Query)?.filter
-    val tabs = root.at("contents", "twoColumnBrowseResultsRenderer", "tabs").list()
-    val grid = tabs.firstNotNullOfOrNull { it.at("tabRenderer", "content", "richGridRenderer", "contents") }
+    val tabs = root.at("contents", "twoColumnBrowseResultsRenderer", "tabs").list().mapNotNull { it.at("tabRenderer") }
+    val available = tabs.mapNotNull { it.channelTab() }.distinct().sorted().takeIf { known ->
+        known.isNotEmpty() || tabs.any { it.at("endpoint", "commandMetadata", "webCommandMetadata", "url").str() != null }
+    }
+    val target = uploads?.tab ?: available?.firstOrNull() ?: ChannelTab.VIDEOS
+    val grid = tabs.firstOrNull { it.channelTab() == target }?.at("content", "richGridRenderer", "contents")
+        ?: if (available == null) tabs.firstNotNullOfOrNull { it.at("content", "richGridRenderer", "contents") } else null
+    // Only use a grid that belongs to the requested tab. Never seed subscriptions from Home or Live.
+    if (uploads != null && available != null && grid == null &&
+        (target !in available || uploads.tab == null && target != ChannelTab.VIDEOS)) {
+        return SearchPage(emptyList(), null, channelTabs = available)
+    }
     val actions = root.at("onResponseReceivedCommands") ?: root.at("onResponseReceivedActions")
     val rows = root.at("contents","twoColumnSearchResultsRenderer","primaryContents","sectionListRenderer","contents")
         ?: grid ?: actions.list().firstNotNullOfOrNull { it.at("appendContinuationItemsAction","continuationItems") }
@@ -92,13 +132,18 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
             row.at("showingResultsForRenderer","correctedQuery").text()?.let { correction = it }
             val item = row.at("videoRenderer")?.let { video(it, owner) }
                 ?: row.at("channelRenderer")?.let { channel(it) }
-                ?: row.at("lockupViewModel")?.let { lockup(it, owner) } ?: continue
+                ?: row.at("lockupViewModel")?.let { lockup(it, owner) }
+                ?: if (uploads != null && target == ChannelTab.SHORTS) {
+                    row.at("shortsLockupViewModel")?.let { shortVideo(it, uploads.channel) }
+                        ?: row.at("reelItemRenderer")?.let { video(it, uploads.channel) }
+                } else null
+            if (item == null) continue
             if (filter == SearchFilter.CHANNELS && item !is Channel) continue
             if (filter == SearchFilter.VIDEOS && item !is SearchVideo) continue
             items += item
         }
     }
-    return SearchPage(items.distinctBy { it.key }, next, correction)
+    return SearchPage(items.distinctBy { it.key }, next, correction, available)
 }
 
 internal fun channelMetadata(body: String, channel: Channel): Channel {

@@ -2,6 +2,10 @@ package io.github.artogai.graypipe
 
 import android.content.Context
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import io.github.artogai.graypipe.core.Diagnostics
 import androidx.media3.common.TrackSelectionOverride
 import io.github.artogai.graypipe.core.AudioRendition
 import io.github.artogai.graypipe.core.preferredRendition
@@ -60,7 +64,25 @@ internal fun createPlayer(context: Context, source: Extraction.Source, audio: Au
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             setMediaSource(playbackMedia(context, source, audio, clock))
+            addAnalyticsListener(DecoderLog)
         }
+}
+
+// Hardware decoders on Qualcomm start with "c2.qti". "c2.android" means software decoding.
+@UnstableApi
+private object DecoderLog : AnalyticsListener {
+    override fun onVideoDecoderInitialized(time: AnalyticsListener.EventTime, name: String, initializedMs: Long, durationMs: Long) =
+        Diagnostics.info("playback", "decoder video=$name initMs=$durationMs")
+
+    override fun onAudioDecoderInitialized(time: AnalyticsListener.EventTime, name: String, initializedMs: Long, durationMs: Long) =
+        Diagnostics.info("playback", "decoder audio=$name initMs=$durationMs")
+
+    override fun onVideoInputFormatChanged(time: AnalyticsListener.EventTime, format: Format, evaluation: DecoderReuseEvaluation?) =
+        Diagnostics.info("playback", "format video=${format.codecs ?: format.sampleMimeType} ${format.width}x${format.height} " +
+            "fps=${format.frameRate} bitrate=${format.bitrate}")
+
+    override fun onDroppedVideoFrames(time: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) =
+        Diagnostics.info("playback", "droppedFrames=$droppedFrames inMs=$elapsedMs")
 }
 
 @UnstableApi

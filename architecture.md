@@ -41,7 +41,7 @@ In this version Android backup is disabled. Feed thumbnails use a 150 MiB Coil d
 - [SearchProvider](core/src/main/kotlin/io/github/artogai/graypipe/core/Search.kt) exposes suggestions and paged results. Each submitted query or channel gets its own cursor, duplicate suppression and scroll state. A failed page leaves earlier items and the cursor intact. Repeated cursors stop pagination.
 - Suggestions start 120 ms after the last edit from the first nonblank character. Editing cancels pending work. Submitting or selecting a suggestion runs the search immediately. The suggestion service receives query text. Recognized URLs skip suggestions.
 - [YouTubeSearch](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeSearch.kt) uses anonymous WEB search and browse requests via a separate InnerTubeX session with the device language and country. Suggestions use YouTube autocomplete. Search has independent timeouts and shares explicit Retry-After deadlines with playback. They do not consume the playback extraction budget.
-- [SearchParser](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) preserves top-level order, accepts videos, broadcasts and channels, and skips shelves including dedicated Shorts sections. All uses the standard search parameter. Videos and Channels request explicit filters. The channel page shows its Videos tab. Coil loads visible thumbnails with disk caching disabled.
+- [SearchParser](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) preserves top-level order, accepts videos, broadcasts and channels, and skips shelves including dedicated Shorts sections. All uses the standard search parameter. Videos and Channels request explicit filters. Channel pages list Videos, Live and Shorts in that order when the first browse response offers them. The first request opens Videos, or the first available tab for stream-only channels. Other tabs load when settled in the pager, keep separate continuations and scroll positions, and hide scheduled broadcasts. Subscriptions are seeded only from the Videos grid. Coil loads visible thumbnails with disk caching disabled.
 - Offline tests cover parsing, cancellation and continuation handling. The opt-in LiveSearchTest checks autocomplete, two pages each of search results and channel uploads, and that the channel Atom feed parses with exact times. Rankings vary across requests.
 
 ### Playback
@@ -118,7 +118,7 @@ The watch page retains the last source for the selected video while the player i
 
 After connectivity is available, resolving an initial source has a 35-second overall budget. Refreshing the same profile after an access or missing-media error has an eight-second budget, including metadata invalidation. If it times out while online, try the next configured profile. Other recovery lookups have a 15-second budget. These limits are separate from Media3 buffering and the offline wait.
 
-Android emits local session and attempt counters, profile names, extraction and first-frame timings, prolonged buffering, error codes, positions and recovery decisions under the GrayPipePlayback log tag. Exclude video IDs, titles, links and headers. These diagnostics use Android logcat only. The JVM resolver exposes the same attempt outcomes through a callback. On the emulator, an injected HTTP 403 at 207132 ms recovered through a Direct refresh. Two consecutive injected failures on the same video led to VisionOS HLS at that position. The fault injection was temporary.
+Android emits local session and attempt counters, profile names, extraction and first-frame timings, prolonged buffering, error codes, positions and recovery decisions under the GrayPipePlayback log tag, together with the chosen video and audio decoders, input formats and dropped frames. Exclude video IDs, titles, links and headers. The JVM resolver exposes the same attempt outcomes through a callback. On the emulator, an injected HTTP 403 at 207132 ms recovered through a Direct refresh. Two consecutive injected failures on the same video led to VisionOS HLS at that position. The fault injection was temporary.
 
 In a separate Linux experiment with [InnerTubeX 0.14.0](https://github.com/MetrolistGroup/innertubex/releases/tag/v0.14.0), a TV stream returned HTTP 403 after about a minute. Switching to VisionOS Direct restored both tracks near the saved position. This was a transport and decoding experiment outside the app. In an Android API 35 emulator test, injecting HTTP 403 on a Direct range request switched playback to real HLS at the saved position. A separate run encountered a real HTTP 403 during startup and played via HLS. These checks do not establish a long-term success rate.
 
@@ -133,6 +133,14 @@ Samsung TV Direct takes longer to resolve. The iOS combined fallback accepts onl
 VisionOS SABR is experimental and stays last even when profile history changes the order. [Sabr](youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/Sabr.kt) validates the video and both track bootstraps. InnerTubeX manages separate audio and video sessions using the same playback clock. Its media client shares the API rate limit. A player reload request follows the access failure budget. A session can require verification after a successful start.
 
 [SegmentInput](core/src/main/kotlin/io/github/artogai/graypipe/core/SegmentInput.kt) passes each fragment to the blocking reader through a rendezvous channel. Closing the reader cancels its producer. [SegmentMedia](app/src/main/kotlin/io/github/artogai/graypipe/SegmentMedia.kt) feeds Media3 Matroska or fragmented MP4. Private seek positions represent milliseconds. Seeking outside the buffer starts a session at the target time and reuses the parsed header for nonzero seeks. The service owns retries because byte offsets cannot resume these sessions. Linux diagnostics send initialization and media fragments to PyAV for each seek.
+
+## Diagnostics
+
+[Diagnostics](core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt) is a process-wide sink. Android mirrors each line to logcat as GrayPipe plus the area name and to two rotating private files of 512 KiB each, written on a background thread. Logcat on a busy phone keeps only minutes, so the file is the record for problems noticed later. The overflow menu exports it. Debug builds can also read it with `run-as`. Every line passes through a filter that removes URL queries and fragments.
+
+- A refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads, stop reason and duration. An unreadable Atom feed counts as rejected, not as a network failure.
+- Parser failures in search, feed and metadata, unknown extraction errors and storage failures log a warning. The first occurrence of each kind includes a stack trace.
+- An uncaught exception is written synchronously before the default handler ends the process. On Android 11 and later, the next start records why earlier processes ended, such as a crash, ANR, low memory or a user stop.
 
 ## Network policy
 
@@ -149,6 +157,8 @@ Keep media buffering and range requests separate from API throttling. Preview sh
 | Android `uiTest` | Android UI and player changes | Offline search, channel subscriptions, playback, rotation, gestures, screenshots and recovery |
 | Live smoke test | Explicit request or scheduled CI | Selected formats and readable media from real YouTube |
 | Live playback matrix | Scheduled or targeted investigation | Per-profile behavior over at least 120 seconds, forward and backward seeks, recovery |
+
+Gradle verifies dependency checksums from `gradle/verification-metadata.xml`. JitPack builds InnerTubeX and QuackJS from tags on demand, so a moved tag would otherwise change code silently.
 
 Default `test` and `build` must never contact YouTube. Keep fallback decisions, URL handling, UTF-8 autocomplete parameters and parser edge cases offline. The four explicit smoke checks sample direct tracks (HTTP 206, range, MIME type and 16 KiB per track), an active HLS broadcast (4 KiB per selected segment), search, channel pagination and the channel Atom feed, and metadata. Chapters, subtitle text and a preview sheet share one player lookup. The extended suite adds two VOD HLS profiles and an alternate audio track.
 

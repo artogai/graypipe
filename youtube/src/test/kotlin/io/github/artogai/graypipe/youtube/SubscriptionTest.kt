@@ -111,6 +111,37 @@ class SubscriptionTest {
         }
     }
 
+    // A rejected feed used to look like a network error, which hid a format change on every channel.
+    @Test
+    fun reportsWhetherTheAtomFeedWasMissingOrRejected() = runBlocking {
+        var atom: Pair<Int, String> = 200 to feed().replace(channel.id, "UCzzzzzzzzzzzzzzzzzzzzzz")
+        val page = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{
+          "richGridRenderer":{"contents":[]}}}}]}}}"""
+        val client = HttpClient(OkHttp) {
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        val (code, body) = if (chain.request().url.encodedPath == "/feeds/videos.xml") atom else 200 to page
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(code).message("x").body(body.toResponseBody()).build()
+                    }
+                }
+            }
+            install(ContentNegotiation) { json() }
+        }
+        val source = YouTubeFeed(client, ApiPolicy())
+        try {
+            assertEquals(AtomStatus.REJECTED, source.load(Subscription(channel, 1), emptyList()).atom)
+            atom = 404 to ""
+            assertEquals(AtomStatus.MISSING, source.load(Subscription(channel, 1), emptyList()).atom)
+            atom = 200 to feed()
+            assertEquals(AtomStatus.OK, source.load(Subscription(channel, 1), emptyList()).atom)
+        } finally {
+            source.close()
+            client.close()
+        }
+    }
+
     @Test
     fun preservesRssWhenRateLimitedDuringEitherRequest() = runBlocking {
         for (limitOn in 1..2) {

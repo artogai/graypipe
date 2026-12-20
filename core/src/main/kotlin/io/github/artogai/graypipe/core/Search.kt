@@ -9,10 +9,12 @@ interface SearchProvider {
 }
 
 enum class SearchFilter { ALL, VIDEOS, CHANNELS }
+enum class ChannelTab { VIDEOS, LIVE, SHORTS }
 
 sealed interface Feed {
     data class Query(val text: String, val filter: SearchFilter = SearchFilter.ALL) : Feed
-    data class Uploads(val channel: Channel) : Feed
+    // A null tab opens the first available section in ChannelTab order.
+    data class Uploads(val channel: Channel, val tab: ChannelTab? = null) : Feed
 }
 
 sealed interface SearchItem {
@@ -34,7 +36,10 @@ data class SearchVideo(
     override val key get() = "video:${id.value}"
 }
 
-data class SearchPage(val items: List<SearchItem>, val next: String?, val correction: String? = null)
+data class SearchPage(
+    val items: List<SearchItem>, val next: String?, val correction: String? = null,
+    val channelTabs: List<ChannelTab>? = null,
+)
 
 enum class SearchProblem { NETWORK, RATE_LIMIT, FORMAT }
 class SearchFailure(val problem: SearchProblem) : Exception(problem.name)
@@ -58,13 +63,17 @@ class SearchResults(val feed: Feed) {
         fetching = true
         try {
             val next = page?.next
-            val response = provider.page(feed, next)
+            val request = if (feed is Feed.Uploads && feed.tab == null && next != null) {
+                feed.copy(tab = page?.channelTabs?.firstOrNull() ?: ChannelTab.VIDEOS)
+            } else feed
+            val response = provider.page(request, next)
             currentCoroutineContext().ensureActive()
             if (next != null) seen += next
             page = SearchPage(
                 (page?.items.orEmpty() + response.items).distinctBy { it.key },
                 response.next?.takeUnless { it in seen },
                 page?.correction ?: response.correction,
+                page?.channelTabs ?: response.channelTabs,
             )
         } finally {
             fetching = false

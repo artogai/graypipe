@@ -9,6 +9,8 @@
     <string name="filter_search">Filter results</string>
     <string name="all_results">All</string>
     <string name="videos">Videos</string>
+    <string name="channel_live">Live</string>
+    <string name="shorts">Shorts</string>
     <string name="channels">Channels</string>
     <string name="find_channels">Find channels</string>
     <string name="edit_suggestion">Edit suggestion</string>
@@ -31,6 +33,9 @@
     <string name="import_failed">Choose a NewPipe subscriptions JSON or a YouTube Takeout CSV.</string>
     <string name="exported">Subscriptions exported</string>
     <string name="export_failed">Couldn’t export subscriptions</string>
+    <string name="export_diagnostics">Export diagnostics</string>
+    <string name="diagnostics_exported">Diagnostics exported</string>
+    <string name="export_failed_generic">Couldn’t write the file</string>
     <plurals name="import_prompt">
         <item quantity="one">Add %1$d new channel? Your current subscriptions will stay.</item>
         <item quantity="other">Add %1$d new channels? Your current subscriptions will stay.</item>

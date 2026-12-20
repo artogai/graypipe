@@ -15,6 +15,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 
+internal val ChannelTab.browseParams: String get() = when (this) {
+    ChannelTab.VIDEOS -> "EgZ2aWRlb3PyBgQKAjoA"
+    ChannelTab.LIVE -> "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
+    ChannelTab.SHORTS -> "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"
+}
+
 internal class YouTubeSearch(private val http: HttpClient, private val policy: ApiPolicy) : SearchProvider {
     private val web = InnerTube(http)
     private val pages = Mutex()
@@ -63,12 +69,20 @@ internal class YouTubeSearch(private val http: HttpClient, private val policy: A
                 )
                 is Feed.Uploads -> web.browse(
                     client, browseId = feed.channel.id.takeIf { continuation == null },
-                    params = "EgZ2aWRlb3PyBgQKAjoA".takeIf { continuation == null },
+                    params = (feed.tab ?: ChannelTab.VIDEOS).browseParams.takeIf { continuation == null },
                     continuation = continuation, setLogin = false,
                 )
             }
             if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-            parseSearch(response.bodyAsText(), feed)
+            val page = parseSearch(response.bodyAsText(), feed)
+            val first = page.channelTabs?.firstOrNull()
+            // A Videos request may return only the menu and an unrelated Home shelf.
+            if (feed is Feed.Uploads && feed.tab == null && continuation == null &&
+                first != null && first != ChannelTab.VIDEOS && page.items.isEmpty() && page.next == null) {
+                val fallback = web.browse(client, browseId = feed.channel.id, params = first.browseParams, setLogin = false)
+                if (fallback.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+                parseSearch(fallback.bodyAsText(), feed.copy(tab = first)).copy(channelTabs = page.channelTabs)
+            } else page
         }
     }
 
@@ -81,7 +95,10 @@ internal class YouTubeSearch(private val http: HttpClient, private val policy: A
             throw when {
                 policy.limited() -> SearchFailure(SearchProblem.RATE_LIMIT)
                 e is SearchFailure -> e
-                e is IllegalArgumentException -> SearchFailure(SearchProblem.FORMAT)
+                e is IllegalArgumentException -> {
+                    Diagnostics.warnOnce("search", "Unreadable response", e)
+                    SearchFailure(SearchProblem.FORMAT)
+                }
                 else -> SearchFailure(SearchProblem.NETWORK)
             }
         }

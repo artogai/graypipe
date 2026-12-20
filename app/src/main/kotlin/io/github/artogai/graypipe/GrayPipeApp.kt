@@ -16,6 +16,11 @@ import kotlinx.coroutines.flow.*
 class GrayPipeApp : Application(), SingletonImageLoader.Factory {
     internal val graph by lazy { AppGraph(this) }
 
+    override fun onCreate() {
+        super.onCreate()
+        AppDiagnostics.install(this)
+    }
+
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .diskCache {
             DiskCache.Builder().directory(cacheDir.resolve("feed-images").toOkioPath())
@@ -101,6 +106,7 @@ internal class SubscriptionModel(
                 // Keep cached results visible. The coordinator backs off before retrying.
             } catch (e: Exception) {
                 ensureActive()
+                Diagnostics.warn("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }
@@ -115,6 +121,7 @@ internal class SubscriptionModel(
                 }
             } catch (e: Exception) {
                 ensureActive()
+                Diagnostics.warn("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }
@@ -128,6 +135,7 @@ internal class SubscriptionModel(
                 avatars.remove(id)
             } catch (e: Exception) {
                 ensureActive()
+                Diagnostics.warn("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }

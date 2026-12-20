@@ -43,15 +43,15 @@ internal class ResultList(feed: Feed) {
 }
 
 @Composable
-internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?) {
+internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true) {
     val page = list.page
     val problem = list.problem
     val more = page == null || page.next != null
     val endVisible by remember(list) {
         derivedStateOf { (list.scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= (list.page?.items?.size ?: 0) - 4 }
     }
-    LaunchedEffect(list, page, problem, endVisible, list.manual) {
-        if (more && endVisible && problem == null && !list.manual) list.fetch(api)
+    LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
+        if (active && more && endVisible && problem == null && !list.manual) list.fetch(api)
     }
     VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {

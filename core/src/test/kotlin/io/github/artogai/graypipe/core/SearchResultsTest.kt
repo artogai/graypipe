@@ -47,4 +47,29 @@ class SearchResultsTest {
         assertTrue(looksLikeLink("m.youtube.com/watch?v="))
         assertFalse(looksLikeLink("youtube tutorials"))
     }
+
+    @Test
+    fun channelContinuationUsesDiscoveredTabAndRetainsMenu() = runBlocking {
+        val channel = Channel("radio", "Radio")
+        val menu = listOf(ChannelTab.LIVE, ChannelTab.SHORTS)
+        val requests = mutableListOf<Pair<Feed, String?>>()
+        val api = object : SearchProvider {
+            override suspend fun suggestions(query: String) = emptyList<String>()
+            override suspend fun page(feed: Feed, continuation: String?): SearchPage {
+                requests += feed to continuation
+                return if (continuation == null) SearchPage(emptyList(), "older", channelTabs = menu)
+                else SearchPage(emptyList(), null)
+            }
+        }
+        val streams = SearchResults(Feed.Uploads(channel))
+        val shorts = SearchResults(Feed.Uploads(channel, ChannelTab.SHORTS))
+        streams.load(api)
+        shorts.load(api)
+        streams.load(api)
+        shorts.load(api)
+        assertEquals(listOf(null, ChannelTab.SHORTS, ChannelTab.LIVE, ChannelTab.SHORTS),
+            requests.map { (it.first as Feed.Uploads).tab })
+        assertEquals(listOf(null, null, "older", "older"), requests.map { it.second })
+        assertEquals(menu, streams.page?.channelTabs)
+    }
 }

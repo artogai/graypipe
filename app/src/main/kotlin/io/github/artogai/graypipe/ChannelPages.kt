@@ -1,0 +1,63 @@
+package io.github.artogai.graypipe
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.artogai.graypipe.core.*
+import kotlinx.coroutines.launch
+
+internal class ChannelState(owner: Channel) {
+    val initial = ResultList(Feed.Uploads(owner))
+    val lists = ChannelTab.entries.drop(1).associateWith { ResultList(Feed.Uploads(owner, it)) }
+    // The first browse response contains the tab menu, even on channels without Videos.
+    val tabs get() = initial.page?.channelTabs ?: listOf(ChannelTab.VIDEOS)
+    val pager = PagerState { tabs.size.coerceAtLeast(1) }
+}
+
+@Composable
+internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (VideoId) -> Unit) {
+    val tabs = state.tabs
+    val pager = state.pager
+    val scope = rememberCoroutineScope()
+    if (tabs.isEmpty()) {
+        Text(stringResource(R.string.no_results))
+        return
+    }
+    if (state.initial.page != null) {
+        PrimaryTabRow(
+            selectedTabIndex = pager.currentPage,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary,
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val label = when (tab) {
+                    ChannelTab.VIDEOS -> R.string.videos
+                    ChannelTab.LIVE -> R.string.channel_live
+                    ChannelTab.SHORTS -> R.string.shorts
+                }
+                Tab(
+                    selected = index == pager.currentPage,
+                    onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                    modifier = Modifier.height(44.dp),
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = { Text(stringResource(label)) },
+                )
+            }
+        }
+    }
+    // Pager may compose adjacent pages during a drag. Only the settled page can issue requests.
+    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { index ->
+        val tab = tabs[index]
+        key(tab) {
+            val list = if (index == 0) state.initial else state.lists.getValue(tab)
+            Results(list, api, play, null, active = index == pager.settledPage)
+        }
+    }
+}

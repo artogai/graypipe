@@ -9,7 +9,9 @@ You can also paste a YouTube video link in the search field and tap **Play video
 
 Open a channel and tap **Subscribe**. Tap **Subscribed** to remove it. On the home screen, tap **Subscriptions** to filter and open your channels. Swipe left on a channel to unsubscribe with confirmation. Automatic refresh checks up to 100 channels at a time. Pull down to check all eligible channels while keeping the current list available. Depending on channel activity, manual checks are available 5–60 minutes after the last successful check. Tap **New videos** to jump to recent uploads.
 
-Use **⋮** on the home screen to import a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data.
+A channel page shows **Videos**, **Live** and **Shorts** when YouTube offers them. Tap a tab or swipe sideways. Each tab loads when you first open it and keeps its place while the channel is open. Live lists current broadcasts and replays and hides scheduled streams. Shorts play in the regular player.
+
+Use **⋮** on the home screen to import a NewPipe subscriptions JSON or a YouTube Takeout subscriptions CSV. Choose the extracted file. Imports add channels by YouTube channel ID and skip duplicates. Export writes a subscriptions JSON to a location you choose. Keep a copy before uninstalling or clearing app data. **Export diagnostics** saves a text log of recent refreshes, playback steps, decoders and errors. It contains no video or channel IDs and no links with signatures.
 
 The feed keeps up to 180 days of discovered videos. A first import fetches recent entries and can take several minutes with hundreds of channels. Older items may be missing. Open a channel to browse more uploads. An active refresh can finish while you use another app. Removing GrayPipe from Recents stops the refresh. Previously loaded thumbnails can be evicted from the device cache.
 
@@ -109,4 +111,10 @@ For daily use, build the smaller optimized release. R8 removes unused code but k
 ./gradlew :app:assembleRelease
 ```
 
-The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
+The release APK is written to `app/build/outputs/apk/release/app-release.apk`. Create a separate signing key before sharing builds with other people. Store it outside the repository and keep a backup, since updates need the same key.
+
+Gradle checks every dependency against `gradle/verification-metadata.xml`. After changing dependency versions, update the checksums and review the diff:
+
+```sh
+./gradlew --no-configuration-cache --write-verification-metadata sha256 test :app:assembleDebug :app:assembleRelease :app:assembleUi :app:assembleUiAndroidTest
+```

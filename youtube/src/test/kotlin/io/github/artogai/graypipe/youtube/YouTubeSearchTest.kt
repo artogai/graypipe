@@ -1,6 +1,7 @@
 package io.github.artogai.graypipe.youtube
 
 import io.ktor.client.HttpClient
+import io.github.artogai.graypipe.core.*
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,6 +39,43 @@ class YouTubeSearchTest {
             assertEquals(listOf("как приготовить рис"), hints)
         } finally {
             search.close()
+            http.close()
+        }
+    }
+
+    @Test
+    fun loadsStreamsOnceWhenVideosReturnsOnlyTheChannelMenu() = runBlocking {
+        val menu = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+            {"tabRenderer":{"endpoint":{"browseEndpoint":{"params":"${ChannelTab.LIVE.browseParams}"}}}}
+        ]}}}"""
+        val live = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+            {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+                {"videoRenderer":{"videoId":"abcdefghijk","title":{"simpleText":"Replay"}}}
+            ]}}}}
+        ]}}}"""
+        val requests = mutableListOf<String>()
+        val http = HttpClient(OkHttp) {
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        val body = okio.Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
+                        requests.add(body)
+                        val fixture = if (body.contains(ChannelTab.LIVE.browseParams)) live else menu
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(200).message("OK").header("Content-Type", "application/json")
+                            .body(fixture.toResponseBody()).build()
+                    }
+                }
+            }
+        }
+        val api = YouTubeSearch(http, ApiPolicy())
+        try {
+            val first = api.page(Feed.Uploads(Channel("UCabcdefghijklmnopqrstuv", "Radio")))
+            assertEquals(listOf(ChannelTab.LIVE), first.channelTabs)
+            assertEquals("Replay", first.items.single().title)
+            assertEquals(2, requests.size)
+        } finally {
+            api.close()
             http.close()
         }
     }

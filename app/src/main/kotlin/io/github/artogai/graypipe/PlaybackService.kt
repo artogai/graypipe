@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Binder
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -19,7 +18,6 @@ import io.github.artogai.graypipe.core.*
 import io.github.artogai.graypipe.youtube.YouTubeExtractor
 import kotlinx.coroutines.*
 
-private const val TAG = "GrayPipePlayback"
 
 /**
  * Android adapter for [PlaybackController]: creates ExoPlayer instances, owns the MediaSession and
@@ -62,7 +60,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
             },
-            log = { Log.i(TAG, it) },
+            log = { Diagnostics.info("playback", it) },
         )
         scope.launch {
             playback.state.collect { state ->
@@ -240,7 +238,7 @@ class PlaybackService : MediaSessionService() {
                 if (released) return@launch
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !rejoinedLive) {
                     rejoinedLive = true
-                    Log.i(TAG, "behindLiveWindow action=rejoin")
+                    Diagnostics.info("playback", "behindLiveWindow action=rejoin")
                     exo.seekToDefaultPosition()
                     exo.prepare()
                     return@launch

@@ -31,7 +31,15 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
-            throw e as? SearchFailure ?: SearchFailure(SearchProblem.NETWORK)
+            throw when (e) {
+                is SearchFailure -> e
+                // Parsing failures mean the format changed, not that the network failed.
+                is IllegalArgumentException, is IllegalStateException, is org.xml.sax.SAXException -> {
+                    Diagnostics.warnOnce("feed", "Unreadable feed response", e)
+                    SearchFailure(SearchProblem.FORMAT)
+                }
+                else -> SearchFailure(SearchProblem.NETWORK)
+            }
         }
     }
 
@@ -41,6 +49,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
             require(youtubeChannelId.matches(channel.id))
             val now = System.currentTimeMillis()
             val initialLimit = rateLimitUntil()
+            var atom = AtomStatus.OK
             val rss = try {
                 fetch {
                     http.prepareGet("https://www.youtube.com/feeds/videos.xml") {
@@ -54,6 +63,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
                 }
             } catch (e: SearchFailure) {
                 if (e.problem == SearchProblem.RATE_LIMIT) throw e
+                atom = if (e.problem == SearchProblem.FORMAT) AtomStatus.REJECTED else AtomStatus.MISSING
                 null
             }
             if (rateLimitUntil() > initialLimit) {
@@ -64,15 +74,15 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
             if (rss != null && !changed && now - subscription.reconciled < 7 * DAY) return@withContext rss
             val seeded = if (author.image == null) emptyList() else datedUploads(seed, now)
             val page = if (seeded.isNotEmpty() && rss != null) {
-                ChannelUpdate(author, seeded, true)
+                ChannelUpdate(author, seeded, true, atom)
             } else try {
                 fetch {
-                    val response = web.browse(YouTubeClient.WEB, browseId = author.id, params = "EgZ2aWRlb3PyBgQKAjoA")
+                    val response = web.browse(YouTubeClient.WEB, browseId = author.id, params = ChannelTab.VIDEOS.browseParams)
                     if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
                     val body = response.bodyAsText()
                     val owner = channelMetadata(body, author)
-                    val videos = parseSearch(body, Feed.Uploads(owner)).items.filterIsInstance<SearchVideo>()
-                    ChannelUpdate(owner, datedUploads(videos, now), true)
+                    val videos = parseSearch(body, Feed.Uploads(owner, ChannelTab.VIDEOS)).items.filterIsInstance<SearchVideo>()
+                    ChannelUpdate(owner, datedUploads(videos, now), true, atom)
                 }
             } catch (e: SearchFailure) {
                 if (rss == null) throw e
@@ -85,7 +95,7 @@ internal class YouTubeFeed(private val http: HttpClient, private val policy: Api
                 if (match == null) item else Publication(item.video, match.published)
             }
             val additional = exact.values.map { it.copy(video = known[it.video.id] ?: it.video) }
-            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true)
+            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true, atom)
         }
 }
 

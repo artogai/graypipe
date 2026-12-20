@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 // Retain only the current navigation stack while the activity hosts the player.
 internal class BrowserState {
     val homeScroll = LazyListState()
-    fun visit(owner: Channel) { channel = ResultList(Feed.Uploads(owner)) }
+    fun visit(owner: Channel) { channel = ChannelState(owner) }
 
     var searching by mutableStateOf(false)
     var editing by mutableStateOf(false)
@@ -29,7 +29,7 @@ internal class BrowserState {
     val query get() = input.text.toString()
     var filter by mutableStateOf(SearchFilter.ALL)
     var results by mutableStateOf<ResultList?>(null)
-    var channel by mutableStateOf<ResultList?>(null)
+    var channel by mutableStateOf<ChannelState?>(null)
     var rejected by mutableStateOf<String?>(null)
 
     fun start(filter: SearchFilter) {
@@ -106,16 +106,16 @@ internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: Su
                 channel != null -> {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
-                        ChannelHeader(channel, subscriptions)
+                        ChannelHeader(channel.initial, subscriptions)
                     }
-                    Results(channel, api, play, null)
+                    key(channel) { ChannelPages(channel, api, play) }
                 }
                 state.searching -> {
                     SearchBar(state, play)
                     HorizontalDivider(color = Color.White.copy(alpha = .12f))
                     if (state.editing) Suggestions(state, api, play)
                     else state.results?.let { list ->
-                        Results(list, api, play) { state.channel = ResultList(Feed.Uploads(it)) }
+                        Results(list, api, play, state::visit)
                     }
                 }
                 else -> Home(state, subscriptions, play)

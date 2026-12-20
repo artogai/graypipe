@@ -14,8 +14,10 @@ internal object Flavor {
     fun network(context: Context): NetworkMonitor = NetworkMonitor.AlwaysOnline
 }
 
+internal val browseCalls = java.util.concurrent.CopyOnWriteArrayList<ChannelTab>()
+
 // Fail one media open, then let the test inspect the page before the replacement is ready.
-internal object LocalPlayback : VideoCatalog by OfflineCatalog("asset:///player.mp4") {
+internal object LocalPlayback : VideoCatalog by OfflineCatalog("asset:///player.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) }) {
     val forbidden = AtomicBoolean()
     @Volatile var refresh: CompletableDeferred<Unit>? = null
 

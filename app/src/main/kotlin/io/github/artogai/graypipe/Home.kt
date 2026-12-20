@@ -30,7 +30,10 @@ internal fun RowScope.ChannelHeader(list: ResultList, model: SubscriptionModel) 
         style = MaterialTheme.typography.titleLarge)
     TextButton(enabled = subscriptions != null, onClick = {
         if (following) confirm = true
-        else model.follow(listOf(owner), list.page?.items.orEmpty().filterIsInstance<SearchVideo>())
+        else {
+            val uploads = list.page?.takeIf { it.channelTabs?.firstOrNull() == ChannelTab.VIDEOS }
+            model.follow(listOf(owner), uploads?.items.orEmpty().filterIsInstance<SearchVideo>())
+        }
     }) {
         Text(stringResource(if (following) R.string.following else R.string.follow),
             color = if (following) Color.LightGray else MaterialTheme.colorScheme.primary)

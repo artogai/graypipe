@@ -115,4 +115,29 @@ class RefreshFailureTest {
             assertEquals(2, requests)
         } finally { db.close() }
     }
+
+    // One line per pass shows silent fallbacks, such as every Atom feed being rejected.
+    @Test
+    fun passSummaryCountsFeedSourcesAndFailures() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
+        try {
+            val store = RoomSubscriptions(db)
+            store.follow(listOf("atom", "rejected", "missing", "down").map { Channel(it, it) })
+            val lines = mutableListOf<String>()
+            val sync = SubscriptionRefresh(store, { sub, _ ->
+                val c = sub.channel
+                when (c.id) {
+                    "atom" -> ChannelUpdate(c, emptyList(), false)
+                    "rejected" -> ChannelUpdate(c, emptyList(), true, AtomStatus.REJECTED)
+                    "missing" -> ChannelUpdate(c, emptyList(), true, AtomStatus.MISSING)
+                    else -> throw SearchFailure(SearchProblem.NETWORK)
+                }
+            }, { DAY * 1000 }, parallelism = 1, log = { lines += it })
+            sync.refresh()
+            val summary = lines.single()
+            for (part in listOf("channels=4", "ok=3", "NETWORK=1", "atom=1", "rejected=1", "missing=1", "page=2")) {
+                assertTrue(part in summary, summary)
+            }
+        } finally { db.close() }
+    }
 }

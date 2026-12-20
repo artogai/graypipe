@@ -167,8 +167,9 @@ class YouTubeExtractor internal constructor(private val networkGuard: okhttp3.In
                 withTimeoutOrNull(timeoutMs) { block() }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (e !is java.io.IOException) Diagnostics.warnOnce("metadata", "Lookup failed", e)
                 null
             }
         }
@@ -204,9 +205,9 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
             Reason.NETWORK -> Failure.NETWORK
             Reason.AGE_RESTRICTED, Reason.EXPLICIT_UNSUPPORTED -> Failure.RESTRICTED
             Reason.UNAVAILABLE, Reason.NO_PLAYABLE_STREAM, Reason.NO_MUSIC_VIDEO -> Failure.NO_STREAM
-            Reason.UNKNOWN -> Failure.UNKNOWN
+            Reason.UNKNOWN -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unknown resolve failure", e) }
         }
-        else -> Failure.UNKNOWN
+        else -> Failure.UNKNOWN.also { Diagnostics.warnOnce("extract", "Unexpected extraction error", e) }
     }
 }
 

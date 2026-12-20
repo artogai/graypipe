@@ -20,8 +20,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.media3.common.util.UnstableApi
 import io.github.artogai.graypipe.core.VideoId
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import io.github.artogai.graypipe.core.YouTubeLink
 
 /** Keeps search results, channel pages and scroll positions across activity recreation. */
@@ -88,8 +86,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             )) {
                 val service = playback ?: return@MaterialTheme
                 // Read only the video here. The watch screen observes the rest of the playback state.
-                val video by remember(service) { service.playback.state.map { it.video }.distinctUntilChanged() }
-                    .collectAsState(service.playback.state.value.video)
+                val session = service.playback.state.collectAsState()
+                val video by remember(session) { derivedStateOf { session.value.video } }
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
                 if (video == null) content()
