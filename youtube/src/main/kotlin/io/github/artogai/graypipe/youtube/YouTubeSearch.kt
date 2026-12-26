@@ -38,7 +38,7 @@ internal class YouTubeSearch(
 
     override suspend fun suggestions(query: String): List<String> {
         if (query.isBlank() || looksLikeLink(query) || query.length > 200) return emptyList()
-        return request(3500) {
+        return request(3500) { logged("suggestions", onlyFailures = true) { note ->
             val locale = locale()
             http.prepareGet("https://suggestqueries-clients6.youtube.com/complete/search") {
                 parameter("client", "youtube")
@@ -51,43 +51,51 @@ internal class YouTubeSearch(
                 parameter("gl", locale.gl)
                 parameter("q", query)
             }.execute {
+                note.status = it.status.value
                 if (it.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
                 val data = it.bodyAsChannel().readBuffer(65537L).readByteArray()
                 if (data.size > 65536) throw SearchFailure(SearchProblem.FORMAT)
                 parseSuggestions(data.decodeToString())
             }
-        }
+        } }
     }
 
     override suspend fun page(feed: Feed, continuation: String?) = request(15000) {
         pages.withLock {
             web.locale = locale()
             val client = YouTubeClient.WEB
-            val response = when (feed) {
-                is Feed.Query -> web.search(
-                    client, query = feed.text.takeIf { continuation == null },
-                    params = if (continuation != null) null else when (feed.filter) {
-                        SearchFilter.ALL -> "8AEB"
-                        SearchFilter.VIDEOS -> "EgIQAfABAQ%3D%3D"
-                        SearchFilter.CHANNELS -> "EgIQAvABAQ%3D%3D"
-                    },
-                    continuation = continuation, setLogin = false,
-                )
-                is Feed.Uploads -> web.browse(
-                    client, browseId = feed.channel.id.takeIf { continuation == null },
-                    params = (feed.tab ?: ChannelTab.VIDEOS).browseParams.takeIf { continuation == null },
-                    continuation = continuation, setLogin = false,
-                )
+            val asked = when (feed) {
+                is Feed.Query -> "search filter=${feed.filter.name.lowercase()}"
+                is Feed.Uploads -> "browse tab=${(feed.tab ?: ChannelTab.VIDEOS).name.lowercase()}"
+            } + if (continuation != null) " more=true" else ""
+            val page = logged(asked) { note ->
+                val response = when (feed) {
+                    is Feed.Query -> web.search(
+                        client, query = feed.text.takeIf { continuation == null },
+                        params = if (continuation != null) null else when (feed.filter) {
+                            SearchFilter.ALL -> "8AEB"
+                            SearchFilter.VIDEOS -> "EgIQAfABAQ%3D%3D"
+                            SearchFilter.CHANNELS -> "EgIQAvABAQ%3D%3D"
+                        },
+                        continuation = continuation, setLogin = false,
+                    )
+                    is Feed.Uploads -> web.browse(
+                        client, browseId = feed.channel.id.takeIf { continuation == null },
+                        params = (feed.tab ?: ChannelTab.VIDEOS).browseParams.takeIf { continuation == null },
+                        continuation = continuation, setLogin = false,
+                    )
+                }
+                parseSearch(note.body(response), feed).also { note.found(it.items) }
             }
-            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-            val page = parseSearch(response.bodyAsText(), feed)
             val first = page.channelTabs?.firstOrNull()
             // A Videos request may return only the menu and an unrelated Home shelf.
             if (feed is Feed.Uploads && feed.tab == null && continuation == null &&
                 first != null && first != ChannelTab.VIDEOS && page.items.isEmpty() && page.next == null) {
-                val fallback = web.browse(client, browseId = feed.channel.id, params = first.browseParams, setLogin = false)
-                if (fallback.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-                parseSearch(fallback.bodyAsText(), feed.copy(tab = first)).copy(channelTabs = page.channelTabs)
+                logged("browse tab=${first.name.lowercase()} fallback=true") { note ->
+                    val body = note.body(web.browse(client, browseId = feed.channel.id, params = first.browseParams, setLogin = false))
+                    parseSearch(body, feed.copy(tab = first)).copy(channelTabs = page.channelTabs)
+                        .also { note.found(it.items) }
+                }
             } else page
         }
     }
@@ -96,9 +104,10 @@ internal class YouTubeSearch(
     override suspend fun comments(cursor: String) = request(15000) {
         pages.withLock {
             web.locale = locale()
-            val response = web.next(YouTubeClient.WEB, continuation = cursor)
-            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-            parseComments(response.bodyAsText())
+            logged("next comments") { note ->
+                parseComments(note.body(web.next(YouTubeClient.WEB, continuation = cursor)))
+                    .also { note.found = " items=${it.comments.size}" }
+            }
         }
     }
 

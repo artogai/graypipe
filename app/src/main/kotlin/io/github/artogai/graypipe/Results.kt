@@ -24,7 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.launch
 
-internal class ResultList(feed: Feed) {
+/** [job] labels the log lines of one opened screen. The tabs of a channel share it. */
+internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p')) {
     val data = SearchResults(feed)
     val scroll = LazyListState()
     var page by mutableStateOf<SearchPage?>(null)
@@ -38,7 +39,11 @@ internal class ResultList(feed: Feed) {
 
     fun request(api: SearchProvider) {
         if (loading?.isActive == true) return
-        loading = scope.launch { fetch(api) }
+        if (page == null && problem == null) Diagnostics.info("page", "$job open " + when (val feed = data.feed) {
+            is Feed.Query -> "search filter=${feed.filter.name.lowercase()}"
+            is Feed.Uploads -> "channel tab=${feed.tab?.name?.lowercase() ?: "first"}"
+        })
+        loading = scope.launch(LogLabel(job)) { fetch(api) }
     }
 
     private suspend fun fetch(api: SearchProvider) {
@@ -48,6 +53,7 @@ internal class ResultList(feed: Feed) {
             page = data.page
             manual = page?.items?.size == previous
         } catch (e: SearchFailure) {
+            Diagnostics.info("page", "$job shown=error problem=${e.problem}")
             problem = e.problem
         }
     }

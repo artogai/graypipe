@@ -92,7 +92,7 @@ internal class ApiPolicy(
         if (response.code == 429) {
             pause(response.header("Retry-After"))
             response.close()
-            throw IOException("API rate limited")
+            throw RateLimited()
         }
         return response
     }

@@ -10,7 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
-internal fun visionManifest(body: String, id: VideoId): Extraction {
+internal fun visionManifest(body: String, id: VideoId, label: String = ""): Extraction {
     val root = Json.parseToJsonElement(body).jsonObject
     val status = root["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.content
     when (status) {
@@ -20,7 +20,7 @@ internal fun visionManifest(body: String, id: VideoId): Extraction {
         else -> {
             val reason = root["playabilityStatus"]?.jsonObject?.get("reason")?.jsonPrimitive?.content
             Diagnostics.info("extract",
-                "manifest refused status=$status reason=${reason?.take(120)}")
+                "${label}manifest refused status=$status reason=${reason?.take(120)}")
             return Failure.NO_STREAM
         }
     }

@@ -95,7 +95,7 @@ class YouTubeExtractor internal constructor(
                     if (spec.delivery == Delivery.VISION_MANIFEST) {
                         val body = playerDetails(videoId) ?: return@attempt Failure.NO_STREAM
                         manifestBody = body
-                        return@attempt visionManifest(body, videoId)
+                        return@attempt visionManifest(body, videoId, labelled(""))
                     }
                     val hints = ContentHints(
                         wantVideo = spec.delivery != Delivery.COMBINED,
@@ -128,8 +128,11 @@ class YouTubeExtractor internal constructor(
     }
 
     override suspend fun watchInfo(videoId: VideoId) = metadata {
-        val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
-        if (response.status.value == 200) parseWatchInfo(response.bodyAsText(), videoId) else null
+        logged("next watch") { note ->
+            val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
+            note.status = response.status.value
+            if (response.status.value == 200) parseWatchInfo(note.body(response), videoId) else null
+        }
     }
 
     // Reuse the session's visitor. A fresh identity for every video costs a request and looks
@@ -138,14 +141,17 @@ class YouTubeExtractor internal constructor(
         for (fresh in listOf(false, true)) {
             val visitor = (if (fresh) tube.fetchFreshVisitorData() else tube.fetchFreshVisitorData(tube.sessionSnapshot()))
                 ?: throw IOException("Visitor data unavailable")
-            val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
-            val body = when (response.status.value) {
-                200 -> response.bodyAsText()
-                408, in 500..599 -> throw IOException("Transient player request failure")
-                else -> null
+            val body = logged("player client=visionos") { note ->
+                val response = tube.player(YouTubeClient.VISIONOS, videoId.value, requestVisitorData = visitor)
+                note.status = response.status.value
+                when (response.status.value) {
+                    200 -> note.body(response)
+                    408, in 500..599 -> throw IOException("Transient player request failure")
+                    else -> null
+                }
             }
             if (!fresh && body != null && asksForFreshVisitor(body)) {
-                Diagnostics.info("extract", "visitor refresh after sign-in request")
+                Diagnostics.info("extract", labelled("visitor refresh after sign-in request"))
                 continue
             }
             return body
@@ -170,11 +176,14 @@ class YouTubeExtractor internal constructor(
     override suspend fun captions(videoId: VideoId) = details.get(videoId)?.captions
 
     private suspend fun loadCaptions(url: String) = metadata {
-        http.prepareGet(url).execute { response ->
-            if (response.status.value != 200) return@execute null
-            val bytes = response.bodyAsChannel().readBuffer(8_000_001L).readByteArray()
-            if (bytes.size !in 1..8_000_000) return@execute null
-            parseCaptions(bytes.decodeToString()).ifEmpty { null }
+        logged("captions") { note ->
+            http.prepareGet(url).execute { response ->
+                note.status = response.status.value
+                if (response.status.value != 200) return@execute null
+                val bytes = response.bodyAsChannel().readBuffer(8_000_001L).readByteArray()
+                if (bytes.size !in 1..8_000_000) return@execute null
+                parseCaptions(bytes.decodeToString()).ifEmpty { null }
+            }
         }
     }
 
@@ -226,8 +235,8 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
         is IOException -> Failure.NETWORK
         is StreamResolveException -> {
             // Record why YouTube refused, per client. Outcomes carry playability status and reason, not links.
-            Diagnostics.info("extract", "refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
-                .joinToString(" ") { "${it.clientName}=${sanitize(it.outcome).take(120)}" })
+            Diagnostics.info("extract", labelled("refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
+                .joinToString(" ") { "${it.clientName}=${sanitize(it.outcome).take(120)}" }))
             val offline = e.diagnostics?.attempts.orEmpty().any { it.outcome == "playability:LIVE_STREAM_OFFLINE" }
             if (offline) Failure.UPCOMING else when (e.reason) {
                 Reason.NETWORK -> Failure.NETWORK

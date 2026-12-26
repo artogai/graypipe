@@ -76,7 +76,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Original audio by default, independent of the phone language: automatic dubbing in other clients was unwanted. The device-language dub is an opt-in setting.
 - Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
 - Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
-- No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache. No in-app log export: logs are read with adb.
+- No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache.
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 
 **Playback**
@@ -97,6 +97,8 @@ Decided already, with the reason. Change one only with new evidence, and update 
 
 **Engineering**
 - Diagnostics stay in release builds, logcat included.
+- Logs leave the phone only through **Export logs** in Settings, to a place the viewer picks. No silent copy in a shared folder. They hold no video or channel IDs, so a log cannot name the video that failed.
+- Job labels use the coroutine context instead of a logging library. SLF4J would need its own setup for the same few lines, and OpenTelemetry is built to send data to a server.
 - Default tests never contact YouTube. Live checks are opt-in, budgeted and rare.
 - Kotlin/JVM rather than KMP or Rust. Cross-language debugging would cost more than it gives now.
 

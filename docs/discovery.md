@@ -64,7 +64,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 4. An entry that is upcoming or on neither tab stays out, and an unconfirmed copy saved earlier is removed.
 
 - The Videos tab is also loaded on the initial sync, when Atom fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Tab calls are spaced 1.5–3 seconds apart across workers; Atom is not spaced. A suitable open channel page can replace the initial Videos tab request.
-- While an announcement waits, each check of its channel loads both tabs. There is no cache for this: the check interval already limits it. The `live=` count in the pass log shows the cost.
+- While an announcement waits, each check of its channel loads both tabs. There is no cache for this: the check interval already limits it. The `liveTab=` count in the [pass log](development.md#logs) shows the cost.
 - When a tab fails, confirmed videos are saved, unconfirmed entries wait and the channel is retried with the failure backoff.
 - Atom lists explicit Shorts links, which are skipped. Entries past the feed retention are ignored.
 - **Pitfall:** Atom lists scheduled streams, premieres and finished streams like any upload, with the same fields. Views do not identify an announcement: visitors of its waiting page count, so it can have one or two. The Videos tab omits streams, including finished ones.

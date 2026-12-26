@@ -86,15 +86,18 @@ class StorageTest {
             val store = RoomSubscriptions(db)
             store.follow((1..12).map { Channel("id$it", "Name $it") })
             val release = CompletableDeferred<Unit>()
+            val crowded = CompletableDeferred<Unit>()
             val calls = mutableSetOf<String>()
             var active = 0
             var peak = 0
             val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 check(calls.add(sub.channel.id))
                 peak = maxOf(peak, ++active)
+                if (active == 3) crowded.complete(Unit)
                 val n = calls.size
                 try {
-                    if (n == 1) release.await() else yield()
+                    // Hold the second check until the third runs, so the peak does not depend on timing.
+                    if (n == 1) release.await() else crowded.await()
                     if (n in 2..4) throw SearchFailure(SearchProblem.NETWORK)
                     ChannelUpdate(sub.channel, emptyList(), false)
                 } finally { active-- }

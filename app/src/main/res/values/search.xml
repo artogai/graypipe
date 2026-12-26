@@ -39,6 +39,11 @@
     </plurals>
     <string name="already_imported">Already subscribed to these channels</string>
     <string name="settings">Settings</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="export_logs">Export logs</string>
+    <string name="export_logs_detail">Up to 30 days, without video IDs or titles</string>
+    <string name="logs_exported">Logs exported</string>
+    <string name="log_export_failed">Couldn’t export logs</string>
     <string name="playback_settings">Playback</string>
     <string name="auto_quality_limit">Auto quality limit</string>
     <string name="best_quality">Best available</string>

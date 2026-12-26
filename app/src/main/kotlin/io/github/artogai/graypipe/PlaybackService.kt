@@ -106,7 +106,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
-    override fun onTaskRemoved(rootIntent: Intent?) = select(null)
+    override fun onTaskRemoved(rootIntent: Intent?) = select(null, "taskRemoved")
 
     override fun onDestroy() {
         playback.close()
@@ -115,8 +115,8 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    internal fun select(id: VideoId?) {
-        playback.select(id)
+    internal fun select(id: VideoId?, origin: String) {
+        playback.select(id, origin)
         if (id == null) {
             closeSession()
             stopSelf()
@@ -262,6 +262,7 @@ class PlaybackService : MediaSessionService() {
         override fun onEvents(player: Player, changes: Player.Events) {
             if (changes.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
                     Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) events.stateChanged()
+            if (changes.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && exo.playbackState == Player.STATE_ENDED) events.ended()
         }
 
         override fun onPlayerError(error: PlaybackException) {

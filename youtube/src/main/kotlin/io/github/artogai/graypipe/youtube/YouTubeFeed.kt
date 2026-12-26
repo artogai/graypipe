@@ -73,11 +73,12 @@ internal class YouTubeFeed(
     private suspend fun browse(channel: Channel, tab: ChannelTab): Pair<Channel, List<SearchVideo>> {
         paceBrowse()
         return fetch {
-            val response = web.browse(YouTubeClient.WEB, browseId = channel.id, params = tab.browseParams)
-            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-            val body = response.bodyAsText()
-            val owner = channelMetadata(body, channel)
-            owner to parseSearch(body, Feed.Uploads(owner, tab)).items.filterIsInstance<SearchVideo>()
+            logged("browse tab=${tab.name.lowercase()}") { note ->
+                val body = note.body(web.browse(YouTubeClient.WEB, browseId = channel.id, params = tab.browseParams))
+                val owner = channelMetadata(body, channel)
+                val items = parseSearch(body, Feed.Uploads(owner, tab)).items.also(note::found)
+                owner to items.filterIsInstance<SearchVideo>()
+            }
         }
     }
 
@@ -94,13 +95,17 @@ internal class YouTubeFeed(
             var atom = AtomStatus.OK
             val rss = try {
                 fetch {
-                    http.prepareGet("https://www.youtube.com/feeds/videos.xml") {
-                        parameter("channel_id", channel.id)
-                    }.execute { response ->
-                        if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-                        val bytes = response.bodyAsChannel().readBuffer(1_000_001L).readByteArray()
-                        require(bytes.size <= 1_000_000)
-                        parseFeed(bytes.decodeToString(), channel)
+                    // One per channel in every pass. The channel and pass lines cover the successful ones.
+                    logged("rss", onlyFailures = true) { note ->
+                        http.prepareGet("https://www.youtube.com/feeds/videos.xml") {
+                            parameter("channel_id", channel.id)
+                        }.execute { response ->
+                            note.status = response.status.value
+                            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+                            val bytes = response.bodyAsChannel().readBuffer(1_000_001L).readByteArray()
+                            require(bytes.size <= 1_000_000)
+                            parseFeed(bytes.decodeToString(), channel)
+                        }
                     }
                 }
             } catch (e: SearchFailure) {
@@ -112,7 +117,8 @@ internal class YouTubeFeed(
             // Storage drops old videos, so they would look new on every pass.
             val unknown = entries.filter { it.video.id !in confirmed && it.published >= now - FEED_RETENTION }
             fun confirmedOnly(update: ChannelUpdate) = update.copy(
-                videos = entries.filter { it.video.id in confirmed }, partial = unknown.isNotEmpty())
+                videos = entries.filter { it.video.id in confirmed }, partial = unknown.isNotEmpty(),
+                new = unknown.size, atom = atom)
             if (rateLimitUntil() > initialLimit) {
                 return@withContext rss?.let(::confirmedOnly) ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
             }
@@ -124,7 +130,7 @@ internal class YouTubeFeed(
             val (owner, uploads) = if (seeded) author to seed else try {
                 browse(author, ChannelTab.VIDEOS)
             } catch (e: SearchFailure) {
-                return@withContext confirmedOnly(rss ?: throw e)
+                return@withContext confirmedOnly(rss ?: throw e).copy(tabs = setOf(ChannelTab.VIDEOS))
             }
             val listed = uploads.associateBy { it.id }
             val missing = unknown.any { it.video.id !in listed }
@@ -150,7 +156,10 @@ internal class YouTubeFeed(
             val shown = current.map { it.video.id }.toSet()
             ChannelUpdate(owner, (current + older).distinctBy { it.video.id }, streams != null, atom,
                 withdrawn = if (streams == null) emptyList() else unknown.map { it.video.id }.filter { it !in shown },
-                partial = streams == null, live = missing)
+                partial = streams == null,
+                tabs = setOfNotNull(ChannelTab.VIDEOS.takeUnless { seeded }, ChannelTab.LIVE.takeIf { missing }),
+                new = unknown.size, added = unknown.count { it.video.id in shown },
+                upcoming = unknown.count { (listed[it.video.id] ?: streams?.get(it.video.id))?.upcoming == true })
         }
 }
 

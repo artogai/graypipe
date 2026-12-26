@@ -14,8 +14,9 @@ import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.launch
 
 internal class ChannelState(owner: Channel) {
-    val initial = ResultList(Feed.Uploads(owner))
-    val lists = ChannelTab.entries.drop(1).associateWith { ResultList(Feed.Uploads(owner, it)) }
+    private val job = LogLabel.job('p')
+    val initial = ResultList(Feed.Uploads(owner), job)
+    val lists = ChannelTab.entries.drop(1).associateWith { ResultList(Feed.Uploads(owner, it), job) }
     // The first browse response contains the tab menu, even on channels without Videos.
     val tabs get() = initial.page?.channelTabs ?: listOf(ChannelTab.VIDEOS)
     val pager = PagerState { tabs.size.coerceAtLeast(1) }

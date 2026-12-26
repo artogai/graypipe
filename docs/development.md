@@ -101,19 +101,38 @@ python3 -m pip install av==19.1.0
 
 ## Logs
 
-[Diagnostics](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt) is a process-wide sink, kept in release builds too. Android mirrors each line to logcat with the tag `GrayPipe` plus the area (`GrayPipePlayback`, `GrayPipeFeed`, …) and to two rotating private files of 512 KiB, written on a background thread. Logcat on a busy phone keeps only minutes, so the file is the record for problems noticed later.
+[Diagnostics](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt) is a process-wide sink, kept in release builds too. Android mirrors each line to logcat with the tag `GrayPipe` plus the area (`GrayPipePlayback`, `GrayPipeFeed`, …) and to private daily files, written on a background thread. Files are kept for 30 days and 20 MB together; the oldest go first. Logcat on a busy phone keeps only minutes, so the files are the record for problems noticed later.
+
+**Settings → Export logs** saves everything into one text file at a place the viewer picks. It works in release builds, where `run-as` does not. With adb:
 
 ```sh
 adb logcat -s GrayPipePlayback
-adb shell run-as io.github.artogai.graypipe.debug cat no_backup/logs/diagnostics.log   # debug builds
+adb shell run-as io.github.artogai.graypipe.debug sh -c '"cat no_backup/logs/*.log"'   # debug builds
 ```
 
-- Each refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads (`page`), Live tab requests (`live`), channels with a failed tab (`partial`), stop reason and duration.
+One label joins the lines of one job, so `grep job=f3k9x2` shows all of it. The label travels in the coroutine context ([LogLabel](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt)). Each level writes only what it alone knows.
+
+```
+feed job=f3k9x2 start manual=true channels=179
+http job=f3k9x2 ch=37 browse tab=videos status=200 ms=412 kb=310 items=30
+http job=f3k9x2 ch=37 browse tab=live status=200 ms=380 kb=295 items=30 upcoming=2
+feed job=f3k9x2 ch=37 new=2 added=1 upcoming=1
+feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41200
+```
+
+| Label | Job |
+|---|---|
+| `job=f…` | One subscription refresh. `ch` numbers a channel within this pass; it is not an ID |
+| `job=p…` | One opened search, channel or comments |
+| `session` `attempt` | One opened video and its load attempts. Sessions start over with each process, which begins with `app start` |
+
+- `http` has one line per API request: the request, status, failure, time, size and parsed items. `status=200 items=0` for a channel that has videos means the format changed. Atom (`rss`) and suggestions log only failures. Media and images are not logged here; the player reports its own failures.
+- **Pitfall:** the label does not reach requests that InnerTubeX makes itself, even through an HTTP client plugin. Wrap our own calls in `logged` ([ApiLog](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/ApiLog.kt)). Extraction inside the library shows only as the profile's outcome and the refusal reason.
+- A channel gets a `feed` line only when it has new entries, a problem or no Atom feed. `waiting` entries could not be checked because a tab failed; `unlisted` ones are on no tab.
+- A video logs where it was opened from, the first frame, recovery steps, every error and notice shown, and how it ended (`user`, `nextVideo`, `taskRemoved` or `service`).
 - Parser failures, unknown extraction errors and storage failures log a warning, with a stack trace on the first occurrence of each kind.
 - An uncaught exception is written synchronously before the process ends. On Android 11+ the next start records why earlier processes ended (crash, ANR, low memory, user stop).
-- Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video IDs or titles. Sanitize fixtures and reports.
-
-There is no in-app log export; read logs with adb.
+- Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video or channel IDs, titles or search text. Sanitize fixtures and reports.
 
 ## Investigating a live failure
 

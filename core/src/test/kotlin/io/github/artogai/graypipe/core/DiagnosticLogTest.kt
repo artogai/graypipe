@@ -1,7 +1,10 @@
 package io.github.artogai.graypipe.core
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Instant
 import kotlin.test.*
+import kotlinx.coroutines.*
 import org.junit.jupiter.api.io.TempDir
 
 class DiagnosticLogTest {
@@ -15,14 +18,72 @@ class DiagnosticLogTest {
     }
 
     @Test
-    fun keepsTwoFilesWithinTheSizeLimit() {
-        val log = DiagnosticLog(folder, maxBytes = 1_000, clock = { 0 })
-        repeat(100) { log.write("feed", "line $it ${"x".repeat(40)}") }
-        val files = folder.listFiles().orEmpty().map { it.name }.sorted()
-        assertEquals(listOf("diagnostics.1.log", "diagnostics.log"), files)
+    fun dropsQuotedResponsesButKeepsTheStack() {
+        val error = IllegalArgumentException("Unexpected token at offset 5\nJSON input: .....{\"title\":\n\"Private title\"}.....")
+        val text = sanitize("feed Unreadable\n" + error.stackTraceToString())
+        assertFalse("title" in text.lowercase(), text)
+        assertTrue("Unexpected token at offset 5" in text && "\tat " in text, text)
+    }
+
+    private var now = Instant.parse("2026-12-27T23:59:00Z").toEpochMilli()
+    private fun log(maxBytes: Long = 1_000_000, partBytes: Long = 1_000) =
+        DiagnosticLog(folder, maxBytes = maxBytes, partBytes = partBytes, clock = { now })
+    private fun names() = folder.list().orEmpty().sorted()
+    private fun DiagnosticLog.text() = ByteArrayOutputStream().also(::export).toString()
+
+    @Test
+    fun keepsThirtyDaysInDailyFiles() {
+        val log = log()
+        log.write("feed", "first day")
+        now += 2 * MINUTE
+        log.write("feed", "second day")
+        assertEquals(listOf("2026-12-27-000.log", "2026-12-28-000.log"), names())
+        now += 29 * DAY
+        log.write("feed", "still kept")
+        assertEquals(3, names().size)
+        now += DAY
+        log.write("feed", "a month later")
+        assertEquals(listOf("2026-12-28-000.log", "2027-01-26-000.log", "2027-01-27-000.log"), names())
+        assertEquals(listOf("second day", "still kept", "a month later"),
+            log.text().trim().lines().map { it.substringAfter("feed ") })
+    }
+
+    // A failure that repeats all day must not fill the phone. The newest lines matter most.
+    @Test
+    fun dropsTheOldestPartsAboveTheSizeLimit() {
+        val log = log(maxBytes = 5_000)
+        repeat(300) { log.write("feed", "line $it ${"x".repeat(40)}") }
         assertTrue(folder.listFiles()!!.all { it.length() <= 1_000 })
-        val text = log.read()
-        assertTrue("line 99" in text)
-        assertTrue(text.indexOf("line 98") < text.indexOf("line 99"))
+        assertTrue(folder.listFiles()!!.sumOf { it.length() } <= 5_000)
+        val lines = log.text().trim().lines().map { it.substringAfter("line ").substringBefore(' ').toInt() }
+        assertEquals((lines.first()..299).toList(), lines)
+    }
+
+    @Test
+    fun continuesTodaysFileAfterARestart() {
+        log().write("app", "one")
+        log().write("app", "two")
+        assertEquals(listOf("2026-12-27-000.log"), names())
+        assertEquals(2, log().text().trim().lines().size)
+    }
+
+    // Version 0.1.0 kept two files without a date. An update must not lose them.
+    @Test
+    fun adoptsTheFilesOfTheFirstRelease() {
+        File(folder, "diagnostics.1.log").apply { writeText("oldest\n"); setLastModified(now) }
+        File(folder, "diagnostics.log").apply { writeText("older\n"); setLastModified(now) }
+        val log = log()
+        log.write("app", "new")
+        val lines = log.text().trim().lines()
+        assertEquals(listOf("oldest", "older"), lines.take(2))
+        assertTrue(lines.last().endsWith("app new"))
+    }
+
+    @Test
+    fun labelReachesNestedWork() = runBlocking {
+        assertEquals("plain", labelled("plain"))
+        withContext(LogLabel("job=f1 ch=3") + Dispatchers.IO) {
+            withTimeout(1_000) { assertEquals("job=f1 ch=3 browse", labelled("browse")) }
+        }
     }
 }

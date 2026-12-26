@@ -153,6 +153,8 @@ internal fun SettingsScreen(store: SettingsStore, subscriptions: SubscriptionMod
         }
         item { Header(R.string.subscriptions) }
         item { SubscriptionTransfer(subscriptions) }
+        item { Header(R.string.diagnostics) }
+        item { LogExport() }
     }
     choice?.let { current ->
         AlertDialog(

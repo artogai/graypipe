@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.*
 
-internal class CommentList(first: String) {
+internal class CommentList(first: String, private val job: String, private val kind: String) {
     private val data = CommentThread(first)
     var comments by mutableStateOf(emptyList<Comment>())
     var more by mutableStateOf(true)
@@ -33,12 +33,14 @@ internal class CommentList(first: String) {
 
     fun request(api: CommentProvider) {
         if (loading?.isActive == true) return
-        loading = scope.launch {
+        if (comments.isEmpty() && problem == null) Diagnostics.info("page", "$job open $kind")
+        loading = scope.launch(LogLabel(job)) {
             try {
                 data.load(api)
                 comments = data.comments
                 more = data.next != null
             } catch (e: SearchFailure) {
+                Diagnostics.info("page", "$job shown=error problem=${e.problem}")
                 problem = e.problem
             }
         }
@@ -47,7 +49,9 @@ internal class CommentList(first: String) {
 
 /** Comments of one video: top-level comments and at most one open reply thread. */
 internal class CommentsPanel(first: String) {
-    val top = CommentList(first)
+    private val job = LogLabel.job('p')
+    val top = CommentList(first, job, "comments")
+    fun replies(cursor: String) = CommentList(cursor, job, "replies")
     var thread by mutableStateOf<Pair<Comment, CommentList>?>(null)
     /** Where the comments were scrolled when a thread opened. */
     var returnTo = 0 to 0

@@ -148,6 +148,7 @@ class FeedStreamsTest {
         val waiting = check(announcement, upload, confirmed = setOf("upload00001"))
         assertEquals(setOf("upload00001"), waiting.durations.keys)
         assertFalse(waiting.update.partial)
+        assertEquals(listOf(1, 0, 1), waiting.update.run { listOf(new, added, upcoming) })
         val aired = check(announcement, upload, confirmed = setOf("upload00001"),
             live = tab("streams", card("upcoming001", "58:10", "12K views", "Streamed 2 hours ago")))
         assertEquals("58:10", aired.durations["upcoming001"])
@@ -157,6 +158,7 @@ class FeedStreamsTest {
     @Test
     fun entryOnNeitherTabStaysOut() {
         val pass = check(entry("elsewhere01", "2026-12-26T10:00:00Z", 900), upload)
+        assertEquals(listOf(2, 1, 0), pass.update.run { listOf(new, added, upcoming) })
         assertEquals(setOf("upload00001"), pass.durations.keys)
     }
 

@@ -195,7 +195,7 @@ private fun WatchDetails(
             if (showComments) commentItems(entry, loaded, panel, follow, open = { comment ->
                 comment.repliesFrom?.let { cursor ->
                     panel?.returnTo = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
-                    panel?.thread = comment to CommentList(cursor)
+                    panel?.let { it.thread = comment to it.replies(cursor) }
                     scope.launch { scroll.scrollToItem(1) }
                 }
             }, close = ::closeThread)

@@ -76,6 +76,7 @@ class PlaybackControllerTest {
     private val network = FakeNetwork()
     private val players = mutableListOf<FakePlayer>()
     private val notices = mutableListOf<PlaybackNotice>()
+    private val lines = mutableListOf<String>()
 
     private fun direct(profile: ProfileId, height: Int = 1080) = Extraction.Direct(
         video, profile, "video$height", "audio", emptyMap(), height, listOf(1080, 720, 480), null,
@@ -102,8 +103,38 @@ class PlaybackControllerTest {
         elapsed = { testScheduler.currentTime },
         now = { Instant.fromEpochMilliseconds(0) },
         notify = { notices += it },
+        log = { lines += it },
         preferences = { preferences },
     )
+
+    // The log must tell where a video came from, what the viewer saw and how it ended.
+    @Test
+    fun logTellsHowEachVideoStartedAndEnded() = test {
+        val labels = mutableListOf<String>()
+        catalog.extractor = { profile, _ ->
+            labels += labelled("")
+            if (lines.any { "from=search" in it }) Extraction.Failure.RESTRICTED else direct(profile)
+        }
+        val playback = controller()
+        playback.select(video, "feed")
+        runCurrent()
+        players.last().positionMs = 5_000
+        players.last().events.firstFrame()
+        players.last().events.ended()
+        playback.select(video, "search")
+        runCurrent()
+        playback.select(null, "user")
+        fun line(session: Int, text: String) = assertTrue(
+            lines.any { it.startsWith("session=$session ") && text in it }, "$text in $lines")
+        line(1, "open from=feed")
+        line(1, "ended positionMs=5000")
+        line(1, "end by=nextVideo positionMs=5000 durationMs=600000 firstFrame=true")
+        line(2, "open from=search")
+        line(2, "shown=error kind=RESTRICTED")
+        line(2, "end by=user")
+        assertTrue("error=RESTRICTED" in lines.last(), lines.last())
+        assertEquals(listOf("session=1 attempt=1 ", "session=2 attempt=1 "), labels)
+    }
 
     @Test
     fun autoQualityFollowsThePreferenceForTheNextVideo() = test {

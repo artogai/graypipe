@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         shared = url
         browser.receive(url)
         pending = null
-        YouTubeLink.find(url)?.let(::select)
+        YouTubeLink.find(url)?.let { select(it, "sharedLink") }
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val state = pending
         pending = null
         if (state != null) service.restore(state)
-        else shared?.let(YouTubeLink::find)?.let { if (it != video) service.select(it) }
+        else shared?.let(YouTubeLink::find)?.let { if (it != video) service.select(it, "sharedLink") }
         if (video == null) subscriptions.refresh()
         systemBars()
     }
@@ -102,13 +102,13 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val video by remember(service) { service.playback.state.map { it.video }.distinctUntilChanged() }
                     .collectAsState(service.playback.state.value.video)
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
-                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::select) }
+                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::play) }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
-                    else WatchScreen(service.playback, graph.catalog.comments, mini, opened, content, ::select,
+                    else WatchScreen(service.playback, graph.catalog.comments, mini, opened, content, ::play,
                         visit = { browser.visit(it); minimize() },
                         minimize = ::minimize, expand = ::expand,
-                        close = { select(null) },
+                        close = ::closeVideo,
                     ) { view, player ->
                         PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::rotate).also {
                             val surface = java.lang.ref.WeakReference(view)
@@ -145,16 +145,30 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     }
 
     /** Closes the video, as the mini-player's close button does. */
-    internal fun closeVideo() = select(null)
+    internal fun closeVideo() = select(null, "user")
 
-    private fun select(id: VideoId?) {
+    private fun play(id: VideoId) {
+        val row = OpenedRow.last?.video?.id == id
+        val watching = video != null && !mini
+        select(id, when {
+            watching && row -> "recommended"
+            watching -> "comment"
+            !row -> "link"
+            browser.channel != null -> "channel"
+            browser.searching -> "search"
+            else -> "feed"
+        })
+    }
+
+    /** [origin] is where the video was opened from or who closed it, for the log. */
+    private fun select(id: VideoId?, origin: String) {
         if (id == null) unlock()
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && !browser.searching && browser.channel == null
         val resume = mini && id != null && id == video
         if (id != video) opened = OpenedRow.last?.takeIf { it.video.id == id }
         mini = false
-        if (!resume) playback?.select(id)
+        if (!resume) playback?.select(id, origin)
         if (returningHome) subscriptions.refresh()
         systemBars()
     }

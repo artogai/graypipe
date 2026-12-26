@@ -51,6 +51,8 @@ interface PlayerEvents {
     fun failed(problem: PlaybackProblem, detail: String, httpStatus: Int? = null, retryAfter: String? = null)
     /** Play intent, playback state or suppression changed. */
     fun stateChanged()
+    /** The video played to its end. */
+    fun ended() = Unit
 }
 
 fun interface PlayerHost {
@@ -176,14 +178,30 @@ class PlaybackController(
     private var profiles = settings.profiles
     private var previousNetwork: Any? = null
 
-    private fun trace(event: String) = log("session=$sessionNumber attempt=$attemptNumber $event")
+    private val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
+    private fun trace(event: String) = log("${label.text} $event")
+
+    private fun traceEnd(by: String) {
+        if (current.video == null) return
+        val player = current.player
+        trace("end by=$by positionMs=${player?.positionMs ?: position} durationMs=${player?.durationMs ?: 0} " +
+            "firstFrame=${metadataJob != null}" + (current.failure?.let { " error=${it.kind}" } ?: ""))
+    }
+
+    private fun warn(notice: PlaybackNotice) {
+        trace("shown=notice kind=$notice")
+        notify(notice)
+    }
 
     private fun publish(change: PlaybackState.() -> PlaybackState) = published.update(change)
 
-    fun select(id: VideoId?) {
+    /** Play [id], or close with null. [origin] says where from, or what closed the video, for the log. */
+    fun select(id: VideoId?, origin: String = "unknown") {
+        traceEnd(if (id == null) origin else "nextVideo")
         release()
         if (id != null) sessionNumber++
         attemptNumber = 0
+        if (id != null) trace("open from=$origin")
         captions = CaptionState(catalog)
         publish { PlaybackState(video = id) }
         selectedAudioId = null
@@ -215,6 +233,7 @@ class PlaybackController(
         if (saved.size == profiles.size && saved.toSet() == profiles.toSet()) profiles = saved
         startAt = snapshot.startAt?.takeIf { it in profiles }
         refreshed = snapshot.refreshed
+        trace("open from=restore positionMs=$position")
         load()
     }
 
@@ -236,6 +255,7 @@ class PlaybackController(
     }
 
     fun retry() {
+        trace("retry by=user")
         startAt = null
         refreshed = null
         budget = RecoveryBudget()
@@ -244,7 +264,10 @@ class PlaybackController(
     }
 
     /** Stop playback and cancel pending work, as when the service goes away. */
-    fun close() = release()
+    fun close() {
+        traceEnd("service")
+        release()
+    }
 
     private suspend fun connectionReady(): Boolean {
         if (network.online()) {
@@ -282,7 +305,7 @@ class PlaybackController(
         attemptNumber++
         attemptStart = elapsed()
         trace("load profile=${startAt?.value ?: profiles.first().value} refresh=$refreshLinks")
-        loading = scope.launch {
+        loading = scope.launch(label) {
             if (delayMs > 0) delay(delayMs)
             if (!connectionReady()) {
                 trace("stage=network outcome=offline")
@@ -327,7 +350,7 @@ class PlaybackController(
                             tracks = catalog.audioTracks(id).orEmpty()
                             if (selectedAudio() == null) {
                                 selectedAudioId = null
-                                notify(PlaybackNotice.AUDIO_FALLBACK)
+                                warn(PlaybackNotice.AUDIO_FALLBACK)
                             }
                         }
                     }
@@ -359,7 +382,10 @@ class PlaybackController(
         }
     }
 
-    private fun fail(failure: PlaybackFailure) = publish { copy(failure = failure) }
+    private fun fail(failure: PlaybackFailure) {
+        trace("shown=error kind=${failure.kind}" + (failure.detail?.let { " detail=$it" } ?: ""))
+        publish { copy(failure = failure) }
+    }
 
     private inner class Attempt(val initial: Extraction.Source) : PlayerEvents {
         lateinit var handle: PlayerHandle
@@ -370,7 +396,7 @@ class PlaybackController(
             if (!active || metadataJob != null) return
             trace("firstFrame profile=${initial.profile.value} live=${handle.live} elapsedMs=${elapsed() - attemptStart}")
             val player = handle
-            metadataJob = scope.launch {
+            metadataJob = scope.launch(label) {
                 // Avoid competing with an immediate media failure for the extractor lock.
                 delay(250)
                 val id = initial.videoId
@@ -397,6 +423,10 @@ class PlaybackController(
 
         override fun stateChanged() {
             if (active) watch(handle)
+        }
+
+        override fun ended() {
+            if (active) trace("ended positionMs=${handle.positionMs}")
         }
     }
 
@@ -455,7 +485,7 @@ class PlaybackController(
         if (selectedAudioId != null && dropAudio) {
             trace("recover action=originalAudio")
             selectedAudioId = null
-            notify(PlaybackNotice.AUDIO_FALLBACK)
+            warn(PlaybackNotice.AUDIO_FALLBACK)
             replace(failed)
             return
         }
@@ -525,7 +555,7 @@ class PlaybackController(
             handle.constrain(request, preferences().autoHeight)
             return
         }
-        switching = scope.launch {
+        switching = scope.launch(label) {
             val started = elapsed()
             val result = catalog.extract(original.videoId, original.profile, request ?: preferences().autoHeight)
             val outcome = (result as? Failure)?.name ?: "OK"
@@ -534,7 +564,7 @@ class PlaybackController(
             if (current.player !== handle || source !== original) return@launch
             val resolvedHeight = (result as? Extraction.Source)?.fixedHeight
             if (result !is Extraction.Source || resolvedHeight == null || (request != null && resolvedHeight != request)) {
-                notify(PlaybackNotice.SWITCH_FAILED)
+                warn(PlaybackNotice.SWITCH_FAILED)
             } else {
                 publish { copy(height = request) }
                 source = result
@@ -554,7 +584,7 @@ class PlaybackController(
         val handle = current.player ?: return null
         val playing = source ?: return null
         if (!audioReady) {
-            val loaded = catalog.audioTracks(playing.videoId) ?: return null
+            val loaded = withContext(label) { catalog.audioTracks(playing.videoId) } ?: return null
             if (current.player !== handle) return null
             tracks = loaded
         }

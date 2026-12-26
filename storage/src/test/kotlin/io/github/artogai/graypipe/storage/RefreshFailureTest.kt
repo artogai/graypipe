@@ -144,26 +144,38 @@ class RefreshFailureTest {
         } finally { db.close() }
     }
 
-    // One line per pass shows silent fallbacks, such as every Atom feed being rejected.
+    // The last line of a pass shows silent fallbacks, such as every Atom feed being rejected. One label
+    // joins it with the channels where something happened.
     @Test
-    fun passSummaryCountsFeedSourcesAndFailures() = runBlocking {
+    fun passLogsOneJobWithItsChannelsAndTotals() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder<SubscriptionDatabase>().setDriver(BundledSQLiteDriver()).build()
         try {
             val store = RoomSubscriptions(db)
-            store.follow(listOf("atom", "rejected", "missing", "down").map { Channel(it, it) })
+            store.follow(listOf("atom", "rejected", "missing", "down", "quiet").map { Channel(it, it) })
             val lines = mutableListOf<String>()
             val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 val c = sub.channel
                 when (c.id) {
-                    "atom" -> ChannelUpdate(c, emptyList(), false, partial = true, live = true)
-                    "rejected" -> ChannelUpdate(c, emptyList(), true, AtomStatus.REJECTED)
+                    "atom" -> ChannelUpdate(c, emptyList(), false, partial = true, new = 3, added = 1, upcoming = 1,
+                        tabs = setOf(ChannelTab.VIDEOS, ChannelTab.LIVE))
+                    "rejected" -> ChannelUpdate(c, emptyList(), true, AtomStatus.REJECTED, tabs = setOf(ChannelTab.VIDEOS))
                     "missing" -> ChannelUpdate(c, emptyList(), true, AtomStatus.MISSING)
+                    "quiet" -> ChannelUpdate(c, emptyList(), false)
                     else -> throw SearchFailure(SearchProblem.NETWORK)
                 }
             }, { DAY * 1000 }, parallelism = 1, log = { lines += it })
             sync.refresh()
-            val summary = lines.single()
-            for (part in listOf("channels=4", "ok=3", "NETWORK=1", "atom=1", "rejected=1", "missing=1", "page=2", "live=1", "partial=1")) {
+            val job = lines.first().substringBefore(' ')
+            assertTrue(Regex("job=f[0-9a-z]{5}").matches(job), job)
+            assertTrue(lines.all { it.startsWith("$job ") }, "$lines")
+            assertTrue(lines.first().endsWith("start manual=false channels=5"))
+            val channels = lines.drop(1).dropLast(1)
+            assertEquals(4, channels.size)
+            assertEquals(4, channels.map { it.split(' ')[1] }.distinct().size)
+            assertEquals(1, channels.count { it.endsWith("new=3 added=1 upcoming=1 waiting=1 partial retryInMin=5") })
+            assertEquals(1, channels.count { it.endsWith("failed=NETWORK retryInMin=5") })
+            val summary = lines.last()
+            for (part in listOf("ok=3", "partial=1", "failed=1", "NETWORK=1", "atom=2", "rejected=1", "missing=1", "videosTab=2", "liveTab=1")) {
                 assertTrue(part in summary, summary)
             }
         } finally { db.close() }

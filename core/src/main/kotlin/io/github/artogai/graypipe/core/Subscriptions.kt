@@ -46,8 +46,11 @@ data class ChannelUpdate(
     val withdrawn: List<VideoId> = emptyList(),
     /** Some new entries could not be confirmed because a tab failed. Ask again soon. */
     val partial: Boolean = false,
-    /** Whether the Live tab was requested. Only diagnostics read it. */
-    val live: Boolean = false,
+    // Only diagnostics read the rest: which tabs were asked and what became of new Atom entries.
+    val tabs: Set<ChannelTab> = emptySet(),
+    val new: Int = 0,
+    val added: Int = 0,
+    val upcoming: Int = 0,
 )
 
 interface SubscriptionStore {
@@ -100,6 +103,7 @@ class SubscriptionRefresh(
     suspend fun refresh(manual: Boolean = false, seeds: Map<String, List<SearchVideo>> = emptyMap()) {
         if (!gate.tryLock()) return
         var summary: PassSummary? = null
+        val job = LogLabel.job('f')
         try {
             val start = clock()
             val initialLimit = source.rateLimitUntil()
@@ -122,22 +126,26 @@ class SubscriptionRefresh(
                 .take(if (manual || following) Int.MAX_VALUE else 100)
             if (pending.isEmpty()) return
             progress.value = RefreshState(0, pending.size)
-            val pass = PassSummary(manual, pending.size, start).also { summary = it }
+            log("$job start manual=$manual channels=${pending.size}")
+            val pass = PassSummary(start).also { summary = it }
             val lock = Mutex()
             var consecutive = 0
             var stop: SearchFailure? = null
-            for ((index, batch) in pending.chunked(50).withIndex()) {
+            for ((index, batch) in pending.withIndex().chunked(50).withIndex()) {
                 if (index > 0) waitBetweenBatches(Random.nextLong(6000L, 12001L))
                 val queue = batch.iterator()
                 coroutineScope {
                     repeat(parallelism.coerceIn(1, 3).coerceAtMost(batch.size)) {
                         launch {
                             while (isActive) {
-                                val sub = lock.withLock {
+                                val (number, sub) = lock.withLock {
                                     if (stop != null || !queue.hasNext() || source.rateLimitUntil() > initialLimit) null
                                     else queue.next()
                                 } ?: break
-                                val outcome = checkChannel(sub, seeds[sub.channel.id].orEmpty())
+                                // The number identifies the channel within this pass only.
+                                val outcome = withContext(LogLabel("$job ch=${number + 1}")) {
+                                    checkChannel(sub, seeds[sub.channel.id].orEmpty())
+                                }
                                 val failure = outcome as? SearchFailure
                                 lock.withLock {
                                     pass.add(outcome)
@@ -168,7 +176,7 @@ class SubscriptionRefresh(
             summary?.stop = "CANCELLED"
             throw e
         } finally {
-            summary?.let { log(it.line(clock())) }
+            summary?.let { log("$job ${it.line(clock())}") }
             progress.value = null
             gate.unlock()
         }
@@ -185,6 +193,8 @@ class SubscriptionRefresh(
             if (e !is SearchFailure) Diagnostics.warnOnce("feed", "Unexpected channel error", e)
             val failure = e as? SearchFailure ?: SearchFailure(SearchProblem.FORMAT)
             if (failure.problem != SearchProblem.RATE_LIMIT) backOff(sub)
+            log(labelled("failed=${failure.problem}" +
+                if (failure.problem == SearchProblem.RATE_LIMIT) "" else " retryInMin=${retryDelay(sub.failures) / MINUTE}"))
             return failure
         }
         val now = clock()
@@ -192,12 +202,14 @@ class SubscriptionRefresh(
         val latest = maxOf(sub.latest, times.maxOrNull() ?: 0)
         // A rate limit is not the channel's failure: leave it due for the pass after the pause.
         val limited = source.rateLimitUntil() > now
+        val next = now + if (!result.partial) interval(times + listOfNotNull(latest.takeIf { it > 0 }), now)
+            else if (limited) 0 else retryDelay(sub.failures)
+        describe(result, (next - now) / MINUTE)?.let { log(labelled(it)) }
         try {
             store.save(sub.copy(
                 checked = now, latest = latest,
                 failures = if (!result.partial) 0 else if (limited) sub.failures else sub.failures + 1,
-                next = now + if (!result.partial) interval(times + listOfNotNull(latest.takeIf { it > 0 }), now)
-                    else if (limited) 0 else retryDelay(sub.failures),
+                next = next,
                 reconciled = if (result.reconciled) now else sub.reconciled,
             ), result)
         } catch (e: CancellationException) {
@@ -212,6 +224,19 @@ class SubscriptionRefresh(
         return result
     }
 
+    /** A line only for a channel where something happened. Most have a readable feed and nothing new. */
+    private fun describe(update: ChannelUpdate, nextInMin: Long): String? {
+        if (update.new == 0 && !update.partial && update.atom == AtomStatus.OK) return null
+        return buildString {
+            append("new=").append(update.new).append(" added=").append(update.added)
+            append(" upcoming=").append(update.upcoming)
+            val rest = update.new - update.added - update.upcoming
+            if (rest > 0) append(if (update.partial) " waiting=" else " unlisted=").append(rest)
+            if (update.atom != AtomStatus.OK) append(" atom=").append(update.atom)
+            if (update.partial) append(" partial retryInMin=").append(nextInMin)
+        }
+    }
+
     private suspend fun backOff(sub: Subscription) {
         store.save(sub.copy(failures = sub.failures + 1, next = clock() + retryDelay(sub.failures)), null)
     }
@@ -219,11 +244,10 @@ class SubscriptionRefresh(
     private fun retryDelay(failures: Int) = (5L shl failures.coerceAtMost(6)) * MINUTE
 }
 
-/** Counts for one refresh pass, logged as a single line without channel identities. */
-private class PassSummary(private val manual: Boolean, private val channels: Int, private val start: Long) {
+/** Counts for one refresh pass, logged as its last line without channel identities. */
+private class PassSummary(private val start: Long) {
     private var ok = 0
-    private var page = 0
-    private var live = 0
+    private val tabs = mutableMapOf<ChannelTab, Int>()
     private var partial = 0
     private val atom = mutableMapOf<AtomStatus, Int>()
     private val failed = sortedMapOf<SearchProblem, Int>()
@@ -232,23 +256,21 @@ private class PassSummary(private val manual: Boolean, private val channels: Int
     fun add(outcome: Any) {
         if (outcome is SearchFailure) failed.merge(outcome.problem, 1, Int::plus)
         else if (outcome is ChannelUpdate) {
-            ok++
-            if (outcome.reconciled) page++
-            if (outcome.live) live++
-            if (outcome.partial) partial++
+            if (outcome.partial) partial++ else ok++
+            outcome.tabs.forEach { tabs.merge(it, 1, Int::plus) }
             atom.merge(outcome.atom, 1, Int::plus)
         }
     }
 
     fun line(now: Long) = buildString {
-        append("pass manual=").append(manual).append(" channels=").append(channels)
-        append(" ok=").append(ok).append(" failed=").append(failed.values.sum())
+        append("done ok=").append(ok).append(" partial=").append(partial).append(" failed=").append(failed.values.sum())
         failed.forEach { (problem, count) -> append(' ').append(problem).append('=').append(count) }
         append(" atom=").append(atom[AtomStatus.OK] ?: 0)
         append(" rejected=").append(atom[AtomStatus.REJECTED] ?: 0)
         append(" missing=").append(atom[AtomStatus.MISSING] ?: 0)
-        append(" page=").append(page).append(" live=").append(live).append(" partial=").append(partial)
+        append(" videosTab=").append(tabs[ChannelTab.VIDEOS] ?: 0)
+        append(" liveTab=").append(tabs[ChannelTab.LIVE] ?: 0)
         stop?.let { append(" stop=").append(it) }
-        append(" elapsedMs=").append(now - start)
+        append(" ms=").append(now - start)
     }
 }

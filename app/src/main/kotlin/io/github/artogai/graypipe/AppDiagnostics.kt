@@ -7,11 +7,12 @@ import android.os.Build
 import android.util.Log
 import io.github.artogai.graypipe.core.DiagnosticLog
 import io.github.artogai.graypipe.core.Diagnostics
+import java.io.OutputStream
 import java.util.concurrent.Executors
 
 /**
- * Mirrors diagnostics to logcat and a small private file, so problems noticed hours later
- * can still be read. The file survives logcat rotation and is exported from the menu.
+ * Mirrors diagnostics to logcat and private daily files, so problems noticed days later
+ * can still be read. The files survive logcat rotation. Settings exports them.
  */
 internal object AppDiagnostics {
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "diagnostics").apply { isDaemon = true } }
@@ -30,7 +31,15 @@ internal object AppDiagnostics {
             runCatching { log.write("crash", "Uncaught on ${thread.name}", error) }
             previous?.uncaughtException(thread, error)
         }
+        // Separates processes: playback session numbers start over in each one.
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        Diagnostics.info("app", "start version=$version android=${Build.VERSION.SDK_INT}")
         writer.execute { recordExitReasons(context) }
+    }
+
+    /** Copy the kept logs after every line written so far. Blocks, so call it from a background thread. */
+    fun export(out: OutputStream) {
+        writer.submit { log.export(out) }.get()
     }
 
     // Android 11+ keeps why earlier processes ended: crash, ANR, low memory, user or system stop.
