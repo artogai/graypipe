@@ -55,7 +55,9 @@ internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (Video
     }
     // Pager may compose adjacent pages during a drag. Only the settled page can issue requests.
     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { index ->
-        val tab = tabs[index]
+        // Read the tabs here, as the page count does. They can arrive during a swipe, and the pager then
+        // scrolls before this function recomposes with the new list. A channel can also turn out to have none.
+        val tab = state.tabs.getOrNull(index) ?: return@HorizontalPager
         key(tab) {
             val list = if (index == 0) state.initial else state.lists.getValue(tab)
             Results(list, api, play, null, active = index == pager.settledPage)

@@ -1,5 +1,9 @@
 package io.github.artogai.graypipe
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.activity.compose.setContent
+import android.view.MotionEvent
+import android.os.SystemClock
 import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.view.View
@@ -22,6 +26,9 @@ import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
 import io.github.artogai.graypipe.core.ChannelTab
 import io.github.artogai.graypipe.core.Channel
+import io.github.artogai.graypipe.core.Feed
+import io.github.artogai.graypipe.core.SearchPage
+import io.github.artogai.graypipe.core.SearchProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 
@@ -333,6 +340,28 @@ class PlayerUiTest {
     }
 
     // Defaults keep the earlier behavior. Scheduled streams appear only when enabled and explain why they cannot play.
+    // The tabs of a slow channel can arrive while the viewer already swipes. The touch and the scroll then
+    // run before the next recomposition: the pager knew three pages while its content had one tab.
+    @Test fun channelTabsMayArriveDuringASwipe() {
+        val state = ChannelState(Channel("UC0000000000000000000000", "Orbit Lab"))
+        val slow = object : SearchProvider {
+            override suspend fun suggestions(query: String) = emptyList<String>()
+            override suspend fun page(feed: Feed, continuation: String?): SearchPage = kotlinx.coroutines.awaitCancellation()
+        }
+        ui.runOnUiThread { activity.setContent { ChannelPages(state, slow) {} } }
+        until { state.pager.layoutInfo.visiblePagesInfo.isNotEmpty() }
+        ui.runOnUiThread {
+            state.initial.page = SearchPage(emptyList(), null, channelTabs = ChannelTab.entries)
+            Snapshot.sendApplyNotifications()
+            val time = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL)) {
+                activity.window.decorView.dispatchTouchEvent(MotionEvent.obtain(time, time, action, 200f, 600f, 0))
+            }
+            assertEquals(100f, state.pager.dispatchRawDelta(100f))
+        }
+        visible("Shorts")
+    }
+
     @Test fun hiddenAnnouncementsDoNotStopPaging() {
         openRadio()
         // Six hidden announcements sit on the first page; the replays continue on the second.

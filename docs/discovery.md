@@ -30,6 +30,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 - The parser marks scheduled broadcasts and premieres as `upcoming` (with no duration) instead of dropping them. Lists filter them by the setting. Related videos follow the same rule.
 - **Pitfall:** the time badge on a thumbnail is not always a time. While a premiere airs, YouTube writes "PREMIERE" there. Only text that looks like a time becomes the duration; otherwise the badge stays empty, as in NewPipe. A feed row keeps its stored duration until the Videos tab supplies a real one.
 - Channel tabs: the first browse response tells which tabs exist. The first request opens Videos, or the first available tab for stream-only channels. Other tabs load when settled in the pager and keep separate continuations. Subscriptions are seeded only from the Videos grid.
+- **Pitfall:** the tabs of a slow channel can arrive during a swipe. The pager then scrolls before the page recomposes, so page content must read the current tab list, as the page count does. A captured list crashed with an index out of range.
 - Search thumbnails load through Coil with disk caching off.
 
 **Pitfall:** relevance depends on the locale. The Grayjay plugin fixes English and US, which explains some ranking differences. Keep the device locale by default and YouTube's order.
