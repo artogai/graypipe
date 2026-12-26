@@ -70,7 +70,22 @@ internal class YouTubeFeed(
         }
     }
 
-    override suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate =
+    private suspend fun browse(channel: Channel, tab: ChannelTab): Pair<Channel, List<SearchVideo>> {
+        paceBrowse()
+        return fetch {
+            val response = web.browse(YouTubeClient.WEB, browseId = channel.id, params = tab.browseParams)
+            if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
+            val body = response.bodyAsText()
+            val owner = channelMetadata(body, channel)
+            owner to parseSearch(body, Feed.Uploads(owner, tab)).items.filterIsInstance<SearchVideo>()
+        }
+    }
+
+    /**
+     * Atom only signals a change. It lists announcements and finished streams like any upload, so a new
+     * entry needs a channel tab to confirm it: Videos first, then Live. Announcements are marked there.
+     */
+    override suspend fun load(subscription: Subscription, seed: List<SearchVideo>, confirmed: Set<VideoId>): ChannelUpdate =
         withContext(Dispatchers.IO) {
             val channel = subscription.channel
             require(youtubeChannelId.matches(channel.id))
@@ -93,51 +108,49 @@ internal class YouTubeFeed(
                 atom = if (e.problem == SearchProblem.FORMAT) AtomStatus.REJECTED else AtomStatus.MISSING
                 null
             }
-            // Atom lists scheduled streams and premieres among uploads, with no views. The Videos tab
-            // omits them, so add an unwatched entry only when that tab confirms it as an upload.
-            // Without the tab, leave a saved copy alone: Atom views lag, so a confirmed upload may still show 0.
-            val unwatched = rss?.videos.orEmpty().filter { it.video.detail == "0 views" }.map { it.video.id }.toSet()
-            fun atomOnly(update: ChannelUpdate) = update.copy(videos = update.videos.filter { it.video.id !in unwatched })
+            val entries = rss?.videos.orEmpty()
+            // Storage drops old videos, so they would look new on every pass.
+            val unknown = entries.filter { it.video.id !in confirmed && it.published >= now - FEED_RETENTION }
+            fun confirmedOnly(update: ChannelUpdate) = update.copy(
+                videos = entries.filter { it.video.id in confirmed }, partial = unknown.isNotEmpty())
             if (rateLimitUntil() > initialLimit) {
-                return@withContext rss?.let(::atomOnly) ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
+                return@withContext rss?.let(::confirmedOnly) ?: throw SearchFailure(SearchProblem.RATE_LIMIT)
+            }
+            if (rss != null && unknown.isEmpty() && now - subscription.reconciled < reconcileEvery(channel.id)) {
+                return@withContext confirmedOnly(rss)
             }
             val author = rss?.channel ?: channel
-            // An unwatched entry asks for the Videos tab once. Repeating it would browse on every pass
-            // while a stream waits to start.
-            val changed = rss == null || rss.videos.any {
-                it.published > subscription.latest && (it.video.id !in unwatched || it.published > subscription.reconciled)
-            }
-            if (rss != null && !changed && now - subscription.reconciled < reconcileEvery(channel.id)) {
-                return@withContext atomOnly(rss)
-            }
-            val seeded = if (author.image == null) emptyList() else datedUploads(seed, now)
-            val page = if (seeded.isNotEmpty() && rss != null) {
-                ChannelUpdate(author, seeded, true, atom)
-            } else try {
-                paceBrowse()
-                fetch {
-                    val response = web.browse(YouTubeClient.WEB, browseId = author.id, params = ChannelTab.VIDEOS.browseParams)
-                    if (response.status.value != 200) throw SearchFailure(SearchProblem.NETWORK)
-                    val body = response.bodyAsText()
-                    val owner = channelMetadata(body, author)
-                    val videos = parseSearch(body, Feed.Uploads(owner, ChannelTab.VIDEOS)).items.filterIsInstance<SearchVideo>()
-                    ChannelUpdate(owner, datedUploads(videos, now), true, atom)
-                }
+            val seeded = rss != null && author.image != null && datedUploads(seed, now).isNotEmpty()
+            val (owner, uploads) = if (seeded) author to seed else try {
+                browse(author, ChannelTab.VIDEOS)
             } catch (e: SearchFailure) {
-                if (rss == null) throw e
-                return@withContext atomOnly(rss)
+                return@withContext confirmedOnly(rss ?: throw e)
             }
-            val exact = rss?.videos.orEmpty().associateBy { it.video.id }
-            val known = seed.associateBy { it.id }
-            val merged = page.videos.map { item ->
-                val match = exact[item.video.id]
-                if (match == null) item else Publication(item.video, match.published)
+            val listed = uploads.associateBy { it.id }
+            val missing = unknown.any { it.video.id !in listed }
+            val streams = if (!missing) emptyMap() else try {
+                browse(owner, ChannelTab.LIVE).second.associateBy { it.id }
+            } catch (_: SearchFailure) {
+                null
             }
-            val listed = page.videos.map { it.video.id }.toSet()
-            val additional = exact.values.filter { it.video.id !in unwatched }
-                .map { it.copy(video = known[it.video.id] ?: it.video) }
-            ChannelUpdate(page.channel, (merged + additional).distinctBy { it.video.id }, true, atom,
-                withdrawn = (unwatched - listed).toList())
+            // Atom has the exact time. From the Live tab take only what Atom lacks.
+            val current = entries.mapNotNull { entry ->
+                val id = entry.video.id
+                val upload = listed[id]
+                val stream = streams?.get(id)
+                when {
+                    upload != null -> entry.copy(video = upload).takeUnless { upload.upcoming }
+                    id in confirmed -> entry
+                    stream == null || stream.upcoming -> null
+                    else -> entry.copy(video = entry.video.copy(duration = stream.duration, live = stream.live))
+                }
+            }
+            val dated = entries.map { it.video.id }.toSet()
+            val older = datedUploads(uploads.filter { !it.upcoming && it.id !in dated }, now)
+            val shown = current.map { it.video.id }.toSet()
+            ChannelUpdate(owner, (current + older).distinctBy { it.video.id }, streams != null, atom,
+                withdrawn = if (streams == null) emptyList() else unknown.map { it.video.id }.filter { it !in shown },
+                partial = streams == null, live = missing)
         }
 }
 

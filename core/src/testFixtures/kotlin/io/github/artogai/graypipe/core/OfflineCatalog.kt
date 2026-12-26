@@ -30,7 +30,7 @@ class OfflineCatalog(
     private val playable = videos + streams + shorts + broadcast + replays
 
     override val search get() = this
-    override val subscriptions = ChannelSource { subscription, _ ->
+    override val subscriptions = ChannelSource { subscription, _, _ ->
         val uploads = if (subscription.channel.id == radio.id) listOf(broadcast) else videos
         ChannelUpdate(subscription.channel, uploads.mapIndexed { i, video ->
             Publication(video, now - (i + 1) * DAY)

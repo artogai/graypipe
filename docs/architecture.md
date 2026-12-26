@@ -75,6 +75,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - No local search history. YouTube still receives typed text for suggestions.
 - Original audio by default, independent of the phone language: automatic dubbing in other clients was unwanted. The device-language dub is an opt-in setting.
 - Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
+- Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
 - No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache. No in-app log export: logs are read with adb.
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 
@@ -103,7 +104,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 
 Each is explained where it lives.
 
-- Atom feeds list scheduled streams with zero views, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-the-videos-tab)).
+- Atom feeds list scheduled streams like uploads, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-channel-tabs)).
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
 - Swapping media sources without stopping the decoder shows stale frames ([playback](playback.md#quality)).
 - Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).

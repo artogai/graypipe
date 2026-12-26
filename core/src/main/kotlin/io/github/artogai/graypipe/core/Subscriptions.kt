@@ -44,6 +44,10 @@ data class ChannelUpdate(
     val atom: AtomStatus = AtomStatus.OK,
     /** Videos to drop from the feed, such as scheduled streams that an earlier version saved. */
     val withdrawn: List<VideoId> = emptyList(),
+    /** Some new entries could not be confirmed because a tab failed. Ask again soon. */
+    val partial: Boolean = false,
+    /** Whether the Live tab was requested. Only diagnostics read it. */
+    val live: Boolean = false,
 )
 
 interface SubscriptionStore {
@@ -51,6 +55,8 @@ interface SubscriptionStore {
     val videos: Flow<List<Publication>>
     suspend fun follow(channels: List<Channel>): Int
     suspend fun unfollow(id: String)
+    /** Saved videos that a channel tab has confirmed. Only a tab gives a duration; Atom has none. */
+    suspend fun confirmed(channelId: String): Set<VideoId>
     suspend fun save(subscription: Subscription, update: ChannelUpdate?)
     suspend fun prune(before: Long)
 }
@@ -58,7 +64,7 @@ interface SubscriptionStore {
 fun interface ChannelSource {
     // Keep the last deadline available even after a short cooldown expires mid-batch.
     fun rateLimitUntil(): Long = 0
-    suspend fun load(subscription: Subscription, seed: List<SearchVideo>): ChannelUpdate
+    suspend fun load(subscription: Subscription, seed: List<SearchVideo>, confirmed: Set<VideoId>): ChannelUpdate
 }
 
 internal fun interval(times: List<Long>, now: Long): Long {
@@ -170,8 +176,9 @@ class SubscriptionRefresh(
 
     /** Returns the saved update or the failure. */
     private suspend fun checkChannel(sub: Subscription, seed: List<SearchVideo>): Any {
+        val confirmed = store.confirmed(sub.channel.id)
         val result = try {
-            source.load(sub, seed)
+            source.load(sub, seed, confirmed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -183,10 +190,14 @@ class SubscriptionRefresh(
         val now = clock()
         val times = result.videos.map { it.published }
         val latest = maxOf(sub.latest, times.maxOrNull() ?: 0)
+        // A rate limit is not the channel's failure: leave it due for the pass after the pause.
+        val limited = source.rateLimitUntil() > now
         try {
             store.save(sub.copy(
-                checked = now, latest = latest, failures = 0,
-                next = now + interval(times + listOfNotNull(latest.takeIf { it > 0 }), now),
+                checked = now, latest = latest,
+                failures = if (!result.partial) 0 else if (limited) sub.failures else sub.failures + 1,
+                next = now + if (!result.partial) interval(times + listOfNotNull(latest.takeIf { it > 0 }), now)
+                    else if (limited) 0 else retryDelay(sub.failures),
                 reconciled = if (result.reconciled) now else sub.reconciled,
             ), result)
         } catch (e: CancellationException) {
@@ -202,15 +213,18 @@ class SubscriptionRefresh(
     }
 
     private suspend fun backOff(sub: Subscription) {
-        val delay = (5L shl sub.failures.coerceAtMost(6)) * MINUTE
-        store.save(sub.copy(failures = sub.failures + 1, next = clock() + delay), null)
+        store.save(sub.copy(failures = sub.failures + 1, next = clock() + retryDelay(sub.failures)), null)
     }
+
+    private fun retryDelay(failures: Int) = (5L shl failures.coerceAtMost(6)) * MINUTE
 }
 
 /** Counts for one refresh pass, logged as a single line without channel identities. */
 private class PassSummary(private val manual: Boolean, private val channels: Int, private val start: Long) {
     private var ok = 0
     private var page = 0
+    private var live = 0
+    private var partial = 0
     private val atom = mutableMapOf<AtomStatus, Int>()
     private val failed = sortedMapOf<SearchProblem, Int>()
     var stop: String? = null
@@ -220,6 +234,8 @@ private class PassSummary(private val manual: Boolean, private val channels: Int
         else if (outcome is ChannelUpdate) {
             ok++
             if (outcome.reconciled) page++
+            if (outcome.live) live++
+            if (outcome.partial) partial++
             atom.merge(outcome.atom, 1, Int::plus)
         }
     }
@@ -231,7 +247,7 @@ private class PassSummary(private val manual: Boolean, private val channels: Int
         append(" atom=").append(atom[AtomStatus.OK] ?: 0)
         append(" rejected=").append(atom[AtomStatus.REJECTED] ?: 0)
         append(" missing=").append(atom[AtomStatus.MISSING] ?: 0)
-        append(" page=").append(page)
+        append(" page=").append(page).append(" live=").append(live).append(" partial=").append(partial)
         stop?.let { append(" stop=").append(it) }
         append(" elapsedMs=").append(now - start)
     }

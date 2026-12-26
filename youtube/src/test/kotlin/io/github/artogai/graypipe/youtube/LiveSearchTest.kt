@@ -23,11 +23,12 @@ class LiveSearchTest : LiveChecks() {
             println("Uploads: ${uploads.items.size}")
             assertTrue(uploads.items.isNotEmpty())
             assertTrue(api.page(Feed.Uploads(channel), assertNotNull(uploads.next)).items.isNotEmpty())
-            // One Atom request. A fresh reconciliation without new uploads skips the Videos tab,
-            // so a rejected feed falls back to estimated dates and fails here.
+            // Atom gives exact dates. Without it the feed falls back to estimated dates and fails here.
+            // An entry missing from the Videos tab adds a Live tab request.
             val subscription = Subscription(channel, 1, latest = Long.MAX_VALUE, reconciled = System.currentTimeMillis())
-            val atom = extractor.subscriptions.load(subscription, emptyList()).videos
-            assertTrue(atom.isNotEmpty() && atom.all { it.exact })
+            val atom = extractor.subscriptions.load(subscription, emptyList(), emptySet()).videos
+                .filter { it.exact }
+            assertTrue(atom.isNotEmpty())
         } finally {
             extractor.close()
         }

@@ -108,7 +108,7 @@ adb logcat -s GrayPipePlayback
 adb shell run-as io.github.artogai.graypipe.debug cat no_backup/logs/diagnostics.log   # debug builds
 ```
 
-- Each refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads, stop reason and duration.
+- Each refresh pass logs one line: channels, successes, failures by kind, Atom used, rejected or missing, Videos tab loads (`page`), Live tab requests (`live`), channels with a failed tab (`partial`), stop reason and duration.
 - Parser failures, unknown extraction errors and storage failures log a warning, with a stack trace on the first occurrence of each kind.
 - An uncaught exception is written synchronously before the process ends. On Android 11+ the next start records why earlier processes ended (crash, ANR, low memory, user stop).
 - Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video IDs or titles. Sanitize fixtures and reports.

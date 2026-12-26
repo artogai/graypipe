@@ -59,6 +59,9 @@ interface FeedDao {
     @Query("SELECT * FROM videos WHERE creator = :id AND videoId IN (:ids)")
     suspend fun existing(id: String, ids: List<String>): List<Upload>
 
+    @Query("SELECT videoId FROM videos WHERE creator = :id AND duration IS NOT NULL")
+    suspend fun confirmed(id: String): List<String>
+
     @Upsert suspend fun save(rows: List<Upload>)
 
     @Query("DELETE FROM videos WHERE creator = :id AND videoId IN (:ids)")
@@ -101,6 +104,7 @@ class RoomSubscriptions(private val db: SubscriptionDatabase) : SubscriptionStor
 
     override suspend fun unfollow(id: String) = dao.remove(id)
     override suspend fun prune(before: Long) = dao.prune(before)
+    override suspend fun confirmed(channelId: String) = dao.confirmed(channelId).map(::VideoId).toSet()
 
     override suspend fun save(subscription: Subscription, update: ChannelUpdate?) {
         db.withWriteTransaction {

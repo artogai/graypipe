@@ -27,7 +27,7 @@ class StorageTest {
             assertEquals(2, store.follow(listOf(a, b, a)))
             assertEquals(0, store.follow(listOf(b)))
             val initial = store.channels.first().first()
-            val sync = SubscriptionRefresh(store, { sub, _ ->
+            val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 val c = sub.channel
                 ChannelUpdate(c, listOf(video(c, now - if (c == a) DAY else 0), video(c, now - 181 * DAY, "old")), true)
             }, { now })
@@ -60,7 +60,7 @@ class StorageTest {
             val entered = CompletableDeferred<Unit>()
             var calls = 0
             var time = now
-            val sync = SubscriptionRefresh(store, { sub, _ ->
+            val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 time += 2000L
                 if (++calls == 3) { entered.complete(Unit); awaitCancellation() }
                 ChannelUpdate(sub.channel, emptyList(), false)
@@ -89,7 +89,7 @@ class StorageTest {
             val calls = mutableSetOf<String>()
             var active = 0
             var peak = 0
-            val sync = SubscriptionRefresh(store, { sub, _ ->
+            val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 check(calls.add(sub.channel.id))
                 peak = maxOf(peak, ++active)
                 val n = calls.size
@@ -149,7 +149,7 @@ class StorageTest {
                 store.save(scheduled, null)
             }
             val order = mutableListOf<String>()
-            SubscriptionRefresh(store, { sub, _ ->
+            SubscriptionRefresh(store, { sub, _, _ ->
                 order.add(sub.channel.id)
                 ChannelUpdate(sub.channel, emptyList(), false)
             }, { now }, parallelism = 1).refresh()
@@ -167,7 +167,7 @@ class StorageTest {
             val calls = mutableListOf<String>()
             val pauses = mutableListOf<Long>()
             var time = now
-            val sync = SubscriptionRefresh(store, { sub, _ ->
+            val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 calls.add(sub.channel.id)
                 ChannelUpdate(sub.channel, emptyList(), false)
             }, { time }, waitBetweenBatches = { pauses.add(it) })

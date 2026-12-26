@@ -192,14 +192,13 @@ Not decided. Today a video stops at the end.
 
 ---
 
-### Premieres in announcements and the feed
+### Airing premieres marked as upcoming
 
 **Status:** to verify
 
-**Why:** two guesses from a review that offline fixtures cannot settle.
-- A premiere that is airing may carry a `DEFAULT` badge style with a word such as "PREMIERE". The lockup parser would then mark it upcoming and hide it by default in search and recommendations.
-- If Atom gives a premiere its future air time as `published`, the feed asks the Videos tab on every pass until it airs.
+**Why:** a guess from a review that offline fixtures cannot settle.
+- A premiere that is airing may carry a `DEFAULT` badge style with a word such as "PREMIERE". The lockup parser would then mark it upcoming and hide it by default in search and recommendations, and keep it out of the feed until it ends.
 
-**Scope:** capture a lockup and an Atom entry of a scheduled and an airing premiere with `:youtube:diagnose`, then add fixtures.
+**Scope:** capture a lockup of a scheduled and an airing premiere with `:youtube:diagnose`, then add fixtures.
 
-**Done when:** both cases have fixtures and tests, fixed or ruled out.
+**Done when:** the case has a fixture and a test, fixed or ruled out.
