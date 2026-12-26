@@ -94,6 +94,25 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
+### Swipe between Recommended and Comments
+
+**Status:** planned
+
+**Why:** channel tabs switch by tap or swipe, but the watch page tabs only by tap.
+
+**Scope:**
+- A horizontal swipe on the list below the player switches the tab. Tapping still works.
+- The title and channel stay above the tabs, as now. Each tab keeps its scroll position if this stays simple.
+- Vertical scrolling, the minimize gesture and gestures on the video keep working.
+- No swipe when the video has no Comments tab.
+- Decide what a swipe does while a reply thread is open: switch the tab or close the thread.
+
+**Open:** both tabs share one list with the title and channel at the top. A pager like the one on channel pages needs that header outside the list; a swipe gesture alone keeps the current layout but does not follow the finger.
+
+**Done when:** a swipe switches both ways without breaking the other gestures, with a UI test.
+
+---
+
 ### Auto quality for vertical videos
 
 **Status:** waiting (InnerTubeX)
