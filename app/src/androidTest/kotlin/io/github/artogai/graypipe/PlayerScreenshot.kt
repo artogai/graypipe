@@ -38,12 +38,17 @@ internal fun checkPlayerScreenshot(frame: Rect, wide: Boolean) {
     val expected = instrumentation.context.assets.open(name).use { BitmapFactory.decodeStream(it) }
     assertEquals(expected.width, shot.width)
     assertEquals(expected.height, shot.height)
-    var changed = 0
-    for (y in 0 until shot.height) for (x in 0 until shot.width) {
-        val a = expected.getPixel(x, y)
-        val b = shot.getPixel(x, y)
-        if (abs(Color.red(a) - Color.red(b)) > 24 || abs(Color.green(a) - Color.green(b)) > 24 ||
-            abs(Color.blue(a) - Color.blue(b)) > 24) changed++
+    fun changed(shift: Int): Int {
+        var count = 0
+        for (y in maxOf(0, -shift) until minOf(shot.height, shot.height - shift)) for (x in 0 until shot.width) {
+            val a = expected.getPixel(x, y)
+            val b = shot.getPixel(x, y + shift)
+            if (abs(Color.red(a) - Color.red(b)) > 24 || abs(Color.green(a) - Color.green(b)) > 24 ||
+                abs(Color.blue(a) - Color.blue(b)) > 24) count++
+        }
+        return count
     }
-    assertTrue("$name changed by $changed pixels", changed < shot.width * shot.height * .003)
+    // Rounding may place the whole player one pixel higher or lower.
+    assertTrue("$name changed by ${changed(0)} pixels",
+        listOf(0, 1, -1).any { changed(it) < shot.width * shot.height * .003 })
 }

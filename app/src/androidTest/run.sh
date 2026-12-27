@@ -13,6 +13,8 @@ for name in portrait.png landscape.png; do
 done
 device install -r build/outputs/apk/ui/app-ui.apk
 device install -r build/outputs/apk/androidTest/ui/app-ui-androidTest.apk
+# Only window and activity transitions. The app's own animations stay, as tests cover them.
+for name in window_animation_scale transition_animation_scale; do device shell settings put global "$name" 0; done
 device shell pm clear "$package" | grep -q Success
 trap 'device shell am force-stop "$package"' EXIT
 args=()

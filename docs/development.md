@@ -55,22 +55,35 @@ The [offline catalog](../core/src/testFixtures/kotlin/io/github/artogai/graypipe
 
 ### Android UI tests
 
-Start an unlocked phone emulator, set `ANDROID_HOME`, and set `ANDROID_SERIAL` if several devices are connected. `uiTest` builds and installs the `.uitest` app and clears only its data on each run.
+Start an unlocked phone emulator, set `ANDROID_HOME`, and set `ANDROID_SERIAL` if several devices are connected. `uiTest` builds and installs the `.uitest` app, clears only its data and turns off window and activity transitions on the emulator. The app's own animations stay on, as tests cover them. The whole set takes about a minute.
 
 ```sh
 ./gradlew uiTest
 GRAYPIPE_UI_TEST=rotationKeepsSeekBarVisibleAndTouchable ./gradlew uiTest   # one method
 ```
 
-Results and captures go to `app/build/reports/uiTest/`. [PlayerUiTest](../app/src/androidTest/kotlin/io/github/artogai/graypipe/PlayerUiTest.kt) drives MainActivity, Room, PlaybackService and Media3 through Compose and Espresso. Screenshots of the paused player at five seconds are compared with reviewed images in `app/src/androidTest/assets/`. The reference device is an English API 35 emulator, 540 × 1140 px, 220 dpi, default font scale, no cutout. Other devices still run the interaction, geometry and color checks. Review intended visual changes before replacing the reference images.
+Results and captures go to `app/build/reports/uiTest/`. [PlayerUiTest](../app/src/androidTest/kotlin/io/github/artogai/graypipe/PlayerUiTest.kt) drives MainActivity, Room, PlaybackService and Media3 through Compose and Espresso. Screenshots of the paused player at five seconds are compared with reviewed images in `app/src/androidTest/assets/`. The reference device is an English API 35 emulator, 540 × 1140 px, 220 dpi, default font scale, no cutout. The player may sit one pixel higher or lower. Other devices still run the interaction, geometry and color checks. Review intended visual changes before replacing the reference images.
 
 A headless emulator that works with KVM:
 
 ```sh
-emulator -avd GrayPipe_API_35 -no-window -no-snapshot -no-audio -gpu software -feature -Vulkan -no-metrics
+emulator -avd GrayPipe_API_35 -no-window -no-snapshot -no-audio -no-boot-anim -gpu host -feature -Vulkan -no-metrics
 ```
 
-Swiftshader with Vulkan crashed during boot. Wait for connectivity before launching the app.
+`-gpu host` draws on the graphics card and makes the tests much faster. Without one use `-gpu software`. Swiftshader with Vulkan crashed during boot. Wait for connectivity before launching the app.
+
+A snapshot starts in about 4 seconds instead of 17. Save it once from a clean emulator, and again after changing the flags or the image:
+
+```sh
+adb -s emulator-5554 emu avd snapshot save clean
+emulator -avd GrayPipe_API_35 -snapshot clean -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu host -feature -Vulkan -no-metrics
+```
+
+Keep new tests fast:
+
+- Start with `openVideo()`, `openChannel()` or `open()`. Type a search only when the test is about search.
+- While the activity is hidden, use `runOnUiThread`, not `runOnIdle`. The latter waits two seconds for a visible page on every call.
+- **Pitfall:** the emulator may show black, even while playing, when a decoder starts before its surface exists. A bare Media3 player does the same. A test that looks at the picture has to restart the player once the surface is there.
 
 ### Live checks
 

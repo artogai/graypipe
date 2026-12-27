@@ -28,6 +28,7 @@ import io.github.artogai.graypipe.core.ChannelTab
 import io.github.artogai.graypipe.core.Channel
 import io.github.artogai.graypipe.core.FLIGHT_NOTES
 import io.github.artogai.graypipe.core.Feed
+import io.github.artogai.graypipe.core.OfflineCatalog
 import io.github.artogai.graypipe.core.SearchPage
 import io.github.artogai.graypipe.core.SearchProvider
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -90,9 +91,23 @@ class PlayerUiTest {
         visible(title).performTouchInput { click(Offset(width * .2f, centerY)) }
     }
 
+    // Most tests start at a video or a channel. Typing a search first would cost each of them over a second.
+    private fun openVideo() {
+        until { activity.playback != null }
+        val row = OfflineCatalog("").videos.first()
+        ui.runOnUiThread { activity.playback!!.playback.select(row.id, "search", row) }
+    }
+
+    private fun browser() = androidx.lifecycle.ViewModelProvider(activity)[BrowserModel::class.java].browser
+
+    private fun openChannel() {
+        visible("Subscriptions")
+        ui.runOnUiThread { browser().visit(OfflineCatalog("").channel) }
+        visible("Playlists")
+    }
+
     private fun open(): Player {
-        search()
-        playVideo("Orbit lesson 1")
+        openVideo()
         visible("Recommended")
         // Wait for the first decoded frame and post-start metadata before pausing for screenshots.
         visible("Orbit lesson 2")
@@ -151,6 +166,10 @@ class PlayerUiTest {
 
     @Test fun rotationKeepsSeekBarVisibleAndTouchable() {
         val player = open()
+        // The emulator may show black after a decoder that started without a surface gets one, also in a bare
+        // Media3 player. The surface exists by now, so a new decoder starts on it.
+        ui.runOnUiThread { player.stop(); player.prepare() }
+        until { player.playbackState == Player.STATE_READY }
         for (wide in listOf(false, true, false)) {
             val frame = Rect()
             rotate(wide)
@@ -369,9 +388,8 @@ class PlayerUiTest {
     }
 
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
-        search()
         browseCalls.clear()
-        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        openChannel()
         visible("Videos").assertIsSelected()
         visible("Orbit lesson 1")
         ui.waitForIdle()
@@ -412,8 +430,7 @@ class PlayerUiTest {
     }
 
     @Test fun playlistOpensFromAChannelAndKeepsItsPlace() {
-        search()
-        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        openChannel()
         visible("Playlists").performClick()
         visible("24 videos")
         visible("Orbit course").performClick()
@@ -434,8 +451,7 @@ class PlayerUiTest {
     }
 
     @Test fun playerFollowsThePlaylist() {
-        search()
-        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        openChannel()
         visible("Playlists").performClick()
         visible("Orbit course").performClick()
         visible("Orbit lesson 24")
@@ -469,7 +485,7 @@ class PlayerUiTest {
         playing("Orbit lesson 24")
         val playback = checkNotNull(activity.playback).playback
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        ui.runOnUiThread { view!!.player!!.seekTo(18_500) }
+        ui.runOnUiThread { view!!.player!!.seekTo(19_500) }
         val end = android.os.SystemClock.uptimeMillis() + 12_000
         fun place() = ui.runOnUiThread<Int?> { playback.state.value.run { place?.number.takeIf { player.exo?.isPlaying == true } } }
         while (place() != 2 && android.os.SystemClock.uptimeMillis() < end) android.os.SystemClock.sleep(50)
@@ -484,6 +500,8 @@ class PlayerUiTest {
             activity.startActivity(android.content.Intent(activity, MainActivity::class.java)
                 .setAction(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_TEXT, link))
         }
+        // Until the page is there, Android may open a second activity instead of passing the link on.
+        visible("Subscriptions")
         // The video starts first and then finds its place in the playlist.
         share("https://www.youtube.com/watch?v=orbit000022&list=PLorbit000001")
         visible("3 / 12+")
@@ -517,8 +535,7 @@ class PlayerUiTest {
     }
 
     @Test fun playlistShowsTheCurrentVideoAfterThePlayer() {
-        search()
-        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        openChannel()
         visible("Playlists").performClick()
         visible("Orbit course").performClick()
         playVideo("Orbit lesson 24")
@@ -538,8 +555,7 @@ class PlayerUiTest {
     }
 
     private fun openPlaylist(row: String) {
-        search()
-        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        openChannel()
         visible("Playlists").performClick()
         visible("Orbit course").performClick()
         visible("Orbit lesson 24")
@@ -557,8 +573,7 @@ class PlayerUiTest {
         back()
         visible("Playlists").assertIsSelected()
         back()
-        visible("Orbit lesson 1")
-        ui.onNode(hasSetTextAction()).assertIsDisplayed()
+        visible("Subscriptions")
     }
 
     @Test fun reopenedPlaylistShowsTheVideoThatPlays() {
@@ -638,7 +653,7 @@ class PlayerUiTest {
     @Test fun channelFromTheWatchPageReplacesSettings() {
         open()
         back()
-        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
         ui.onNodeWithContentDescription("Settings").performClick()
         visible("Show upcoming streams")
         val close = ui.onNodeWithContentDescription("Close video")
@@ -688,17 +703,17 @@ class PlayerUiTest {
 
     // Hidden playback keeps only audio, like NewPipe and Grayjay. Video resumes on return.
     @Test fun hiddenActivityStopsVideoButKeepsAudio() {
-        search()
-        playVideo("Orbit lesson 1")
+        openVideo()
         visible("Recommended")
         until { view?.player?.isPlaying == true }
         val player = ui.runOnIdle { view!!.player!! }
-        fun videoDisabled() = ui.runOnIdle { C.TRACK_TYPE_VIDEO in player.trackSelectionParameters.disabledTrackTypes }
+        // Not runOnIdle: it waits two seconds for a visible page each time.
+        fun videoDisabled() = ui.runOnUiThread<Boolean> { C.TRACK_TYPE_VIDEO in player.trackSelectionParameters.disabledTrackTypes }
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         assertTrue(videoDisabled())
-        val hidden = ui.runOnIdle { player.currentPosition }
-        Thread.sleep(1500)
-        ui.runOnIdle { assertTrue(player.isPlaying && player.currentPosition > hidden) }
+        val hidden = ui.runOnUiThread<Long> { player.currentPosition }
+        Thread.sleep(500)
+        ui.runOnUiThread { assertTrue(player.isPlaying && player.currentPosition > hidden) }
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertFalse(videoDisabled())
         until { player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && player.isPlaying }
