@@ -214,6 +214,86 @@ class PlaybackControllerTest {
         assertNull(playback.state.value.previous, "Closing the player forgets the history")
     }
 
+    /** Two videos per page, as the playlist page and the queue share them. */
+    private inner class FakeQueue(private val rows: List<SearchVideo>, private val scope: CoroutineScope) : PlayQueue, SearchProvider {
+        override val playlist = Playlist("PL123456789012", "Course", null, null, null)
+        private val results = SearchResults(Feed.Contents(playlist))
+        override val pages get() = results.pages
+        var requests = 0
+        override fun request() { scope.launch { results.load(this@FakeQueue) } }
+        override suspend fun suggestions(query: String) = emptyList<String>()
+        override suspend fun page(feed: Feed, continuation: String?): SearchPage {
+            requests++
+            val end = (continuation?.toInt() ?: 0) + 2
+            return SearchPage(rows.subList(end - 2, minOf(end, rows.size)), end.takeIf { it < rows.size }?.toString())
+        }
+    }
+
+    private suspend fun TestScope.queue(vararg rows: SearchVideo) = FakeQueue(rows.toList(), this).also { it.request(); advanceUntilIdle() }
+
+    @Test
+    fun playlistDecidesNextAndPreviousAndEnds() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = listOf(first, second, third).associate { it.id to listOf(row("other123456")) }
+        val playback = controller()
+        val queue = queue(first, row("upcoming123", upcoming = true), second, third)
+        playback.select(row("before12345").id, "feed", row("before12345"))
+        watching(playback)
+        playback.select(first.id, "playlist", first, queue)
+        assertEquals(1, playback.state.value.place?.number, "Known at once")
+        assertNull(playback.state.value.previous, "The first video starts over")
+        watching(playback)
+        assertEquals(second, playback.state.value.next)
+        assertEquals(4, playback.state.value.place?.size, "The next page loads before the loaded videos run out")
+        assertEquals(false, playback.state.value.place?.more)
+        assertEquals(2, queue.requests)
+        playback.next()
+        assertEquals(second.id, watching(playback))
+        playback.next()
+        assertEquals(third.id, watching(playback))
+        assertEquals(4, playback.state.value.place?.number)
+        assertNull(playback.state.value.next, "Recommendations do not continue a playlist")
+        playback.previous()
+        assertEquals(second.id, watching(playback))
+        assertEquals(third, playback.state.value.next)
+        assertEquals(2, queue.requests)
+    }
+
+    @Test
+    fun recommendationLeavesThePlaylistAndPreviousReturnsToIt() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val other = row("other123456")
+        catalog.related = mapOf(other.id to listOf(first))
+        val playback = controller()
+        playback.select(second.id, "playlist", second, queue(first, second, third))
+        watching(playback)
+        playback.select(other.id, "recommended", other)
+        watching(playback)
+        assertNull(playback.state.value.place)
+        assertEquals(first, playback.state.value.next)
+        playback.previous()
+        assertEquals(second.id, playback.state.value.video)
+        assertEquals(2, playback.state.value.place?.number)
+        assertEquals(third, playback.state.value.next)
+        watching(playback)
+        playback.previous()
+        assertEquals(first.id, watching(playback))
+    }
+
+    // The video may already play from the feed when it is tapped in a playlist.
+    @Test
+    fun followingAPlaylistDoesNotRestartTheVideo() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        playback.follow(queue(first, second))
+        assertEquals(second, playback.state.value.next)
+        assertEquals(1, players.size)
+        playback.select(null)
+        assertEquals(PlaybackState(), playback.state.value)
+    }
+
     // YouTube reorders recommendations on every load, so asking again would open something else.
     @Test
     fun nextReturnsToTheVideosThatPreviousLeft() = test {

@@ -61,7 +61,7 @@ internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (Video
         val tab = state.tabs.getOrNull(index) ?: return@HorizontalPager
         key(tab) {
             val list = if (index == 0) state.initial else state.lists.getValue(tab)
-            Results(list, api, play, null, active = index == pager.settledPage, open)
+            Results(list, api, play, null, active = index == pager.settledPage, open = open)
         }
     }
 }

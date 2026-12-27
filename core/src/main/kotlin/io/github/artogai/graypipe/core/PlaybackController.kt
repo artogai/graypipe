@@ -7,6 +7,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 
 /** The default network. Android watches the system, tests and the offline build substitute fakes. */
@@ -103,11 +105,16 @@ data class PlaybackState(
     val infoLoaded: Boolean = false,
     /** What a list or the history already knew about the video. Shown until extraction finishes. */
     val row: SearchVideo? = null,
-    /** The video that previous left, or the first recommendation not played yet once they load. */
+    /** The next one of the playlist, the video that previous left, or once they load the first recommendation not played yet. */
     val next: SearchVideo? = null,
-    /** The video played before this one. */
+    /** The one before it in the playlist, or the video played before this one. */
     val previous: SearchVideo? = null,
+    /** Set while the video plays as a part of a playlist. */
+    val place: QueuePlace? = null,
 )
+
+/** A video on the way back, with the playlist it was played from. */
+private class Watched(val video: SearchVideo, val queue: PlayQueue?)
 
 /** Media3's default: later than this, previous starts the video over. */
 private const val RESTART_AFTER_MS = 3_000
@@ -190,11 +197,12 @@ class PlaybackController(
     private var profiles = settings.profiles
     private var previousNetwork: Any? = null
     // Videos played before the current one, oldest first. Closing the player clears it.
-    private var watched = emptyList<SearchVideo>()
+    private var watched = emptyList<Watched>()
     // Videos that previous left, the nearest last. Choosing another video clears it, as in a browser.
     private var ahead = emptyList<SearchVideo>()
     /** Every video opened since the player opened, also those that failed. Next skips them. */
     private val opened = mutableSetOf<VideoId>()
+    private var queueJob: Job? = null
 
     /** Joins the log lines of the current load. Screens that send requests for the video use it too. */
     val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
@@ -214,26 +222,31 @@ class PlaybackController(
 
     private fun publish(change: PlaybackState.() -> PlaybackState) = published.update(change)
 
-    /** Play [id], or close with null. [origin] says where from, or what closed the video, for the log. */
-    fun select(id: VideoId?, origin: String = "unknown", row: SearchVideo? = null) {
-        open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList())
+    /**
+     * Play [id], or close with null. [origin] says where from, or what closed the video, for the log.
+     * Next and previous follow [queue] until something outside it is selected.
+     */
+    fun select(id: VideoId?, origin: String = "unknown", row: SearchVideo? = null, queue: PlayQueue? = null) {
+        open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList(), queue)
     }
 
     /** The current video for the way back or forward. Empty when it failed to open or [id] is the same video. */
-    private fun leaving(id: VideoId): List<SearchVideo> {
+    private fun leaving(id: VideoId): List<Watched> {
         val state = current
         val video = state.video?.takeIf { it != id } ?: return emptyList()
         val page = state.page
         if (page == null && state.failure != null) return emptyList()
         return listOfNotNull(state.row ?: page?.let {
             SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null)
-        })
+        }).map { Watched(it, state.place?.queue) }
     }
 
-    /** Return to the video that [previous] left, or play a recommendation. Does nothing until one is known. */
+    /** Move on in the playlist, return to the video that [previous] left, or play a recommendation. Does nothing until one is known. */
     fun next() {
         val next = current.next ?: return
-        open(next.id, "next", next, watched + leaving(next.id), ahead.dropLast(1))
+        val queue = current.place?.queue
+        if (queue != null) open(next.id, "next", next, watched, emptyList(), queue)
+        else open(next.id, "next", next, watched + leaving(next.id), ahead.dropLast(1))
     }
 
     /** Start the video over, or within its first seconds open the one played before, as media players do. */
@@ -243,15 +256,22 @@ class PlaybackController(
         val early = if (player == null) current.failure != null || position <= RESTART_AFTER_MS
             else player.live || player.positionMs <= RESTART_AFTER_MS
         when {
-            before != null && early ->
-                open(before.id, "previous", before, watched.dropLast(1), ahead + leaving(before.id))
+            before != null && early -> {
+                val queue = current.place?.queue
+                if (queue != null) return open(before.id, "previous", before, watched, emptyList(), queue)
+                val back = watched.last().queue
+                open(before.id, "previous", before, watched.dropLast(1),
+                    if (back == null) ahead + leaving(before.id).map { it.video } else emptyList(), back)
+            }
             player != null -> player.restart()
             // Reconnecting. The next player starts here.
             else -> position = 0L
         }
     }
 
-    private fun open(id: VideoId?, origin: String, row: SearchVideo?, before: List<SearchVideo>, after: List<SearchVideo>) {
+    private fun open(
+        id: VideoId?, origin: String, row: SearchVideo?, before: List<Watched>, after: List<SearchVideo>, queue: PlayQueue? = null,
+    ) {
         traceEnd(if (id == null || origin == "next" || origin == "previous") origin else "anotherVideo")
         release()
         if (id != null) sessionNumber++
@@ -261,7 +281,9 @@ class PlaybackController(
         watched = before
         ahead = after
         if (id != null) opened += id else opened.clear()
-        publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()) }
+        publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()?.video) }
+        queueJob?.cancel()
+        if (queue != null) follow(queue)
         selectedAudioId = null
         audioDecided = false
         tracks = emptyList()
@@ -275,6 +297,22 @@ class PlaybackController(
         val last = settings.lastResort?.takeIf { it in settings.profiles }
         profiles = history.order(settings.profiles - listOfNotNull(last).toSet(), elapsed()) + listOfNotNull(last)
         if (id != null) load()
+    }
+
+    /** Let next and previous follow [queue] from the current video, without restarting it. */
+    fun follow(queue: PlayQueue) {
+        val id = current.video ?: return
+        val start = queue.place(id) ?: return
+        fun show(place: QueuePlace) = publish { copy(place = place, next = place.next, previous = place.previous) }
+        show(start)
+        queueJob?.cancel()
+        queueJob = scope.launch {
+            // A page without new videos changes nothing here, so it cannot start a chain of requests.
+            queue.pages.mapNotNull { queue.place(id) }.distinctUntilChanged().collect {
+                show(it)
+                if (it.short) queue.request()
+            }
+        }
     }
 
     fun restore(snapshot: PlaybackSnapshot) {
@@ -475,7 +513,8 @@ class PlaybackController(
                 val duration = player.durationMs
                 publish {
                     copy(watchInfo = info, infoLoaded = true,
-                        next = next ?: info?.related.orEmpty().filter { !it.upcoming && it.id != id }
+                        // A playlist ends with its last video instead of going on with recommendations.
+                        next = if (place != null) next else next ?: info?.related.orEmpty().filter { !it.upcoming && it.id != id }
                             .let { all -> all.find { it.id !in opened } ?: all.firstOrNull() },
                         chapters = info?.chapters.orEmpty().filter { duration <= 0 || it.startMs < duration })
                 }

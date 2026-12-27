@@ -2,6 +2,9 @@ package io.github.artogai.graypipe.core
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 interface SearchProvider {
     suspend fun suggestions(query: String): List<String>
@@ -68,8 +71,9 @@ fun looksLikeLink(text: String) = text.trimStart().let {
 // One instance per submitted query or channel. Call from a single UI thread.
 class SearchResults(val feed: Feed) {
     private val seen = mutableSetOf<String>()
-    var page: SearchPage? = null
-        private set
+    private val loaded = MutableStateFlow<SearchPage?>(null)
+    val pages: StateFlow<SearchPage?> = loaded.asStateFlow()
+    val page get() = loaded.value
     private var fetching = false
 
     suspend fun load(provider: SearchProvider) {
@@ -83,7 +87,7 @@ class SearchResults(val feed: Feed) {
             val response = provider.page(request, next)
             currentCoroutineContext().ensureActive()
             if (next != null) seen += next
-            page = SearchPage(
+            loaded.value = SearchPage(
                 (page?.items.orEmpty() + response.items).distinctBy { it.key },
                 response.next?.takeUnless { it in seen },
                 page?.correction ?: response.correction,

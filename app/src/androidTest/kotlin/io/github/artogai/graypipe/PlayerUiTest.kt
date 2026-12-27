@@ -407,6 +407,57 @@ class PlayerUiTest {
         visible("Orbit course")
     }
 
+    @Test fun playerFollowsThePlaylist() {
+        search()
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Playlists").performClick()
+        visible("Orbit course").performClick()
+        visible("Orbit lesson 24")
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("Orbit lesson 14"))
+        playVideo("Orbit lesson 14")
+        playing("Orbit lesson 14")
+        visible("11 / 24")
+        ui.runOnUiThread { view!!.findViewById<View>(R.id.next_video).performClick() }
+        visible("12 / 24")
+        playing("Orbit lesson 13")
+        ui.runOnUiThread { view!!.findViewById<View>(R.id.next_video).performClick() }
+        playing("Orbit lesson 12")
+        rotate(true)
+        rotate(false)
+        visible("13 / 24")
+        // The mini-player keeps following the playlist after its page is closed.
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        back()
+        visible("Playlists").assertIsSelected()
+        visible("Orbit lesson 12").performClick()
+        visible("13 / 24").performClick()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        visible("Orbit Lab · 24 videos")
+    }
+
+    @Test fun playlistShowsTheCurrentVideoAfterThePlayer() {
+        search()
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Playlists").performClick()
+        visible("Orbit course").performClick()
+        playVideo("Orbit lesson 24")
+        playing("Orbit lesson 24")
+        repeat(9) { step ->
+            ui.runOnUiThread { view!!.findViewById<View>(R.id.next_video).performClick() }
+            visible("${step + 2} / ${if (step < 8) "12+" else "24"}")
+        }
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        // The mini-player shows the title too. The row comes first on the screen, right below the header.
+        val header = visible("Orbit Lab · 24 videos").fetchSemanticsNode().boundsInRoot.bottom
+        ui.waitUntil(5_000) {
+            val row = ui.onAllNodesWithText("Orbit lesson 15").fetchSemanticsNodes().minOfOrNull { it.boundsInRoot.top }
+            row != null && row - header in 0f..80 * activity.resources.displayMetrics.density
+        }
+    }
+
     private fun openRadio() {
         ui.waitUntil(10_000) { ui.onNodeWithContentDescription("Search YouTube").isDisplayed() }
         ui.onNodeWithContentDescription("Search YouTube").performClick()

@@ -14,7 +14,7 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 
 - **Subscriptions**: a feed of new uploads, newest first, refreshed when you open the app. Import from NewPipe or YouTube Takeout, export to JSON.
 - **Search** videos and channels, with suggestions and All / Videos / Channels filters. No search history is kept.
-- **Channels** with Videos, Live, Shorts and Playlists tabs.
+- **Channels** with Videos, Live, Shorts and Playlists tabs. Next and previous follow an open playlist.
 - **Comments** with replies, in a tab next to recommendations. Timestamps in comments seek the video.
 - **Links**: paste or share a YouTube video, Shorts or live link to play it.
 - **Player**: next and previous video, quality and speed menus, subtitles, alternate audio tracks, chapters, thumbnail preview while scrubbing, double-tap seek, hold for 2×, brightness and volume swipes in fullscreen.
@@ -27,7 +27,7 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 
 - Nightly checks against YouTube in CI
 - Downloads
-- Playlist queue, links and search
+- Playlist links and search
 - Cast
 - Automatic fix pull requests when a check or the phone reports a problem
 

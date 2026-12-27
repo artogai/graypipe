@@ -96,6 +96,9 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - The minimize gesture slides the whole page into an opaque bar. No dimmed video in the bar.
 - No predictive back: the main phone uses three-button navigation, where Android shows no preview.
 - Next skips videos already played since the player opened, as NewPipe does. Recommendations often point back at each other, and next would bounce between two videos. After previous, next returns to the video that was left.
+- In a playlist, next and previous follow its order only. It ends with its last video: going on with recommendations would leave the playlist unnoticed.
+- A playlist opens at the current video without marking its row. The row comes first on the screen and the mini-player shows its title, so a highlight would add little.
+- The place in a playlist counts the loaded videos. YouTube's own count is a translated text and includes videos the list does not show.
 - Previous restarts the video or opens the one played before, by Media3's 3-second default. System controls behave this way in other media apps.
 - System bars stay hidden in fullscreen, because the controls have a back arrow.
 

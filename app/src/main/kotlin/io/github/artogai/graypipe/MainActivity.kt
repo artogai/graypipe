@@ -102,11 +102,12 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val video by remember(service) { service.playback.state.map { it.video }.distinctUntilChanged() }
                     .collectAsState(service.playback.state.value.video)
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
-                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::play) }
+                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, service.playback, ::play) }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
                     else WatchScreen(service.playback, graph.catalog.comments, mini, content, ::play,
                         visit = { browser.visit(it); minimize() },
+                        openQueue = { browser.visit(it as PlaylistState); minimize() },
                         minimize = ::minimize, expand = ::expand,
                         close = ::closeVideo,
                     ) { view, player ->
@@ -140,7 +141,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         if (mini || video == null) return
         mini = true
         unlock()
-        if (!browser.searching && browser.channel == null) subscriptions.refresh()
+        if (browser.home) subscriptions.refresh()
         systemBars()
     }
 
@@ -150,7 +151,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private fun play(id: VideoId) {
         val row = OpenedRow.last?.video?.id == id
         val watching = video != null && !mini
-        select(id, when {
+        val origin = when {
             watching && row -> "recommended"
             watching -> "comment"
             !row -> "link"
@@ -158,17 +159,19 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             browser.channel != null -> "channel"
             browser.searching -> "search"
             else -> "feed"
-        })
+        }
+        select(id, origin, browser.playlist.takeIf { origin == "playlist" })
     }
 
     /** [origin] is where the video was opened from or who closed it, for the log. */
-    private fun select(id: VideoId?, origin: String) {
+    private fun select(id: VideoId?, origin: String, queue: PlaylistState? = null) {
         if (id == null) unlock()
         if (playback != null) shared = null
-        val returningHome = !mini && id == null && video != null && !browser.searching && browser.channel == null
+        val returningHome = !mini && id == null && video != null && browser.home
         val resume = mini && id != null && id == video
         mini = false
-        if (!resume) playback?.select(id, origin, OpenedRow.last?.video?.takeIf { it.id == id })
+        if (!resume) playback?.select(id, origin, OpenedRow.last?.video?.takeIf { it.id == id }, queue)
+        else if (queue != null) playback?.playback?.follow(queue)
         if (returningHome) subscriptions.refresh()
         systemBars()
     }

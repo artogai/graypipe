@@ -30,6 +30,11 @@ internal class BrowserState {
         channel = ChannelState(owner)
     }
 
+    fun visit(list: PlaylistState) {
+        settings = false
+        playlist = list
+    }
+
     var searching by mutableStateOf(false)
     var editing by mutableStateOf(false)
     val input = TextFieldState()
@@ -37,8 +42,9 @@ internal class BrowserState {
     var filter by mutableStateOf(SearchFilter.ALL)
     var results by mutableStateOf<ResultList?>(null)
     var channel by mutableStateOf<ChannelState?>(null)
-    /** Covers the channel it was opened from, which keeps its place. */
-    var playlist by mutableStateOf<ResultList?>(null)
+    /** Covers the page it was opened from, which keeps its place. */
+    var playlist by mutableStateOf<PlaylistState?>(null)
+    val home get() = !searching && channel == null && playlist == null
     var rejected by mutableStateOf<String?>(null)
     var settings by mutableStateOf(false)
 
@@ -111,8 +117,10 @@ internal class BrowserState {
 }
 
 @Composable
-internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: SubscriptionModel, play: (VideoId) -> Unit) {
-    BackHandler(state.searching || state.channel != null || state.settings, state::back)
+internal fun Browser(
+    state: BrowserState, api: SearchProvider, subscriptions: SubscriptionModel, playback: PlaybackController, play: (VideoId) -> Unit,
+) {
+    BackHandler(!state.home || state.settings, state::back)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             val channel = state.channel
@@ -120,7 +128,7 @@ internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: Su
             when {
                 state.settings -> SettingsScreen(LocalContext.current.graph.settings, subscriptions, state::back)
                 playlist != null -> {
-                    val about = (playlist.data.feed as Feed.Contents).playlist
+                    val about = playlist.playlist
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -129,14 +137,18 @@ internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: Su
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    key(playlist) { Results(playlist, api, play, state::visit) }
+                    key(playlist) {
+                        Results(playlist.list, api, play, state::visit, current = {
+                            playback.state.value.run { video.takeIf { place?.queue === playlist } }
+                        })
+                    }
                 }
                 channel != null -> {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         ChannelHeader(channel.initial, subscriptions)
                     }
-                    key(channel) { ChannelPages(channel, api, play) { state.playlist = ResultList(Feed.Contents(it)) } }
+                    key(channel) { ChannelPages(channel, api, play) { state.visit(PlaylistState(it, api)) } }
                 }
                 state.searching -> {
                     SearchBar(state, play)

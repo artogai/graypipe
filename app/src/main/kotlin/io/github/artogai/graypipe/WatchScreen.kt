@@ -37,7 +37,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun WatchScreen(
     playback: PlaybackController, comments: CommentProvider, mini: Boolean, browser: @Composable () -> Unit,
-    play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
+    play: (VideoId) -> Unit, visit: (Channel) -> Unit, openQueue: (PlayQueue) -> Unit,
+    minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val state by playback.state.collectAsStateWithLifecycle()
@@ -94,7 +95,7 @@ internal fun WatchScreen(
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
                         WatchDetails(id, title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
                             expanded, { expanded = !expanded }, play, visit,
-                            WatchComments(!live, panel, comments) { player?.seekTo(it) })
+                            WatchComments(!live, panel, comments) { player?.seekTo(it) }, state.place, openQueue)
                     }
                 }
             }
@@ -153,6 +154,7 @@ internal class WatchComments(
 private fun WatchDetails(
     id: VideoId, title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: WatchScroll,
     expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit, talk: WatchComments,
+    place: QueuePlace?, openQueue: (PlayQueue) -> Unit,
 ) {
     val entry = info?.comments
     val pager = scroll.tabs
@@ -225,6 +227,14 @@ private fun WatchDetails(
                         info?.description?.let {
                             SelectionContainer { Text(it, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
                         }
+                    }
+                    // Known as soon as the video opens, so the page does not shift.
+                    if (place != null) Row(Modifier.fillMaxWidth().clickable { openQueue(place.queue) }.heightIn(min = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(place.queue.playlist.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge)
+                        Text("${place.number} / ${place.size}${if (place.more) "+" else ""}", color = Color.LightGray,
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider(Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .12f))
                 }

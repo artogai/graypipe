@@ -118,8 +118,8 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    internal fun select(id: VideoId?, origin: String, row: SearchVideo? = null) {
-        playback.select(id, origin, row)
+    internal fun select(id: VideoId?, origin: String, row: SearchVideo? = null, queue: PlayQueue? = null) {
+        playback.select(id, origin, row, queue)
         if (id == null) {
             closeSession()
             stopSelf()

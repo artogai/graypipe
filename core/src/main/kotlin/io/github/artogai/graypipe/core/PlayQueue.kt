@@ -1,0 +1,29 @@
+package io.github.artogai.graypipe.core
+
+import kotlinx.coroutines.flow.StateFlow
+
+/** A playlist that next and previous follow. The page that lists it owns the loaded videos, so both share requests. */
+interface PlayQueue {
+    val playlist: Playlist
+    val pages: StateFlow<SearchPage?>
+    /** Load the next page. Does nothing while a page is loading or when there is none. */
+    fun request()
+}
+
+/** The current video within [queue]. [size] counts the loaded videos, [more] tells that others follow. */
+data class QueuePlace(
+    val queue: PlayQueue, val number: Int, val size: Int, val more: Boolean,
+    val previous: SearchVideo?, val next: SearchVideo?,
+    /** Few loaded videos are left, so the next page is needed soon. */
+    val short: Boolean,
+)
+
+internal fun PlayQueue.place(id: VideoId): QueuePlace? {
+    val page = pages.value ?: return null
+    val videos = page.items.filterIsInstance<SearchVideo>()
+    val index = videos.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return null
+    // Scheduled streams cannot play yet.
+    val after = videos.drop(index + 1).filter { !it.upcoming }
+    return QueuePlace(this, index + 1, videos.size, page.next != null,
+        videos.take(index).lastOrNull { !it.upcoming }, after.firstOrNull(), page.next != null && after.size < 3)
+}

@@ -37,15 +37,13 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ### Playlists
 
-**Status:** in progress. Channels have a Playlists tab, and a playlist opens as a list.
+**Status:** in progress. Channels have a Playlists tab, a playlist opens as a list, and next and previous follow it.
 
 **Why:** public playlists are the main way to watch a series in order, and their links currently go to the browser.
 
 **Scope:**
-- Next step: next and previous follow the playlist a video was opened from, and the player shows the position, such as `3 / 24`.
-- More entry points: playlist links (claim `/playlist` and `list=` links) and a Playlists filter in search next to All, Videos and Channels. Keep the ranking of All unchanged.
-- The queue starts at any item and loads further pages when it needs them.
-- Keep the queue while the player is minimized. Autoplay to the next item only within an explicit playlist queue, as a setting; stop at the end of the queue.
+- Next step: playlist links (claim `/playlist` and `list=` links) and a Playlists filter in search next to All, Videos and Channels. Keep the ranking of All unchanged.
+- Autoplay to the next item only within an explicit playlist queue, as a setting; stop at the end of the queue.
 
 **Done when:** a playlist opens from each entry point, plays items in order and survives minimize and rotation; offline catalog and UI tests cover it.
 

@@ -60,10 +60,20 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
     }
 }
 
+/** An open playlist. The player keeps it while it follows the playlist, also when its page is closed. */
+internal class PlaylistState(override val playlist: Playlist, private val api: SearchProvider) : PlayQueue {
+    val list = ResultList(Feed.Contents(playlist))
+    override val pages get() = list.data.pages
+    override fun request() {
+        list.problem = null
+        list.request(api)
+    }
+}
+
 @Composable
 internal fun Results(
     list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true,
-    open: (Playlist) -> Unit = {},
+    current: () -> VideoId? = { null }, open: (Playlist) -> Unit = {},
 ) {
     val page = list.page
     val problem = list.problem
@@ -76,6 +86,18 @@ internal fun Results(
     }
     LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
         if (active && more && endVisible && problem == null && !list.manual) list.request(api)
+    }
+    // The player may have moved on while it covered the list. Bring its video to the top unless the row is in view.
+    LaunchedEffect(list) {
+        val index = current()?.let { id -> rows.indexOfFirst { (it as? SearchVideo)?.id == id } } ?: -1
+        if (index < 0) return@LaunchedEffect
+        // Until the first frame the layout is the one from before the player, without the mini-player.
+        withFrameNanos {}
+        val inView = list.scroll.layoutInfo.run {
+            // Half a row is enough. The mini-player often cuts the lowest one, and a jump would only confuse.
+            visibleItemsInfo.any { it.index == index && it.offset + it.size / 2 in viewportStartOffset..viewportEndOffset }
+        }
+        if (!inView) list.scroll.scrollToItem(index)
     }
     VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
