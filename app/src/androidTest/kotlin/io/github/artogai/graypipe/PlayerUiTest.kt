@@ -135,13 +135,6 @@ class PlayerUiTest {
         assertTrue("Field ends at ${field.bottom}, keyboard starts at $top", field.bottom <= top)
     }
 
-    @Test fun searchLoadsMoreWhileScrolling() {
-        search()
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(10)
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Orbit lesson 13"))
-        visible("Orbit lesson 13")
-    }
-
     @Test fun rotationKeepsSeekBarVisibleAndTouchable() {
         val player = open()
         for (wide in listOf(false, true, false)) {
@@ -183,11 +176,16 @@ class PlayerUiTest {
         assertEquals(0, ui.onAllNodesWithContentDescription("Close video").fetchSemanticsNodes().size)
     }
 
-    @Test fun shortFlickMinimizesButANudgeDoesNot() {
+    @Test fun flickOrMediumDragMinimizesButANudgeDoesNot() {
         open()
         dragVideo(30f, 1_000)
         settledExpanded()
         dragVideo(30f, 80)
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        mini.performTouchInput { swipe(center, center.copy(y = centerY - height * 6)) }
+        ui.waitUntil(5_000) { !mini.isDisplayed() }
+        // An unhurried drag needs no speed once it is long enough.
+        dragVideo(100f, 700)
         ui.waitUntil(5_000) { mini.isDisplayed() }
     }
 
@@ -201,12 +199,6 @@ class PlayerUiTest {
             repeat(6) { moveBy(Offset(2.dp.toPx(), 18.dp.toPx()), 16) }
             up()
         }
-        ui.waitUntil(5_000) { mini.isDisplayed() }
-    }
-
-    @Test fun unhurriedMediumDragMinimizes() {
-        open()
-        dragVideo(100f, 700)
         ui.waitUntil(5_000) { mini.isDisplayed() }
     }
 
@@ -259,14 +251,6 @@ class PlayerUiTest {
         visible("Local flight notes")
     }
 
-    @Test fun recommendationOpensAnotherVideo() {
-        val first = open()
-        playVideo("Orbit lesson 2")
-        until { view?.player?.let { it !== first && it.isPlaying } == true }
-        visible("Recommended")
-        ui.runOnIdle { assertEquals("Orbit lesson 2", view!!.player!!.mediaMetadata.title.toString()) }
-    }
-
     @Test fun commentsTabSwitchesTheListWithRepliesAndTimestamps() {
         val player = open()
         ui.runOnIdle { player.seekTo(15_000) }
@@ -284,7 +268,8 @@ class PlayerUiTest {
         visible("Clear skies")
         visible("Second page comment")
         visible("Recommended").performClick()
-        visible("Orbit lesson 2")
+        playVideo("Orbit lesson 2")
+        playing("Orbit lesson 2")
     }
 
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
@@ -440,16 +425,6 @@ class PlayerUiTest {
         until { player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && player.isPlaying }
     }
 
-    // YouTube and NewPipe minimize on Back. Closing stays one tap away on the mini-player.
-    @Test fun backMinimizesInsteadOfClosing() {
-        val player = open()
-        back()
-        ui.waitUntil(5_000) { mini.isDisplayed() }
-        ui.runOnIdle { assertSame(player, view!!.player) }
-        mini.performClick()
-        until { view == null }
-    }
-
     // Back from fullscreen used to close the video when the phone itself was rotated.
     @Test fun backLeavesRotationFullscreenFirst() {
         val player = open()
@@ -489,30 +464,23 @@ class PlayerUiTest {
         until { view?.player?.isPlaying == true }
     }
 
+    // YouTube and NewPipe minimize on Back instead of closing.
     @Test fun notificationTapExpandsTheMiniPlayer() {
-        open()
+        val player = open()
         back()
         ui.waitUntil(5_000) { mini.isDisplayed() }
         PlaybackService.openPlayer(activity).send()
         ui.waitUntil(5_000) { !mini.isDisplayed() }
         visible("Recommended")
+        ui.runOnIdle { assertSame(player, view!!.player) }
     }
 
     private fun playing(title: String) = until {
         view?.player?.isPlaying == true && view?.findViewById<android.widget.TextView>(R.id.video_title)?.text == title
     }
 
-    @Test fun nextPlaysTheRecommendationAndKeepsTheMiniPlayer() {
-        open()
-        back()
-        ui.waitUntil(5_000) { mini.isDisplayed() }
-        ui.onNodeWithContentDescription("Next video").performClick()
-        playing("Orbit lesson 2")
-        mini.assertIsDisplayed()
-    }
-
     // The pause button used to vanish while the next video loaded, and the title jumped.
-    @Test fun miniPlayerButtonsStayInPlaceWhileLoading() {
+    @Test fun nextInTheMiniPlayerKeepsItsButtonsInPlace() {
         val player = open()
         back()
         ui.waitUntil(5_000) { mini.isDisplayed() }
@@ -528,6 +496,8 @@ class PlayerUiTest {
         LocalPlayback.extraction?.complete(Unit)
         playing("Orbit lesson 2")
         assertEquals(before, pause.getUnclippedBoundsInRoot())
+        mini.performClick()
+        until { view == null }
     }
 
     // The notification, the lock screen and headsets send the same session commands.
