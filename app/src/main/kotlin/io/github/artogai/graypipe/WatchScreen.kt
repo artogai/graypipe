@@ -36,7 +36,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 internal fun WatchScreen(
-    playback: PlaybackController, comments: CommentProvider, mini: Boolean, browser: @Composable () -> Unit,
+    playback: PlaybackController, comments: CommentProvider, mini: Boolean, tall: Boolean, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, openQueue: (PlayQueue) -> Unit,
     openLink: (LinkTarget) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
@@ -55,7 +55,7 @@ internal fun WatchScreen(
     val author = source?.author ?: poster?.video?.let { it.author ?: it.channel?.title }
     // Configuration can lag a frame behind the window. Avoid resizing the paused video to stale insets.
     val landscape = maxWidth > maxHeight
-    val full = !mini && (landscape || !page)
+    val full = !mini && (landscape || tall || !page)
     val motion = remember(id, landscape, page) { PlayerMotion(mini) }
     val moving by remember(motion, mini) {
         derivedStateOf { motion.dragging || motion.progress != (if (mini) 1f else 0f) }
@@ -77,7 +77,7 @@ internal fun WatchScreen(
     // Only the drag reads it, so it needs no recomposition.
     val active = remember { arrayOfNulls<PlayerControls>(1) }
     val drag = with(motion) {
-        Modifier.playerDrags(!landscape && page, { active[0]?.seeking == true }) { if (it) minimize() else expand() }
+        Modifier.playerDrags(!landscape && !tall && page, { active[0]?.seeking == true }) { if (it) minimize() else expand() }
     }
     val viewport = with(motion) { Modifier.videoViewport(full) }
     val sheet = with(motion) { Modifier.slidingPage() }
@@ -100,7 +100,7 @@ internal fun WatchScreen(
                 }
             }
             PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.hasNext,
-                viewport, mini || moving, poster,
+                viewport, mini || moving, full, poster,
                 { view, exo -> controls(view, exo).also { active[0] = it } }, close, playback::retry)
             // The opaque bar covers the video at the top of the lowered page instead of dimming it.
             if (mini || moving) Box(Modifier.fillMaxSize().then(bar)) {

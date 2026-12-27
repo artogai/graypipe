@@ -24,7 +24,7 @@ import androidx.media3.ui.PlayerView
 @Composable
 internal fun PlaybackScreen(
     player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?, hasNext: Boolean,
-    modifier: Modifier, mini: Boolean, poster: OpenedRow?,
+    modifier: Modifier, mini: Boolean, full: Boolean, poster: OpenedRow?,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
     retry: () -> Unit,
@@ -78,7 +78,7 @@ internal fun PlaybackScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = { (it.tag as PlayerControls).release() },
-                    update = { (it.tag as PlayerControls).update(chapters, height, hasNext, mini) },
+                    update = { (it.tag as PlayerControls).update(chapters, height, hasNext, mini, full) },
                 )
             }
         }

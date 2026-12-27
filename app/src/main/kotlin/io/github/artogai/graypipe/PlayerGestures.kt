@@ -17,13 +17,14 @@ internal class PlayerGestures(
     private val player: Player,
 ) : GestureDetector.SimpleOnGestureListener() {
     private val context = view.context
-    val portrait get() = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+    private var full = false
     private var compact = false
 
-    fun layoutChanged(mini: Boolean) {
+    fun layoutChanged(mini: Boolean, full: Boolean) {
         compact = mini
+        this.full = full
         if (mini) resetTaps()
-        if ((portrait || mini) && changedBrightness) {
+        if ((!full || mini) && changedBrightness) {
             window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
             changedBrightness = false
         }
@@ -130,7 +131,7 @@ internal class PlayerGestures(
             resetTaps()
             vertical = abs(distance) > abs(first.x - event.x) * 1.2f
             if (vertical == true) view.hideController()
-            if (portrait) return false
+            if (!full) return false
             brightness = first.x < view.width / 2
             start = if (brightness) {
                 window.attributes.screenBrightness.takeIf { it >= 0f }
@@ -141,7 +142,7 @@ internal class PlayerGestures(
                 volume.toFloat() / maxVolume
             }
         }
-        if (portrait || vertical != true) return false
+        if (!full || vertical != true) return false
         val level = (start + distance / (view.height * .65f)).coerceIn(0f, 1f)
         val percent = if (brightness) {
             val value = level.coerceAtLeast(.02f)

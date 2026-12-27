@@ -744,6 +744,46 @@ class PlayerUiTest {
         visible("Recommended")
     }
 
+    // Turning the phone made a vertical video a narrow strip, so its fullscreen stays upright.
+    @Test fun verticalVideoFillsTheUprightScreen() {
+        openChannel()
+        visible("Shorts").performClick()
+        playVideo("Quick launch")
+        visible("Recommended")
+        until { view?.player?.run { isPlaying && videoSize.height > videoSize.width } == true }
+        val player = ui.runOnIdle { view!!.player!! }
+        fun upright() = activity.window.decorView.run { height > width }
+        fun picture() = view!!.findViewById<View>(MediaR.id.exo_content_frame)
+        fun leaves() = ui.runOnIdle<Boolean> { view!!.findViewById<View>(MediaR.id.exo_fullscreen).contentDescription ==
+            activity.getString(MediaR.string.exo_controls_fullscreen_exit_description) }
+        fun fullscreen() {
+            ui.runOnIdle { view!!.showController() }
+            assertFalse(leaves())
+            onView(withId(MediaR.id.exo_fullscreen)).perform(click())
+            until { picture().width > activity.window.decorView.width * .9f && picture().height > picture().width * 1.7f }
+        }
+        fullscreen()
+        assertTrue(leaves())
+        ui.onNodeWithText("Recommended").assertDoesNotExist()
+        onView(withId(R.id.video_title)).check(matches(isDisplayed()))
+        // The phone returns to where it was before it was turned.
+        rotate(true)
+        rotate(false)
+        until { upright() && picture().width > activity.window.decorView.width * .9f }
+        back()
+        visible("Recommended")
+        ui.runOnIdle { assertTrue(upright()); assertSame(player, view!!.player) }
+        rotate(true)
+        rotate(false)
+        visible("Recommended")
+        // The next video of a playlist may be horizontal. It belongs on the page.
+        fullscreen()
+        openVideo()
+        visible("Recommended")
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+    }
+
     // Opening a video showed a black fullscreen until extraction finished.
     @Test fun openingShowsTheWatchPageWhileExtracting() {
         LocalPlayback.extraction = kotlinx.coroutines.CompletableDeferred()

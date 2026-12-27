@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         private set
     private var shared: String? = null
     private var mini by mutableStateOf(false)
+    /** Fullscreen without turning the phone, for a vertical video. */
+    private var tall by mutableStateOf(false)
     private val model: BrowserModel by viewModels()
     private val browser get() = model.browser
     private val subscriptions get() = graph.subscriptions
@@ -96,6 +98,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         shared = link(intent)
         if (savedInstanceState == null) shared?.let(browser::receive)
         mini = savedInstanceState?.getBoolean("mini") == true
+        tall = savedInstanceState?.getBoolean("tall") == true
         pending = savedInstanceState
         bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL), this, BIND_AUTO_CREATE)
         setContent {
@@ -115,14 +118,14 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, service.playback, ::play) { open(it, "link") } }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
-                    else WatchScreen(service.playback, graph.catalog.comments, mini, content, ::play,
+                    else WatchScreen(service.playback, graph.catalog.comments, mini, tall, content, ::play,
                         visit = { browser.visit(it); minimize() },
                         openQueue = { browser.visit(it as PlaylistState); minimize() },
                         openLink = { open(it, "link") },
                         minimize = ::minimize, expand = ::expand,
                         close = ::closeVideo,
                     ) { view, player ->
-                        PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::rotate).also {
+                        PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::fullscreen, ::leaveTall).also {
                             val surface = java.lang.ref.WeakReference(view)
                             service.detachView = { surface.get()?.player = null }
                         }
@@ -134,6 +137,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("mini", mini)
+        outState.putBoolean("tall", tall)
         playback?.save(outState)
         super.onSaveInstanceState(outState)
     }
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private fun minimize() {
         if (mini || video == null) return
         mini = true
+        tall = false
         unlock()
         if (browser.home) subscriptions.refresh()
         systemBars()
@@ -201,6 +206,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val returningHome = !mini && id == null && video != null && browser.home
         val resume = mini && id != null && id == video
         mini = false
+        tall = false
         val row = OpenedRow.last?.video?.takeIf { it.id == id }
         if (!resume) playback?.select(id, origin, row, queue, short || row?.short == true)
         else if (queue != null) playback?.playback?.follow(queue)
@@ -272,16 +278,37 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    private fun rotate() = lock(if (landscape()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+    /** The fullscreen button. A vertical video would only get smaller on a turned screen. */
+    private fun fullscreen(vertical: Boolean) {
+        when {
+            landscape() -> {
+                tall = false
+                lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+            }
+            tall -> leaveTall()
+            vertical -> {
+                tall = true
+                systemBars()
+            }
+            else -> lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        }
+    }
+
+    private fun leaveTall() {
+        if (!tall) return
+        tall = false
+        systemBars()
+    }
 
     // Back leaves fullscreen first, then minimizes like YouTube and NewPipe. Close stays on the mini-player.
     // Large screens, multi-window and freeform windows ignore orientation requests. If an earlier
     // portrait request left the window landscape, Back minimizes instead of asking again.
     private fun back() {
         if (landscape() && requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) {
+            tall = false
             lock(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        } else minimize()
+        } else if (tall && !landscape()) leaveTall()
+        else minimize()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -292,7 +319,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private fun systemBars() {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (landscape() && !mini && video != null) bars.hide(WindowInsetsCompat.Type.systemBars())
+        if ((landscape() || tall) && !mini && video != null) bars.hide(WindowInsetsCompat.Type.systemBars())
         else bars.show(WindowInsetsCompat.Type.systemBars())
     }
 }

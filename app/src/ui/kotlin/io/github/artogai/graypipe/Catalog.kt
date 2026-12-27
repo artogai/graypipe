@@ -18,7 +18,7 @@ internal object Flavor {
 internal val browseCalls = java.util.concurrent.CopyOnWriteArrayList<ChannelTab>()
 
 // Fail one media open, then let the test inspect the page before the replacement is ready.
-private val offline = OfflineCatalog("asset:///player.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) })
+private val offline = OfflineCatalog("asset:///player.mp4", shortUrl = "asset:///vertical.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) })
 
 internal object LocalPlayback : VideoCatalog by offline {
     val forbidden = AtomicBoolean()

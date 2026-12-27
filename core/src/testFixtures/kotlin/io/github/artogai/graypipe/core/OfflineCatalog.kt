@@ -6,7 +6,7 @@ const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the cou
 /** Deterministic cross-screen data. The caller supplies transport and media, never this fixture. */
 class OfflineCatalog(
     private val mediaUrl: String, private val now: Long = System.currentTimeMillis(),
-    private val onBrowse: (Feed.Uploads) -> Unit = {},
+    private val shortUrl: String = mediaUrl, private val onBrowse: (Feed.Uploads) -> Unit = {},
 ) : VideoCatalog, SearchProvider {
     val channel = Channel("UC0000000000000000000000", "Orbit Lab")
     val radio = Channel("UC0000000000000000000001", "Radio Lab")
@@ -19,7 +19,7 @@ class OfflineCatalog(
         videos.first().copy(id = VideoId("orbitlive01"), title = "Mission control", live = true, duration = null),
         videos.first().copy(id = VideoId("orbitlive02"), title = "Launch replay"),
     )
-    private val shorts = listOf(videos.first().copy(id = VideoId("orbitclip01"), title = "Quick launch", duration = null))
+    private val shorts = listOf(videos.first().copy(id = VideoId("orbitclip01"), title = "Quick launch", duration = null, short = true))
     // Starts with the last lesson, so its order differs from the channel's.
     private val playlists = listOf(Playlist("PLorbit000001", "Orbit course", null, channel, "24 videos"))
     private val broadcast = streams.first().copy(id = VideoId("radiolive01"), title = "Radio broadcast",
@@ -74,7 +74,7 @@ class OfflineCatalog(
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         if (videoId == soon.id) return Extraction.Failure.UPCOMING
         val video = playable.first { it.id == videoId }
-        return Extraction.Combined(videoId, profile, mediaUrl, emptyMap(), null, null, video.title, video.author)
+        return Extraction.Combined(videoId, profile, if (video.short) shortUrl else mediaUrl, emptyMap(), null, null, video.title, video.author)
     }
 
     override suspend fun watchInfo(videoId: VideoId) = WatchInfo(

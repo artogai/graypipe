@@ -30,6 +30,12 @@ internal class PlayerHeader(context: android.content.Context, attrs: android.uti
     LinearLayout(context, attrs) {
     private val name by lazy { findViewById<TextView>(R.id.video_title) }
     private var expanded = false
+    var full = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -40,18 +46,17 @@ internal class PlayerHeader(context: android.content.Context, attrs: android.uti
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         val title = findViewById<LinearLayout>(R.id.title_row)
-        (name.parent as View).visibility = if (portrait) GONE else VISIBLE
+        (name.parent as View).visibility = if (full) VISIBLE else GONE
         findViewById<android.widget.ImageButton>(R.id.close_video).apply {
-            val icon = if (portrait) R.drawable.ic_down else R.drawable.ic_back
+            val icon = if (full) R.drawable.ic_back else R.drawable.ic_down
             if (tag != icon) {
                 tag = icon
                 setImageResource(icon)
-                contentDescription = context.getString(if (portrait) R.string.minimize else R.string.back)
+                contentDescription = context.getString(if (full) R.string.back else R.string.minimize)
             }
         }
-        val compact = !portrait && MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
+        val compact = full && MeasureSpec.getSize(widthMeasureSpec) < 520 * resources.displayMetrics.density
         val target = if (compact) VERTICAL else HORIZONTAL
         if (orientation != target) {
             orientation = target
@@ -79,7 +84,8 @@ internal class PlayerControls(
     provider: io.github.artogai.graypipe.core.StoryboardProvider,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
-    onFullscreen: () -> Unit,
+    onFullscreen: (vertical: Boolean) -> Unit,
+    private val onHorizontal: () -> Unit,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** A finger is on the seek bar. */
@@ -101,6 +107,7 @@ internal class PlayerControls(
     private val gestures = PlayerGestures(view, window, player)
     private var preferredHeight: Int? = null
     private var buffering = false
+    private var full = false
     private val showBuffering = Runnable { view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) }
 
     init {
@@ -112,7 +119,7 @@ internal class PlayerControls(
         view.findViewById<TextView>(R.id.video_title).text = source.title ?: context.getString(R.string.app_name)
         view.findViewById<TextView>(R.id.channel).text = source.author
         view.findViewById<View>(R.id.close_video).setOnClickListener {
-            if (gestures.portrait) onMinimize() else onBack()
+            if (full) onBack() else onMinimize()
         }
         view.findViewById<View>(R.id.more).setOnClickListener {
             val options = mutableListOf(context.getString(R.string.audio_tracks))
@@ -149,7 +156,13 @@ internal class PlayerControls(
             }
             true
         }
-        view.setFullscreenButtonClickListener { onFullscreen() }
+        // Media3 also calls this when the button is set to the state it should show.
+        view.setFullscreenButtonClickListener { pressed ->
+            if (pressed == full) return@setFullscreenButtonClickListener
+            onFullscreen(player.videoSize.run { height > width })
+            // The window may ignore the request. The button follows the layout, not the tap.
+            view.setFullscreenButtonState(full)
+        }
         quality.setOnClickListener {
             // Heights to ask for, with the names to show.
             val heights = when (val source = source) {
@@ -191,6 +204,12 @@ internal class PlayerControls(
         })
         player.addListener(this)
         labels()
+        // The size may be known already, when the video started before this view.
+        view.post { onVideoSizeChanged(player.videoSize) }
+    }
+
+    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+        if (videoSize.width > videoSize.height) onHorizontal()
     }
 
     override fun onRenderedFirstFrame() {
@@ -215,7 +234,7 @@ internal class PlayerControls(
         context.startActivity(chooser)
     }
 
-    fun update(items: List<Chapter>, height: Int?, hasNext: Boolean, mini: Boolean) {
+    fun update(items: List<Chapter>, height: Int?, hasNext: Boolean, mini: Boolean, full: Boolean) {
         next.isEnabled = hasNext
         next.alpha = if (hasNext) 1f else .3f
         if (view.useController == mini) {
@@ -223,7 +242,10 @@ internal class PlayerControls(
             view.useController = !mini
             if (mini) view.hideController()
         }
-        gestures.layoutChanged(mini)
+        this.full = full
+        gestures.layoutChanged(mini, full)
+        view.findViewById<PlayerHeader>(MediaR.id.exo_top_controls).full = full
+        view.setFullscreenButtonState(full)
         preferredHeight = height
         if (items == chapters) return
         chapters = items

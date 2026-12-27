@@ -36,6 +36,8 @@ How a video goes from a link to the screen, how it recovers and how the player b
 
 In fullscreen, Back returns to portrait first. Back and the fullscreen button lock the opposite orientation until the phone is turned to match, then rotation works again, as in YouTube. With auto-rotate off, the lock stays until minimize or close. Large screens and freeform windows may ignore the request. System bars stay hidden in fullscreen, because the controls have their own back arrow.
 
+A vertical video fills the upright screen instead, because a turned screen makes it a narrow strip. Turning the phone and back returns to where it was before, the page or this fullscreen. Back and the button lead to the page. A playlist keeps this fullscreen for its next vertical video and returns to the page for a horizontal one.
+
 ### Background
 
 Audio continues with the screen off or the app hidden. Headset buttons and the media notification work. Tapping the notification opens the full player. Closing the video or swiping GrayPipe from Recents stops playback.
@@ -173,6 +175,7 @@ Startup makes no extra requests, except for a playlist: the next page when fewer
 
 - [WatchScreen](../app/src/main/kotlin/io/github/artogai/graypipe/WatchScreen.kt) keeps one PlayerView mounted per ExoPlayer across portrait, fullscreen and minimized layouts. Only selecting another video should start a new extraction during navigation. Expanding restores the watch page scroll.
 - [PlayerMotion](../app/src/main/kotlin/io/github/artogai/graypipe/PlayerMotion.kt) measures portrait drags in the stationary parent. A finger that landed on the seek bar stays with it, even when it drifts down. The whole page slides down as one sheet without scaling the video, until its top edge becomes an opaque mini bar with the row thumbnail. No dimmed video in the bar, by choice. Release speed decides first (200 dp/s), then distance (72 dp, or a quarter of the travel if smaller); otherwise the page springs back. Velocity uses every batched touch sample (`addPointerInputChange`), otherwise quick flicks read as slow. A drag goes to the video only when it is clearly horizontal, more than twice as wide as tall; a stricter check lost swipes that started slightly sideways. A stiff critically damped spring finishes in about 200 ms.
+- The fullscreen button shows the state of the layout, not of its last tap. **Pitfall:** `setFullscreenButtonState` calls the click listener again, so [PlayerControls](../app/src/main/kotlin/io/github/artogai/graypipe/PlayerControls.kt) ignores a call that asks for the current state.
 - Orientation: an OrientationEventListener releases the lock once the phone is held to match. The last reading is checked when the lock changes, because a still phone reports nothing new. When an earlier portrait request left the window landscape, Back minimizes.
 - [PlayerControls](../app/src/main/kotlin/io/github/artogai/graypipe/PlayerControls.kt) uses a custom Media3 controller layout. Native progress updates drive the time bar without periodic recomposition. The footer uses two rows below 520 dp. The buffering indicator waits 400 ms.
 - [PlayerGestures](../app/src/main/kotlin/io/github/artogai/graypipe/PlayerGestures.kt) handles taps and vertical swipes outside the controls. Brightness is restored when the player is released.
