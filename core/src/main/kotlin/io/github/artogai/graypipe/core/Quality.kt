@@ -24,13 +24,21 @@ fun Extraction.Source.qualityStep(other: Int): Int {
     return if (width == null) other else qualityStep((width.toFloat() * other / height).roundToInt(), other)
 }
 
-/** The extractor limits the height, which is the long side of a vertical video. Finds the height that [limit] really allows. */
-internal fun Extraction.Source.tallerWithin(limit: Int): Int? {
+/** The height of a 9:16 video that is as good as [limit]. */
+internal fun uprightHeight(limit: Int) = (limit * 16L / 9).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+/**
+ * The extractor limits the height, which is the long side of a vertical video. Finds the height that [limit]
+ * really allows, if this one is too low, or too high because a Short turned out to have another shape.
+ */
+internal fun Extraction.Source.betterWithin(limit: Int): Int? {
     val (width, height, heights) = when (this) {
         is Extraction.Direct -> Triple(width, height, availableHeights)
         is Extraction.Segmented -> Triple(width, height, availableHeights)
         else -> return null
     }
-    if (width == null || width >= height) return null
-    return heights.filter { it > height && qualityStep(it) <= limit }.maxOrNull()
+    if (width == null) return null
+    if (width >= height) return if (height <= limit) null else heights.filter { it <= limit }.maxOrNull()
+    val fits = qualityStep(height) <= limit
+    return heights.filter { (!fits || it > height) && qualityStep(it) <= limit }.maxOrNull()
 }

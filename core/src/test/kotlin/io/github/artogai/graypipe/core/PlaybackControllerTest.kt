@@ -707,6 +707,50 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun shortsGetTheRightHeightFromOneRequest() = test {
+        catalog.extractor = ::vertical
+        val row = SearchVideo(video, "Clip", null, null, null, null, live = false, detail = null, short = true)
+        for (open in listOf<PlaybackController.() -> Unit>({ select(video, row = row) }, { select(video, short = true) })) {
+            catalog.extractions.clear()
+            val playback = controller()
+            playback.open()
+            advanceUntilIdle()
+            assertEquals(1920, (playback.source as Extraction.Direct).height)
+            assertEquals(listOf(a to 1920), catalog.extractions)
+            playback.quality(854)
+            advanceUntilIdle()
+            playback.quality(null)
+            advanceUntilIdle()
+            assertEquals(listOf(a to 1920, a to 854, a to 1920), catalog.extractions)
+            playback.close()
+        }
+        preferences = PlaybackPreferences(autoHeight = Int.MAX_VALUE)
+        val playback = controller()
+        playback.select(video, short = true)
+        advanceUntilIdle()
+        assertEquals(2560, (playback.source as Extraction.Direct).height)
+    }
+
+    @Test
+    fun shortsLinkOfAnotherShapeStaysWithinTheLimit() = test {
+        // Any video opens by such a link, and a Short may be square.
+        for (ratio in listOf(16f / 9, 1f)) {
+            catalog.extractions.clear()
+            catalog.extractor = { profile, maxHeight ->
+                val heights = listOf(480, 720, 1080, 1440, 2160)
+                val height = heights.last { it <= maxHeight }
+                Extraction.Direct(video, profile, "video$height", "audio", emptyMap(), height, heights, null, width = (height * ratio).toInt())
+            }
+            val playback = controller()
+            playback.select(video, short = true)
+            advanceUntilIdle()
+            assertEquals(1080, (playback.source as Extraction.Direct).height)
+            assertEquals(listOf(a to 1920, a to 1080), catalog.extractions)
+            playback.close()
+        }
+    }
+
+    @Test
     fun verticalVideoPlaysLowerWhenTheBetterStreamIsSlowOrFails() = test {
         for (slow in listOf(true, false)) {
             catalog.extractor = { profile, height ->

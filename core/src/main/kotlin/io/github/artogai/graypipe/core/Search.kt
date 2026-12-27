@@ -39,6 +39,8 @@ data class SearchVideo(
     val author: String?, val channel: Channel?, val duration: String?, val live: Boolean, val detail: String?,
     /** A scheduled stream or premiere. It cannot play until it starts. */
     val upcoming: Boolean = false,
+    /** From YouTube's Shorts, so vertical or square. Known only from the lists that say so. */
+    val short: Boolean = false,
 ) : SearchItem {
     override val key get() = "video:${id.value}"
 }

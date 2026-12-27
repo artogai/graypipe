@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val queue = link.playlist?.let {
             playback?.playback?.state?.value.playlist(Playlist(it, "", null, null, null), graph.catalog.search)
         }
-        if (link.video != null) select(link.video, origin, queue)
+        if (link.video != null) select(link.video, origin, queue, link.short)
         else if (queue != null) {
             shared = null
             browser.visit(queue)
@@ -195,13 +195,14 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     }
 
     /** [origin] is where the video was opened from or who closed it, for the log. */
-    private fun select(id: VideoId?, origin: String, queue: PlaylistState? = null) {
+    private fun select(id: VideoId?, origin: String, queue: PlaylistState? = null, short: Boolean = false) {
         if (id == null) unlock()
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && browser.home
         val resume = mini && id != null && id == video
         mini = false
-        if (!resume) playback?.select(id, origin, OpenedRow.last?.video?.takeIf { it.id == id }, queue)
+        val row = OpenedRow.last?.video?.takeIf { it.id == id }
+        if (!resume) playback?.select(id, origin, row, queue, short || row?.short == true)
         else if (queue != null) playback?.playback?.follow(queue)
         if (returningHome) subscriptions.refresh()
         systemBars()

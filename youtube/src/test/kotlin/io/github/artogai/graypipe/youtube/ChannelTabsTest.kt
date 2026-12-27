@@ -89,6 +89,7 @@ class ChannelTabsTest {
         val clip = assertIs<SearchVideo>(page.items.single())
         assertEquals(VideoId("12345678901"), clip.id)
         assertEquals("Hello", clip.title)
+        assertTrue(clip.short)
         assertEquals(owner, clip.channel)
         assertEquals("https://i.ytimg.com/test", clip.image)
         assertEquals("next", page.next)

@@ -198,6 +198,7 @@ class PlaybackController(
     private var tracks = emptyList<AudioTrack>()
     private var position = 0L
     private var play = true
+    private var short = false
     private var startAt: ProfileId? = null
     private var refreshed: ProfileId? = null
     private var budget = RecoveryBudget()
@@ -234,8 +235,10 @@ class PlaybackController(
      * Play [id], or close with null. [origin] says where from, or what closed the video, for the log.
      * Next and previous follow [queue] until something outside it is selected.
      */
-    fun select(id: VideoId?, origin: String = "unknown", row: SearchVideo? = null, queue: PlayQueue? = null) {
-        open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList(), queue)
+    fun select(
+        id: VideoId?, origin: String = "unknown", row: SearchVideo? = null, queue: PlayQueue? = null, short: Boolean = row?.short == true,
+    ) {
+        open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList(), queue, short)
     }
 
     /** The current video for the way back or forward. Empty when it failed to open or [id] is the same video. */
@@ -245,7 +248,7 @@ class PlaybackController(
         val page = state.page
         if (page == null && state.failure != null) return emptyList()
         return listOfNotNull(state.row ?: page?.let {
-            SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null)
+            SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null, short = short)
         }).map { Watched(it, state.place?.queue) }
     }
 
@@ -291,6 +294,7 @@ class PlaybackController(
 
     private fun open(
         id: VideoId?, origin: String, row: SearchVideo?, before: List<Watched>, after: List<SearchVideo>, queue: PlayQueue? = null,
+        short: Boolean = row?.short == true,
     ) {
         traceEnd(if (id == null || origin in listOf("next", "previous", "autoplay")) origin else "anotherVideo")
         release()
@@ -315,6 +319,7 @@ class PlaybackController(
         }
         position = 0L
         play = true
+        this.short = short
         startAt = null
         refreshed = null
         budget = RecoveryBudget()
@@ -462,7 +467,7 @@ class PlaybackController(
                     }
                     stage = "resolve"
                     trace("stage=resolve")
-                    val resolved = resolver().resolve(id, current.height ?: preferences().autoHeight, startAt)
+                    val resolved = resolver().resolve(id, current.height ?: requestedAuto(), startAt)
                         .let { if (current.height == null) fitAuto(it) else it }
                     if (resolved is Extraction.Source) {
                         val live = resolved is Extraction.Hls && resolved.live
@@ -517,10 +522,13 @@ class PlaybackController(
         }
     }
 
-    /** One more extraction, only for a vertical video that the limit cut too low. */
+    /** The height to ask for in Auto. Shorts are known to be vertical, so they need no second extraction. */
+    private fun requestedAuto() = preferences().autoHeight.let { if (short) uprightHeight(it) else it }
+
+    /** One more extraction, only when the first height does not suit the shape of the video. */
     private suspend fun fitAuto(first: Extraction): Extraction {
-        val taller = (first as? Extraction.Source)?.tallerWithin(preferences().autoHeight) ?: return first
-        val better = withTimeoutOrNull(5_000) { catalog.extract(first.videoId, first.profile, taller) }
+        val height = (first as? Extraction.Source)?.betterWithin(preferences().autoHeight) ?: return first
+        val better = withTimeoutOrNull(5_000) { catalog.extract(first.videoId, first.profile, height) }
         trace("stage=vertical outcome=${(better as? Failure)?.name ?: if (better == null) "timeout" else "OK"}")
         return better as? Extraction.Source ?: first
     }
@@ -709,14 +717,14 @@ class PlaybackController(
         switching?.cancel()
         if (request == current.height) return
         val fixed = original.fixedHeight
-        if (fixed == null || fixed == (request ?: preferences().autoHeight)) {
+        if (fixed == null || fixed == (request ?: requestedAuto())) {
             publish { copy(height = request) }
             handle.constrain(request, preferences().autoHeight)
             return
         }
         switching = scope.launch(label) {
             val started = elapsed()
-            val result = catalog.extract(original.videoId, original.profile, request ?: preferences().autoHeight)
+            val result = catalog.extract(original.videoId, original.profile, request ?: requestedAuto())
                 .let { if (request == null) fitAuto(it) else it }
             val outcome = (result as? Failure)?.name ?: "OK"
             trace("quality profile=${original.profile.value} outcome=$outcome elapsedMs=${elapsed() - started}")

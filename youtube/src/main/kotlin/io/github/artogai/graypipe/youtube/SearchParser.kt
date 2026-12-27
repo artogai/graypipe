@@ -108,7 +108,7 @@ private fun shortVideo(row: JsonElement, owner: Channel?): SearchVideo? {
     return SearchVideo(VideoId(id), title, image, owner?.title, owner, null, false,
         // A playlist keeps the views in another field than the Shorts tab.
         metadata.at("secondaryText").text()
-            ?: metadata.at("secondRow", "metadataParts").list().firstOrNull().at("text").text())
+            ?: metadata.at("secondRow", "metadataParts").list().firstOrNull().at("text").text(), short = true)
 }
 
 private val playlistId = Regex("[0-9A-Za-z_-]{12,64}")
@@ -197,7 +197,7 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
                 ?: row.at("lockupViewModel")?.let { if (target == ChannelTab.PLAYLISTS) playlist(it, owner) else lockup(it, owner) }
                 ?: if (uploads != null && target == ChannelTab.SHORTS) {
                     row.at("shortsLockupViewModel")?.let { shortVideo(it, uploads.channel) }
-                        ?: row.at("reelItemRenderer")?.let { video(it, uploads.channel) }
+                        ?: row.at("reelItemRenderer")?.let { video(it, uploads.channel) }?.copy(short = true)
                 } else null
             if (item == null) continue
             if (filter == SearchFilter.CHANNELS && item !is Channel) continue

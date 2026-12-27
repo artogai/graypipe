@@ -18,12 +18,15 @@ class YouTubeLinkTest {
         for (url in listOf(
             " https://youtu.be/$id?si=test ",
             "https://www.youtube.com/watch?list=PL123&v=$id&t=10",
-            "m.youtube.com/shorts/$id#fragment",
             "https://youtube.com/embed/$id/",
             "https://music.youtube.com/watch?v=$id",
             "https://youtube.com/live/$id",
         )) assertEquals(LinkTarget(VideoId(id)), YouTubeLink.parse(url), url)
     }
+
+    @Test
+    fun knowsAShortByItsLink() =
+        assertEquals(LinkTarget(VideoId(id), short = true), YouTubeLink.parse("m.youtube.com/shorts/$id#fragment"))
 
     @Test
     fun keepsThePlaylistOfALink() {
@@ -56,7 +59,7 @@ class YouTubeLinkTest {
             "Watch this https://youtu.be/$id",
             "Great talk\n\nhttps://www.youtube.com/watch?v=$id&si=x",
             "(https://youtu.be/$id).",
-            "«https://m.youtube.com/shorts/$id»",
+            "«https://m.youtube.com/live/$id»",
         )) assertEquals(LinkTarget(VideoId(id)), YouTubeLink.find(text), text)
         assertEquals(LinkTarget(VideoId(id)), YouTubeLink.find(" https://youtu.be/$id "))
         assertNull(YouTubeLink.find("See https://example.com/watch?v=$id and youtu.be/short"))

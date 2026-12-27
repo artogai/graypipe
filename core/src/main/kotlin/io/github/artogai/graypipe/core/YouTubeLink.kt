@@ -1,7 +1,7 @@
 package io.github.artogai.graypipe.core
 
-/** What a link opens: a video, a playlist, or a video within a playlist. */
-data class LinkTarget(val video: VideoId?, val playlist: String? = null)
+/** What a link opens: a video, a playlist, or a video within a playlist. [short] is a link to a Short. */
+data class LinkTarget(val video: VideoId?, val playlist: String? = null, val short: Boolean = false)
 
 object YouTubeLink {
     private val link = Regex(
@@ -38,6 +38,6 @@ object YouTubeLink {
             path.substringBefore('/') in setOf("shorts", "embed", "live") -> path.substringAfter('/')
             else -> return null
         }
-        return value.takeIf(id::matches)?.let { LinkTarget(VideoId(it), playlist) }
+        return value.takeIf(id::matches)?.let { LinkTarget(VideoId(it), playlist, short = path.startsWith("shorts/")) }
     }
 }
