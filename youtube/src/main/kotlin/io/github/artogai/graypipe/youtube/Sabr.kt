@@ -22,7 +22,7 @@ internal fun ExtractedStream.toSegmented(id: VideoId, client: HttpClient): Extra
     return Extraction.Segmented(
         id, YouTubeExtractor.visionSabr, track(client, video, true), track(client, audio, false),
         maxOf(video.durationMs, audio.durationMs), height, availableVideoHeights.toList(),
-        expiresAt, mediaMetadata?.title, mediaMetadata?.author,
+        expiresAt, mediaMetadata?.title, mediaMetadata?.author, videoWidth,
     )
 }
 

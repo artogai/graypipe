@@ -79,18 +79,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Auto quality for vertical videos
-
-**Status:** waiting (InnerTubeX)
-
-**Why:** vertical videos and Shorts play at about 480p in Auto, because the limit applies to frame height.
-
-**Scope:** cap the short side instead of the height. Needs a short-side cap in InnerTubeX or an extra extraction. Label the quality menu by the short side as well.
-
-**Done when:** a 1080×1920 video plays at 1080p in Auto with the default limit.
-
----
-
 ### Direct HTTP 403
 
 **Status:** waiting (logs)

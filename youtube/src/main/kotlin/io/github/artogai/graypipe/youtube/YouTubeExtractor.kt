@@ -275,7 +275,7 @@ internal fun ExtractedStream.toDirect(id: VideoId, profile: ProfileId = YouTubeE
         id, profile, video, audioUrl, headers.toMap(),
         height, availableVideoHeights.toList(), expiresAt,
         videoBytes = videoContentLengthBytes, audioBytes = contentLengthBytes,
-        title = mediaMetadata?.title, author = mediaMetadata?.author,
+        title = mediaMetadata?.title, author = mediaMetadata?.author, width = videoWidth,
     )
 }
 

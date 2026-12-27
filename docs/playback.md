@@ -132,12 +132,14 @@ Saved state for activity recreation: video ID, position, play intent, speed, hei
 
 ## Quality
 
-Auto prefers heights up to the setting (1080p by default). The menu also lists individual resolutions when known.
+Auto prefers qualities up to the setting (1080p by default). The menu also lists individual ones when known.
+
+[Names](../core/src/main/kotlin/io/github/artogai/graypipe/core/Quality.kt) follow YouTube: 1920×1078, 1920×804 and 1080×1920 are all 1080p. Requests and the saved choice keep the exact height.
 
 - Direct quality changes resolve a replacement in the background while the current video plays. Keep the last frame, position, speed and play intent during buffering.
 - **Pitfall:** stop the previous decoder before swapping media sources on the same player, or stale frames show after a resolution change.
 - HLS quality changes use Media3 track constraints, without a new extraction.
-- **Known gap:** vertical videos and Shorts get about 480p in Auto, because the limit applies to frame height. See the [backlog](backlog.md).
+- **Pitfall:** InnerTubeX limits the frame height, the long side of a vertical video, so its first answer to Auto is about 480p. When a better height fits the limit by its short side, the controller extracts once more, for vertical videos only. If that takes over five seconds or fails, the first stream plays. On HLS the player limits the width instead, once the tracks are known.
 
 ## Audio tracks
 

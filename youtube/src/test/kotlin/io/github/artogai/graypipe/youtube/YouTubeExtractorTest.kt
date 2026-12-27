@@ -23,7 +23,7 @@ class YouTubeExtractorTest {
         ExtractedStream(
             videoId = id.value, profileId = profile, clientName = "VISIONOS",
             audioUrl = audio, videoUrl = video,
-            headers = mapOf("User-Agent" to "private"), videoHeight = 720,
+            headers = mapOf("User-Agent" to "private"), videoWidth = 1280, videoHeight = 720,
             availableVideoHeights = listOf(360, 720), itag = itag,
             requireBoundedRange = false, rangeChunkSizeBytes = 0,
             loudnessDb = null, expiresAt = null, contentLengthBytes = null,
@@ -86,7 +86,7 @@ class YouTubeExtractorTest {
     fun mapsSeparateTracksWithoutLoggingSecrets() {
         val result = assertIs<Extraction.Direct>(stream().toDirect(id))
         assertEquals(YouTubeExtractor.visionOsDirect, result.profile)
-        assertEquals(720, result.height)
+        assertEquals(1280 to 720, result.width to result.height)
         assertEquals(listOf(360, 720), result.availableHeights)
         assertEquals("private", result.headers["User-Agent"])
         assertTrue(result.audioUrl.endsWith("/audio"))

@@ -682,6 +682,44 @@ class PlaybackControllerTest {
         assertEquals(720, playback.snapshot()?.height)
     }
 
+    private fun vertical(profile: ProfileId, maxHeight: Int): Extraction.Direct {
+        val heights = listOf(640, 854, 1280, 1920, 2560)
+        val height = heights.last { it <= maxHeight }
+        return Extraction.Direct(video, profile, "video$height", "audio", emptyMap(), height, heights, null, width = height * 9 / 16)
+    }
+
+    @Test
+    fun autoLimitsTheShortSideOfAVerticalVideo() = test {
+        catalog.extractor = ::vertical
+        val playback = controller()
+        playback.select(video)
+        advanceUntilIdle()
+        assertEquals(1920, (playback.source as Extraction.Direct).height)
+        assertEquals(listOf(a to 1080, a to 1920), catalog.extractions)
+        // A quality from the menu is an exact height. Auto then finds the limit again.
+        playback.quality(854)
+        advanceUntilIdle()
+        assertEquals(854, (playback.source as Extraction.Direct).height)
+        playback.quality(null)
+        advanceUntilIdle()
+        assertEquals(1920, (playback.source as Extraction.Direct).height)
+        assertNull(playback.state.value.height)
+    }
+
+    @Test
+    fun verticalVideoPlaysLowerWhenTheBetterStreamIsSlowOrFails() = test {
+        for (slow in listOf(true, false)) {
+            catalog.extractor = { profile, height ->
+                if (height == 1920) { if (slow) awaitCancellation() else Extraction.Failure.NO_STREAM } else vertical(profile, height)
+            }
+            val playback = controller()
+            playback.select(video)
+            advanceUntilIdle()
+            assertEquals(854, (playback.source as Extraction.Direct).height)
+            playback.close()
+        }
+    }
+
     @Test
     fun slowRefreshAfterAccessFailureFallsBackToTheNextProfile() = test {
         var refreshing = false

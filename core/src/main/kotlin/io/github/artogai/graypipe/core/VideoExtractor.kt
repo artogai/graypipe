@@ -33,6 +33,7 @@ sealed interface Extraction {
         val audioBytes: Long? = null,
         override val title: String? = null,
         override val author: String? = null,
+        val width: Int? = null,
     ) : Source
 
     class Segmented(
@@ -46,6 +47,7 @@ sealed interface Extraction {
         override val expiresAt: Instant?,
         override val title: String?,
         override val author: String?,
+        val width: Int? = null,
     ) : Source {
         override val headers = emptyMap<String, String>()
     }

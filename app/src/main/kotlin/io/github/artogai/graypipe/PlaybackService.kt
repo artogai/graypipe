@@ -221,6 +221,8 @@ class PlaybackService : MediaSessionService() {
         private var source = initial
         private var released = false
         private var rejoinedLive = false
+        private var limits = start.height to start.autoHeight
+        private var vertical = false
         val exo: ExoPlayer = createPlayer(this@PlaybackService, initial, audio, clock)
         val audioOnlyCapable get() = source is Extraction.Direct || source is Extraction.Combined
 
@@ -259,11 +261,14 @@ class PlaybackService : MediaSessionService() {
         override val bufferedMs get() = exo.totalBufferedDuration
 
         override fun constrain(height: Int?, autoHeight: Int) {
+            limits = height to autoHeight
+            // Auto limits the short side. A height from the menu is exact.
+            val upright = vertical && height == null
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .setPreferredAudioLanguages()
                 .setMinVideoSize(0, height ?: 0)
-                .setMaxVideoSize(Int.MAX_VALUE, height ?: autoHeight)
+                .setMaxVideoSize(if (upright) autoHeight else Int.MAX_VALUE, if (upright) Int.MAX_VALUE else height ?: autoHeight)
                 .build()
         }
 
@@ -294,6 +299,13 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            val upright = tracks.groups.any { group ->
+                group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any { group.getTrackFormat(it).run { height > width && width > 0 } }
+            }
+            if (upright && !vertical) {
+                vertical = true
+                constrain(limits.first, limits.second)
+            }
             if (source is Extraction.Hls && playback.audioId == null) exo.preferOriginalAudio(tracks)
         }
 

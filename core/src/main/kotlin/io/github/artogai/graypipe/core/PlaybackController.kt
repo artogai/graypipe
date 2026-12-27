@@ -463,6 +463,7 @@ class PlaybackController(
                     stage = "resolve"
                     trace("stage=resolve")
                     val resolved = resolver().resolve(id, current.height ?: preferences().autoHeight, startAt)
+                        .let { if (current.height == null) fitAuto(it) else it }
                     if (resolved is Extraction.Source) {
                         val live = resolved is Extraction.Hls && resolved.live
                         if (live) selectedAudioId = null
@@ -514,6 +515,14 @@ class PlaybackController(
                 is Extraction.Source -> startPlayer(result)
             }
         }
+    }
+
+    /** One more extraction, only for a vertical video that the limit cut too low. */
+    private suspend fun fitAuto(first: Extraction): Extraction {
+        val taller = (first as? Extraction.Source)?.tallerWithin(preferences().autoHeight) ?: return first
+        val better = withTimeoutOrNull(5_000) { catalog.extract(first.videoId, first.profile, taller) }
+        trace("stage=vertical outcome=${(better as? Failure)?.name ?: if (better == null) "timeout" else "OK"}")
+        return better as? Extraction.Source ?: first
     }
 
     private fun fail(failure: PlaybackFailure) {
@@ -708,6 +717,7 @@ class PlaybackController(
         switching = scope.launch(label) {
             val started = elapsed()
             val result = catalog.extract(original.videoId, original.profile, request ?: preferences().autoHeight)
+                .let { if (request == null) fitAuto(it) else it }
             val outcome = (result as? Failure)?.name ?: "OK"
             trace("quality profile=${original.profile.value} outcome=$outcome elapsedMs=${elapsed() - started}")
             // A recovery may have replaced the player or its source in the meantime.

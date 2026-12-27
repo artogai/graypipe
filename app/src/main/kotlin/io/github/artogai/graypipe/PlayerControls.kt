@@ -12,12 +12,14 @@ import android.view.View
 import android.widget.TextView
 import android.widget.LinearLayout
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
 import io.github.artogai.graypipe.core.Chapter
 import io.github.artogai.graypipe.core.Extraction
+import io.github.artogai.graypipe.core.qualityStep
 import io.github.artogai.graypipe.core.PlaybackController
 import kotlinx.coroutines.*
 import java.util.Locale
@@ -149,19 +151,20 @@ internal class PlayerControls(
         }
         view.setFullscreenButtonClickListener { onFullscreen() }
         quality.setOnClickListener {
+            // Heights to ask for, with the names to show.
             val heights = when (val source = source) {
-                is Extraction.Combined -> listOf(player.videoFormat?.height ?: 360)
-                is Extraction.Segmented -> source.availableHeights + source.height
-                is Extraction.Direct -> source.availableHeights + source.height
+                is Extraction.Combined -> listOf(player.videoFormat?.let { it.height to it.step() } ?: (360 to 360))
+                is Extraction.Segmented -> (source.availableHeights + source.height).map { it to source.qualityStep(it) }
+                is Extraction.Direct -> (source.availableHeights + source.height).map { it to source.qualityStep(it) }
                 is Extraction.Hls -> player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                     .flatMap { group ->
                         (0 until group.length).filter { group.isTrackSupported(it) }
-                            .map { group.getTrackFormat(it).height }
+                            .map { index -> group.getTrackFormat(index).let { it.height to it.step() } }
                     }
-            }.filter { it > 0 }.distinct().sortedDescending()
-            val options = listOf(context.getString(R.string.auto_quality)) + heights.map { "${it}p" }
-            menu.show(R.string.quality, options, heights.indexOf(preferredHeight) + 1) {
-                playback.quality(heights.getOrNull(it - 1))
+            }.filter { it.first > 0 }.sortedByDescending { it.first }.distinctBy { it.second }
+            val options = listOf(context.getString(R.string.auto_quality)) + heights.map { "${it.second}p" }
+            menu.show(R.string.quality, options, heights.indexOfFirst { it.first == preferredHeight } + 1) {
+                playback.quality(heights.getOrNull(it - 1)?.first)
             }
         }
         mute.setOnClickListener { player.volume = if (player.volume == 0f) 1f else 0f }
@@ -260,13 +263,15 @@ internal class PlayerControls(
         preview.value.show(position, player.duration, chapters.lastOrNull { it.startMs <= position }?.title, behind)
     }
 
+    private fun Format.step() = if (width > 0 && height > 0) qualityStep(width, height) else height.coerceAtLeast(0)
+
     private fun labels() {
         val vod = if (live) View.GONE else View.VISIBLE
         footer.livePlayer = if (live) player else null
         view.findViewById<View>(R.id.more).visibility = vod
         view.findViewById<View>(R.id.captions).visibility = vod
-        val height = player.videoFormat?.height ?: (source as? Extraction.Direct)?.height ?: 0
-        quality.text = if (height > 0) "${height}p" else context.getString(R.string.auto_quality)
+        val step = player.videoFormat?.step() ?: (source as? Extraction.Direct)?.run { qualityStep(height) } ?: 0
+        quality.text = if (step > 0) "${step}p" else context.getString(R.string.auto_quality)
         val muted = player.volume == 0f
         mute.setImageResource(if (muted) R.drawable.ic_muted else R.drawable.ic_volume)
         mute.contentDescription = context.getString(if (muted) R.string.unmute else R.string.mute)
