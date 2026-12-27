@@ -264,18 +264,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun constrain(height: Int?, autoHeight: Int) {
             limits = height to autoHeight
-            // Auto limits the short side. A height from the menu is exact.
-            val upright = vertical && height == null
-            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .setPreferredAudioLanguages()
-                .setMinVideoSize(0, height ?: 0)
-                .setMaxVideoSize(
-                    // A widescreen video is lower than its quality says, so Auto limits both sides.
-                    if (upright) autoHeight else if (height == null) longSide(autoHeight) else Int.MAX_VALUE,
-                    if (upright) Int.MAX_VALUE else height ?: autoHeight,
-                )
-                .build()
+            exo.trackSelectionParameters = exo.trackSelectionParameters.withQuality(height, autoHeight, vertical)
         }
 
         override fun switchTo(source: Extraction.Source, audio: AudioTrack?) {

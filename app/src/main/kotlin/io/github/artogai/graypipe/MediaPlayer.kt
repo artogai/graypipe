@@ -7,7 +7,9 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import io.github.artogai.graypipe.core.Diagnostics
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import io.github.artogai.graypipe.core.AudioRendition
+import io.github.artogai.graypipe.core.longSide
 import io.github.artogai.graypipe.core.preferredRendition
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
@@ -133,6 +135,24 @@ internal fun playbackMedia(context: Context, source: Extraction.Source, audio: A
             else MergingMediaSource(FilteringMediaSource(hls, C.TRACK_TYPE_VIDEO), alternate)
         }
     }
+}
+
+/** [height] is a choice from the menu and exact. Without one, Auto keeps the short side within [autoHeight]. */
+@UnstableApi
+internal fun TrackSelectionParameters.withQuality(height: Int?, autoHeight: Int, vertical: Boolean): TrackSelectionParameters {
+    val upright = vertical && height == null
+    return buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        .setPreferredAudioLanguages()
+        // Media3 prefers renditions within the screen size to the ones asked for.
+        .clearViewportSizeConstraints()
+        .setMinVideoSize(0, height ?: 0)
+        .setMaxVideoSize(
+            // A widescreen video is lower than its quality says, so Auto limits both sides.
+            if (upright) autoHeight else if (height == null) longSide(autoHeight) else Int.MAX_VALUE,
+            if (upright) Int.MAX_VALUE else height ?: autoHeight,
+        )
+        .build()
 }
 
 // Avoid Media3's device-language tie breaker when a manifest contains several audio groups.

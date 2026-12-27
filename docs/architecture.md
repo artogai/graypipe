@@ -126,6 +126,7 @@ Each is explained where it lives.
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
 - A video opened while the app is hidden never renders a first frame ([playback](playback.md#background-playback)).
 - Nothing keeps the phone awake between two videos except the service ([playback](playback.md#background-playback)).
+- Media3 ignores HLS qualities above the screen size ([playback](playback.md#quality)).
 - Swapping media sources without stopping the decoder shows stale frames ([playback](playback.md#quality)).
 - Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).
 - Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).
