@@ -117,18 +117,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Faster first screen
-
-**Status:** waiting (measurement)
-
-**Why:** cold start and the first scroll could feel quicker.
-
-**Scope:** measure cold start and first feed frame on the phone first. Candidates: a baseline profile, less work before the first frame.
-
-**Done when:** a measured improvement on the phone, with the numbers recorded here or in the commit.
-
----
-
 ### Traffic-aware feed refresh
 
 **Status:** waiting (battery and traffic data)
