@@ -65,7 +65,8 @@ internal fun WatchScreen(
     var expanded by rememberSaveable(id.value) { mutableStateOf(false) }
     val first = state.watchInfo?.comments?.first
     val panel = remember(id, first) { first?.let(::CommentsPanel) }
-    val live = (source as? Extraction.Hls)?.live == true || poster?.video?.live == true
+    // A stream may have ended since the row was loaded, so the extraction decides once it is there.
+    val live = if (source != null) (source as? Extraction.Hls)?.live == true else poster?.video?.live == true
     // Kept here, because the page leaves the composition while minimized.
     val scroll = key(id) {
         WatchScroll(rememberLazyListState(), rememberPagerState { if (live) 1 else 2 }, rememberLazyListState(), rememberLazyListState())
@@ -140,6 +141,8 @@ private fun WatchDetails(
 ) {
     val entry = info?.comments
     val pager = scroll.tabs
+    // Rotating or minimizing during a switch stops it halfway, and the pager keeps that place.
+    LaunchedEffect(pager) { if (pager.currentPageOffsetFraction != 0f) pager.scrollToPage(pager.currentPage) }
     val showComments = talk.available && pager.currentPage == 1
     // The pager composes the next page during a drag. Only the page it settles on may send requests.
     val settled = talk.available && pager.settledPage == 1

@@ -9,9 +9,6 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 
-/** Thrown for HTTP 429, so the log can tell it from other network errors. */
-internal class RateLimited : IOException("API rate limited")
-
 /** What one API request returned, filled in while it runs. */
 internal class ApiNote {
     var status: Int? = null
@@ -59,7 +56,7 @@ internal suspend fun <T> logged(request: String, onlyFailures: Boolean = false, 
 private fun failure(error: Throwable, note: ApiNote): String {
     val causes = generateSequence(error) { it.cause }.take(8).toList()
     return when {
-        causes.any { it is RateLimited } -> "rateLimit"
+        causes.any { it is ApiRateLimit } -> "rateLimit"
         causes.any { it is TimeoutCancellationException || it is SocketTimeoutException ||
             it is io.ktor.client.plugins.HttpRequestTimeoutException ||
             it is io.ktor.client.network.sockets.ConnectTimeoutException } -> "timeout"

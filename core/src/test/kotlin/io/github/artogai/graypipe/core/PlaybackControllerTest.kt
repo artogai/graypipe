@@ -278,6 +278,63 @@ class PlaybackControllerTest {
         assertEquals(first, playback.state.value.previous)
     }
 
+    // Otherwise next would offer the same dead end again and again.
+    @Test
+    fun nextSkipsVideosThatFailedToOpen() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second, third))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        catalog.extractor = { _, _ -> Extraction.Failure.RESTRICTED }
+        playback.next()
+        runCurrent()
+        assertNotNull(playback.state.value.failure)
+        catalog.extractor = { profile, _ -> direct(profile) }
+        playback.previous()
+        watching(playback)
+        assertEquals(first.id, playback.state.value.video)
+        assertEquals(third, playback.state.value.next)
+    }
+
+    @Test
+    fun nextSkipsVideosLeftByPreviousAndThenByAChoice() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val other = row("other123456")
+        catalog.related = mapOf(first.id to listOf(second), third.id to listOf(second, other))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        playback.next()
+        watching(playback)
+        playback.previous()
+        watching(playback)
+        playback.select(third.id, "feed", third)
+        watching(playback)
+        assertEquals(other, playback.state.value.next, "The second video was played already")
+    }
+
+    @Test
+    fun previousRestartsAVideoThatIsReconnecting() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        playback.select(second.id, "feed", second)
+        watching(playback)
+        players.last().positionMs = 1_800_000
+        network.online = false
+        players.last().events.failed(PlaybackProblem.ACCESS, "HTTP 403", 403, null)
+        runCurrent()
+        assertNull(playback.state.value.player)
+        playback.previous()
+        assertEquals(second.id, playback.state.value.video)
+        network.online = true
+        network.connection.complete(true)
+        runCurrent()
+        assertEquals(0, players.last().start.positionMs)
+    }
+
     @Test
     fun autoQualityFollowsThePreferenceForTheNextVideo() = test {
         catalog.extractor = { profile, height -> direct(profile, height) }

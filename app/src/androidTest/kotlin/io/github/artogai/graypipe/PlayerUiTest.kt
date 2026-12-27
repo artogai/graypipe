@@ -315,6 +315,22 @@ class PlayerUiTest {
         visible("2 replies")
     }
 
+    @Test fun rotatingDuringATabSwitchDoesNotLeaveTheListBetweenTabs() {
+        open()
+        ui.mainClock.autoAdvance = false
+        visible("Comments").performClick()
+        ui.mainClock.advanceTimeBy(100)
+        ui.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        repeat(100) { ui.mainClock.advanceTimeByFrame(); Thread.sleep(16) }
+        ui.mainClock.autoAdvance = true
+        rotate(true)
+        rotate(false)
+        visible("Recommended")
+        val pager = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertEquals("Scroll ${pager.value()} of ${pager.maxValue()}", 0f, pager.value() % pager.maxValue(), .01f)
+    }
+
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
         search()
         browseCalls.clear()
@@ -443,11 +459,11 @@ class PlayerUiTest {
         visible("Live").assertIsSelected()
         ui.onNodeWithText("Videos").assertDoesNotExist()
         ui.onNodeWithText("Shorts").assertDoesNotExist()
-        // Broadcasts have chat, not comments.
+        // The row still says live, but the broadcast has ended, so it has comments.
         playVideo("Radio broadcast")
         until { view?.player?.isPlaying == true }
         visible("Recommended")
-        ui.onNodeWithText("Comments").assertDoesNotExist()
+        visible("Comments")
     }
 
     // Hidden playback keeps only audio, like NewPipe and Grayjay. Video resumes on return.

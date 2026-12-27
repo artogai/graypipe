@@ -193,6 +193,8 @@ class PlaybackController(
     private var watched = emptyList<SearchVideo>()
     // Videos that previous left, the nearest last. Choosing another video clears it, as in a browser.
     private var ahead = emptyList<SearchVideo>()
+    /** Every video opened since the player opened, also those that failed. Next skips them. */
+    private val opened = mutableSetOf<VideoId>()
 
     /** Joins the log lines of the current load. Screens that send requests for the video use it too. */
     val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
@@ -238,10 +240,14 @@ class PlaybackController(
     fun previous() {
         val player = current.player
         val before = current.previous
+        val early = if (player == null) current.failure != null || position <= RESTART_AFTER_MS
+            else player.live || player.positionMs <= RESTART_AFTER_MS
         when {
-            before != null && (player == null || player.live || player.positionMs <= RESTART_AFTER_MS) ->
+            before != null && early ->
                 open(before.id, "previous", before, watched.dropLast(1), ahead + leaving(before.id))
-            else -> player?.restart()
+            player != null -> player.restart()
+            // Reconnecting. The next player starts here.
+            else -> position = 0L
         }
     }
 
@@ -254,6 +260,7 @@ class PlaybackController(
         captions = CaptionState(catalog)
         watched = before
         ahead = after
+        if (id != null) opened += id else opened.clear()
         publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()) }
         selectedAudioId = null
         audioDecided = false
@@ -273,6 +280,7 @@ class PlaybackController(
     fun restore(snapshot: PlaybackSnapshot) {
         if (current.video != null) return
         sessionNumber++
+        opened += snapshot.video
         publish { copy(video = snapshot.video, height = snapshot.height) }
         position = snapshot.positionMs
         muted = snapshot.muted
@@ -468,7 +476,7 @@ class PlaybackController(
                 publish {
                     copy(watchInfo = info, infoLoaded = true,
                         next = next ?: info?.related.orEmpty().filter { !it.upcoming && it.id != id }
-                            .let { all -> all.find { video -> watched.none { it.id == video.id } } ?: all.firstOrNull() },
+                            .let { all -> all.find { it.id !in opened } ?: all.firstOrNull() },
                         chapters = info?.chapters.orEmpty().filter { duration <= 0 || it.startMs < duration })
                 }
             }

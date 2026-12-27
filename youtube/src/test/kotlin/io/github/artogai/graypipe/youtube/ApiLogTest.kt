@@ -39,7 +39,7 @@ class ApiLogTest {
             logged("browse") { it.status = 200; error("Unexpected token") }
         })
         assertEquals("W job=f1 ch=2 browse failed=rateLimit ms=N", line {
-            logged("browse") { throw java.io.IOException("wrapped", RateLimited()) }
+            logged("browse") { throw java.io.IOException("wrapped", ApiRateLimit()) }
         })
         assertEquals("W job=f1 ch=2 browse failed=UnknownHostException ms=N", line {
             logged("browse") { throw java.net.UnknownHostException("www.youtube.com") }
