@@ -103,7 +103,7 @@ data class PlaybackState(
     val infoLoaded: Boolean = false,
     /** What a list or the history already knew about the video. Shown until extraction finishes. */
     val row: SearchVideo? = null,
-    /** The first recommendation not played since the player opened. Known once recommendations load. */
+    /** The video that previous left, or the first recommendation not played yet once they load. */
     val next: SearchVideo? = null,
     /** The video played before this one. */
     val previous: SearchVideo? = null,
@@ -191,6 +191,8 @@ class PlaybackController(
     private var previousNetwork: Any? = null
     // Videos played before the current one, oldest first. Closing the player clears it.
     private var watched = emptyList<SearchVideo>()
+    // Videos that previous left, the nearest last. Choosing another video clears it, as in a browser.
+    private var ahead = emptyList<SearchVideo>()
 
     private val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
     private fun trace(event: String) = log("${label.text} $event")
@@ -211,16 +213,24 @@ class PlaybackController(
 
     /** Play [id], or close with null. [origin] says where from, or what closed the video, for the log. */
     fun select(id: VideoId?, origin: String = "unknown", row: SearchVideo? = null) {
-        val leaving = current.takeIf { it.page != null && it.video != id }?.let { state ->
-            state.row ?: SearchVideo(checkNotNull(state.video), state.page?.title.orEmpty(), null, state.page?.author,
-                state.watchInfo?.channel, null, live = false, detail = null)
-        }
-        open(id, origin, row, if (id == null) emptyList() else watched + listOfNotNull(leaving))
+        open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList())
     }
 
-    /** Play the first recommendation. Does nothing until it is known. */
+    /** The current video for the way back or forward. Empty when it failed to open or [id] is the same video. */
+    private fun leaving(id: VideoId): List<SearchVideo> {
+        val state = current
+        val video = state.video?.takeIf { it != id } ?: return emptyList()
+        val page = state.page
+        if (page == null && state.failure != null) return emptyList()
+        return listOfNotNull(state.row ?: page?.let {
+            SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null)
+        })
+    }
+
+    /** Return to the video that [previous] left, or play a recommendation. Does nothing until one is known. */
     fun next() {
-        current.next?.let { select(it.id, "next", it) }
+        val next = current.next ?: return
+        open(next.id, "next", next, watched + leaving(next.id), ahead.dropLast(1))
     }
 
     /** Start the video over, or within its first seconds open the one played before, as media players do. */
@@ -229,12 +239,12 @@ class PlaybackController(
         val before = current.previous
         when {
             before != null && (player == null || player.live || player.positionMs <= RESTART_AFTER_MS) ->
-                open(before.id, "previous", before, watched.dropLast(1))
+                open(before.id, "previous", before, watched.dropLast(1), ahead + leaving(before.id))
             else -> player?.restart()
         }
     }
 
-    private fun open(id: VideoId?, origin: String, row: SearchVideo?, before: List<SearchVideo>) {
+    private fun open(id: VideoId?, origin: String, row: SearchVideo?, before: List<SearchVideo>, after: List<SearchVideo>) {
         traceEnd(if (id == null) origin else "nextVideo")
         release()
         if (id != null) sessionNumber++
@@ -242,7 +252,8 @@ class PlaybackController(
         if (id != null) trace("open from=$origin")
         captions = CaptionState(catalog)
         watched = before
-        publish { PlaybackState(video = id, row = row, previous = before.lastOrNull()) }
+        ahead = after
+        publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()) }
         selectedAudioId = null
         audioDecided = false
         tracks = emptyList()
@@ -455,7 +466,7 @@ class PlaybackController(
                 val duration = player.durationMs
                 publish {
                     copy(watchInfo = info, infoLoaded = true,
-                        next = info?.related.orEmpty().filter { !it.upcoming && it.id != id }
+                        next = next ?: info?.related.orEmpty().filter { !it.upcoming && it.id != id }
                             .let { all -> all.find { video -> watched.none { it.id == video.id } } ?: all.firstOrNull() },
                         chapters = info?.chapters.orEmpty().filter { duration <= 0 || it.startMs < duration })
                 }

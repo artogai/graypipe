@@ -205,6 +205,40 @@ class PlaybackControllerTest {
         assertNull(playback.state.value.previous, "Closing the player forgets the history")
     }
 
+    // YouTube reorders recommendations on every load, so asking again would open something else.
+    @Test
+    fun nextReturnsToTheVideosThatPreviousLeft() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second), second.id to listOf(third))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        playback.next()
+        watching(playback)
+        playback.next()
+        watching(playback)
+        catalog.related = listOf(first, second, third).associate { it.id to listOf(row("other123456")) }
+
+        // Quick taps, before the videos load.
+        playback.previous()
+        playback.previous()
+        assertEquals(first.id, playback.state.value.video)
+        assertEquals(second, playback.state.value.next, "Known at once")
+        watching(playback)
+        assertEquals(second, playback.state.value.next, "New recommendations do not replace it")
+        playback.next()
+        playback.next()
+        assertEquals(third.id, watching(playback))
+        assertEquals(second, playback.state.value.previous)
+        assertEquals(VideoId("other123456"), playback.state.value.next?.id)
+
+        // Choosing another video starts a new path, as in a browser.
+        playback.previous()
+        playback.select(first.id, "recommended", first)
+        watching(playback)
+        assertEquals(VideoId("other123456"), playback.state.value.next?.id)
+    }
+
     // Hidden playback decodes no video, so no first frame comes. The lock screen still needs next.
     @Test
     fun nextIsKnownWithoutARenderedFrame() = test {
