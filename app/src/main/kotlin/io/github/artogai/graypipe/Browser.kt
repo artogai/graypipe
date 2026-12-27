@@ -26,13 +26,14 @@ internal class BrowserState {
     // A channel or a shared link opened from the player replaces Settings, which would otherwise cover it.
     fun visit(owner: Channel) {
         settings = false
+        playlist?.let { covered += it to channel }
         playlist = null
         channel = ChannelState(owner)
     }
 
-    fun visit(list: PlaylistState) {
+    fun visit(queue: PlaylistState) {
         settings = false
-        playlist = list
+        if (playlist?.queue !== queue) playlist = PlaylistPage(queue)
     }
 
     var searching by mutableStateOf(false)
@@ -43,7 +44,9 @@ internal class BrowserState {
     var results by mutableStateOf<ResultList?>(null)
     var channel by mutableStateOf<ChannelState?>(null)
     /** Covers the page it was opened from, which keeps its place. */
-    var playlist by mutableStateOf<PlaylistState?>(null)
+    var playlist by mutableStateOf<PlaylistPage?>(null)
+    // A channel opened from a playlist covers it and the channel below. Back brings both back.
+    private val covered = mutableListOf<Pair<PlaylistPage, ChannelState?>>()
     val home get() = !searching && channel == null && playlist == null
     var rejected by mutableStateOf<String?>(null)
     var settings by mutableStateOf(false)
@@ -65,6 +68,7 @@ internal class BrowserState {
             settings = false
             playlist = null
             channel = null
+            covered.clear()
             results = null
             start(SearchFilter.ALL)
             edit(link)
@@ -100,7 +104,11 @@ internal class BrowserState {
         when {
             settings -> settings = false
             playlist != null -> playlist = null
-            channel != null -> channel = null
+            channel != null -> {
+                val below = covered.removeLastOrNull()
+                playlist = below?.first
+                channel = below?.second
+            }
             editing && results != null -> {
                 restoreQuery()
                 editing = false
@@ -128,7 +136,7 @@ internal fun Browser(
             when {
                 state.settings -> SettingsScreen(LocalContext.current.graph.settings, subscriptions, state::back)
                 playlist != null -> {
-                    val about = playlist.playlist
+                    val about = playlist.queue.playlist
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -138,8 +146,8 @@ internal fun Browser(
                         }
                     }
                     key(playlist) {
-                        Results(playlist.list, api, play, state::visit, current = {
-                            playback.state.value.run { video.takeIf { place?.queue === playlist } }
+                        Results(playlist.queue.list, api, play, state::visit, scroll = playlist.scroll, current = {
+                            playback.state.value.run { video.takeIf { place?.queue === playlist.queue } }
                         })
                     }
                 }
@@ -148,7 +156,13 @@ internal fun Browser(
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         ChannelHeader(channel.initial, subscriptions)
                     }
-                    key(channel) { ChannelPages(channel, api, play) { state.visit(PlaylistState(it, api)) } }
+                    key(channel) {
+                        ChannelPages(channel, api, play) { chosen ->
+                            // The playlist that plays is loaded already.
+                            val queue = playback.state.value.place?.queue as? PlaylistState
+                            state.visit(queue?.takeIf { it.playlist.id == chosen.id } ?: PlaylistState(chosen, api))
+                        }
+                    }
                 }
                 state.searching -> {
                     SearchBar(state, play)

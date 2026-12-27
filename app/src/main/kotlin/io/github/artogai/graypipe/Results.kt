@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 /** [job] labels the log lines of one opened screen. The tabs of a channel share it. */
 internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p')) {
     val data = SearchResults(feed)
-    val scroll = LazyListState()
+    // Created only for a page that does not bring its own.
+    val scroll by lazy { LazyListState() }
     var page by mutableStateOf<SearchPage?>(null)
     var problem by mutableStateOf<SearchProblem?>(null)
     var manual by mutableStateOf(false)
@@ -37,14 +38,14 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
         kotlinx.coroutines.Dispatchers.Main.immediate)
     private var loading: kotlinx.coroutines.Job? = null
 
-    fun request(api: SearchProvider) {
-        if (loading?.isActive == true) return
+    fun request(api: SearchProvider): kotlinx.coroutines.Job {
+        loading?.takeIf { it.isActive }?.let { return it }
         if (page == null && problem == null) Diagnostics.info("page", "$job open " + when (val feed = data.feed) {
             is Feed.Query -> "search filter=${feed.filter.name.lowercase()}"
             is Feed.Uploads -> "channel tab=${feed.tab?.name?.lowercase() ?: "first"}"
             is Feed.Contents -> "playlist"
         })
-        loading = scope.launch(LogLabel(job)) { fetch(api) }
+        return scope.launch(LogLabel(job)) { fetch(api) }.also { loading = it }
     }
 
     private suspend fun fetch(api: SearchProvider) {
@@ -60,20 +61,28 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
     }
 }
 
-/** An open playlist. The player keeps it while it follows the playlist, also when its page is closed. */
+/**
+ * A playlist and its loaded videos. The player in the service keeps it, also after the activity is gone, so it holds
+ * nothing of the screen. A scroll state would keep the whole activity in memory.
+ */
 internal class PlaylistState(override val playlist: Playlist, private val api: SearchProvider) : PlayQueue {
     val list = ResultList(Feed.Contents(playlist))
     override val pages get() = list.data.pages
-    override fun request() {
+    override fun request(): kotlinx.coroutines.Job {
         list.problem = null
-        list.request(api)
+        return list.request(api)
     }
+}
+
+/** The open page of a playlist. */
+internal class PlaylistPage(val queue: PlaylistState) {
+    val scroll = LazyListState()
 }
 
 @Composable
 internal fun Results(
     list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true,
-    current: () -> VideoId? = { null }, open: (Playlist) -> Unit = {},
+    scroll: LazyListState = list.scroll, current: () -> VideoId? = { null }, open: (Playlist) -> Unit = {},
 ) {
     val page = list.page
     val problem = list.problem
@@ -82,7 +91,7 @@ internal fun Results(
     val more = page == null || page.next != null
     val endVisible by remember(list) {
         // Count shown rows: hidden announcements would otherwise keep the end out of reach.
-        derivedStateOf { list.scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
+        derivedStateOf { scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
     }
     LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
         if (active && more && endVisible && problem == null && !list.manual) list.request(api)
@@ -93,14 +102,14 @@ internal fun Results(
         if (index < 0) return@LaunchedEffect
         // Until the first frame the layout is the one from before the player, without the mini-player.
         withFrameNanos {}
-        val inView = list.scroll.layoutInfo.run {
+        val inView = scroll.layoutInfo.run {
             // Half a row is enough. The mini-player often cuts the lowest one, and a jump would only confuse.
             visibleItemsInfo.any { it.index == index && it.offset + it.size / 2 in viewportStartOffset..viewportEndOffset }
         }
-        if (!inView) list.scroll.scrollToItem(index)
+        if (!inView) scroll.scrollToItem(index)
     }
     VideoListWidth(visit != null) { previewWidth ->
-        LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
             page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 when (row) {

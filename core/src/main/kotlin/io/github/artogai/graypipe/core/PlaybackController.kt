@@ -111,7 +111,10 @@ data class PlaybackState(
     val previous: SearchVideo? = null,
     /** Set while the video plays as a part of a playlist. */
     val place: QueuePlace? = null,
-)
+) {
+    /** Next has something to play or, in a playlist, to load. */
+    val hasNext get() = next != null || place?.more == true
+}
 
 /** A video on the way back, with the playlist it was played from. */
 private class Watched(val video: SearchVideo, val queue: PlayQueue?)
@@ -203,6 +206,7 @@ class PlaybackController(
     /** Every video opened since the player opened, also those that failed. Next skips them. */
     private val opened = mutableSetOf<VideoId>()
     private var queueJob: Job? = null
+    private var advance: Job? = null
 
     /** Joins the log lines of the current load. Screens that send requests for the video use it too. */
     val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
@@ -243,8 +247,16 @@ class PlaybackController(
 
     /** Move on in the playlist, return to the video that [previous] left, or play a recommendation. Does nothing until one is known. */
     fun next() {
-        val next = current.next ?: return
         val queue = current.place?.queue
+        val next = current.next
+        if (next == null) {
+            // The next page of the playlist is on its way or failed before. Load it and go on.
+            if (queue != null && current.hasNext && advance?.isActive != true) advance = scope.launch {
+                queue.request().join()
+                if (current.next != null) next()
+            }
+            return
+        }
         if (queue != null) open(next.id, "next", next, watched, emptyList(), queue)
         else open(next.id, "next", next, watched + leaving(next.id), ahead.dropLast(1))
     }
@@ -283,6 +295,7 @@ class PlaybackController(
         if (id != null) opened += id else opened.clear()
         publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()?.video) }
         queueJob?.cancel()
+        advance?.cancel()
         if (queue != null) follow(queue)
         selectedAudioId = null
         audioDecided = false
@@ -310,7 +323,10 @@ class PlaybackController(
             // A page without new videos changes nothing here, so it cannot start a chain of requests.
             queue.pages.mapNotNull { queue.place(id) }.distinctUntilChanged().collect {
                 show(it)
-                if (it.short) queue.request()
+                if (!it.short) return@collect
+                // The page arrives from within its own request. Let that end, or it blocks the next one.
+                yield()
+                queue.request()
             }
         }
     }

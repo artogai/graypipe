@@ -31,6 +31,8 @@ import io.github.artogai.graypipe.core.SearchPage
 import io.github.artogai.graypipe.core.SearchProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
 
 @UnstableApi
 class PlayerUiTest {
@@ -456,6 +458,63 @@ class PlayerUiTest {
             val row = ui.onAllNodesWithText("Orbit lesson 15").fetchSemanticsNodes().minOfOrNull { it.boundsInRoot.top }
             row != null && row - header in 0f..80 * activity.resources.displayMetrics.density
         }
+    }
+
+    private fun openPlaylist(row: String) {
+        search()
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Playlists").performClick()
+        visible("Orbit course").performClick()
+        visible("Orbit lesson 24")
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText(row))
+    }
+
+    @Test fun channelOpenedFromAPlaylistReturnsToIt() {
+        openPlaylist("Orbit lesson 19")
+        val before = visible("Orbit lesson 19").fetchSemanticsNode().boundsInRoot
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Videos").assertIsSelected()
+        back()
+        visible("Orbit Lab · 24 videos")
+        assertEquals(before, visible("Orbit lesson 19").fetchSemanticsNode().boundsInRoot)
+        back()
+        visible("Playlists").assertIsSelected()
+        back()
+        visible("Orbit lesson 1")
+        ui.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    @Test fun reopenedPlaylistShowsTheVideoThatPlays() {
+        openPlaylist("Orbit lesson 14")
+        playVideo("Orbit lesson 14")
+        playing("Orbit lesson 14")
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        back()
+        visible("Playlists").assertIsSelected()
+        visible("Orbit course").performClick()
+        visible("Orbit Lab · 24 videos")
+        // The mini-player shows the title as well.
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Orbit lesson 14").fetchSemanticsNodes().size == 2 }
+    }
+
+    // A list that fits is at its end too, but the viewer sees its top.
+    @Test fun shortListStaysAtItsTopWhenThePageGetsShorter() {
+        val height = androidx.compose.runtime.mutableStateOf(320.dp)
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        ui.runOnUiThread {
+            activity.setContent {
+                KeepEnd(list)
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.height(height.value), list) {
+                    items(10) { androidx.compose.foundation.layout.Spacer(Modifier.height(30.dp)) }
+                }
+            }
+        }
+        ui.waitForIdle()
+        ui.runOnUiThread { height.value = 260.dp }
+        ui.waitForIdle()
+        assertEquals(0, list.firstVisibleItemIndex)
+        assertEquals(0, list.firstVisibleItemScrollOffset)
     }
 
     private fun openRadio() {

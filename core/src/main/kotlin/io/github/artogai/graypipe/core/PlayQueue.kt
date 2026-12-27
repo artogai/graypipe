@@ -1,13 +1,14 @@
 package io.github.artogai.graypipe.core
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 
 /** A playlist that next and previous follow. The page that lists it owns the loaded videos, so both share requests. */
 interface PlayQueue {
     val playlist: Playlist
     val pages: StateFlow<SearchPage?>
-    /** Load the next page. Does nothing while a page is loading or when there is none. */
-    fun request()
+    /** Load the next page, unless one is loading already. The job ends with the load, also when it fails. */
+    fun request(): Job
 }
 
 /** The current video within [queue]. [size] counts the loaded videos, [more] tells that others follow. */

@@ -133,7 +133,7 @@ W feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41
 | Label | Job |
 |---|---|
 | `job=f…` | One subscription refresh. `ch` numbers a channel within this pass; it is not an ID |
-| `job=p…` | One opened search, channel or comments |
+| `job=p…` | One opened search, channel, playlist or comments |
 | `session` `attempt` | One opened video and its load attempts. Sessions start over with each process, which begins with `app start` |
 
 - `http` has one line per API request: the request, status, failure, time, size and parsed items. `status=200 items=0` for a channel that has videos means the format changed. Atom (`rss`) and suggestions log only failures. Media and images are not logged here; the player reports its own failures.

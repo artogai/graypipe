@@ -1,5 +1,6 @@
 package io.github.artogai.graypipe.core
 
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 import kotlin.time.Instant
 import kotlinx.coroutines.*
@@ -103,11 +104,20 @@ class PlaybackControllerTest {
         try { body() } finally { scopes.forEach { it.cancel() } }
     }
 
-    private fun TestScope.controller(profiles: List<ProfileId> = listOf(a, b, c)) = PlaybackController(
+    /** Runs work at once when already on the main thread, as Main.immediate does. */
+    @OptIn(InternalCoroutinesApi::class)
+    private class Immediate(private val main: TestDispatcher) : CoroutineDispatcher(), Delay by main {
+        override fun isDispatchNeeded(context: CoroutineContext) = false
+        override fun dispatch(context: CoroutineContext, block: Runnable) = main.dispatch(context, block)
+    }
+
+    private fun TestScope.controller(
+        profiles: List<ProfileId> = listOf(a, b, c), dispatcher: CoroutineDispatcher = StandardTestDispatcher(testScheduler),
+    ) = PlaybackController(
         catalog,
         { source, audio, start, events -> FakePlayer(source, audio, start, events).also { players += it } },
         PlaybackSettings(profiles),
-        CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()).also { scopes += it },
+        CoroutineScope(dispatcher + SupervisorJob()).also { scopes += it },
         network,
         elapsed = { testScheduler.currentTime },
         now = { Instant.fromEpochMilliseconds(0) },
@@ -220,10 +230,16 @@ class PlaybackControllerTest {
         private val results = SearchResults(Feed.Contents(playlist))
         override val pages get() = results.pages
         var requests = 0
-        override fun request() { scope.launch { results.load(this@FakeQueue) } }
+        var offline = false
+        private var loading: Job? = null
+        // One request at a time and a failure without a trace in the pages, as on the playlist page.
+        override fun request() = loading?.takeIf { it.isActive } ?: scope.launch {
+            try { results.load(this@FakeQueue) } catch (_: SearchFailure) {}
+        }.also { loading = it }
         override suspend fun suggestions(query: String) = emptyList<String>()
         override suspend fun page(feed: Feed, continuation: String?): SearchPage {
             requests++
+            if (offline) throw SearchFailure(SearchProblem.NETWORK)
             val end = (continuation?.toInt() ?: 0) + 2
             return SearchPage(rows.subList(end - 2, minOf(end, rows.size)), end.takeIf { it < rows.size }?.toString())
         }
@@ -278,6 +294,41 @@ class PlaybackControllerTest {
         watching(playback)
         playback.previous()
         assertEquals(first.id, watching(playback))
+    }
+
+    @Test
+    fun nextLoadsThePlaylistPageThatFailedBefore() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        val queue = queue(first, second, third)
+        queue.offline = true
+        playback.select(second.id, "playlist", second, queue)
+        watching(playback)
+        assertNull(playback.state.value.next)
+        assertTrue(playback.state.value.hasNext, "The button stays enabled")
+        playback.next()
+        assertEquals(second.id, watching(playback), "Still offline")
+        queue.offline = false
+        playback.next()
+        assertEquals(third.id, watching(playback))
+        assertFalse(playback.state.value.hasNext)
+        val requests = queue.requests
+        playback.next()
+        assertEquals(third.id, watching(playback), "The playlist ended")
+        assertEquals(requests, queue.requests)
+    }
+
+    // The page arrives while its request is still finishing, and that request blocks another one.
+    @Test
+    fun pageWithNothingToPlayIsFollowedByTheNextOne() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller(dispatcher = Immediate(StandardTestDispatcher(testScheduler)))
+        fun soon(id: String) = row(id, upcoming = true)
+        val queue = queue(first, soon("upcoming001"), soon("upcoming002"), soon("upcoming003"), second)
+        playback.select(first.id, "playlist", first, queue)
+        watching(playback)
+        assertEquals(second, playback.state.value.next)
+        assertEquals(3, queue.requests)
     }
 
     // The video may already play from the feed when it is tapped in a playlist.

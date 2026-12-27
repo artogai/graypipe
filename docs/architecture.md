@@ -122,6 +122,7 @@ Each is explained where it lives.
 - The library may select segmented live formats as files; VisionOS HLS reads the player response itself ([playback](playback.md#source-selection)).
 - The thumbnail time badge can hold words such as "PREMIERE" ([discovery](discovery.md#search-and-channel-pages)).
 - A missing channel tab returns Home, and a short playlist has a continuation that leads nowhere ([discovery](discovery.md#search-and-channel-pages)).
+- What the playback service keeps must not hold UI state, such as the scroll of a playlist page ([discovery](discovery.md#search-and-channel-pages)).
 - Pager content must not use a tab list captured by an earlier composition ([discovery](discovery.md#search-and-channel-pages)).
 - A fixed `en`/`US` locale changes search relevance ([discovery](discovery.md#search-and-channel-pages)).
 

@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             browser.searching -> "search"
             else -> "feed"
         }
-        select(id, origin, browser.playlist.takeIf { origin == "playlist" })
+        select(id, origin, browser.playlist?.queue.takeIf { origin == "playlist" })
     }
 
     /** [origin] is where the video was opened from or who closed it, for the log. */

@@ -99,7 +99,7 @@ internal fun WatchScreen(
                     }
                 }
             }
-            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.next != null,
+            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.hasNext,
                 viewport, mini || moving, poster,
                 { view, exo -> controls(view, exo).also { active[0] = it } }, close, playback::retry)
             // The opaque bar covers the video at the top of the lowered page instead of dimming it.
@@ -110,7 +110,7 @@ internal fun WatchScreen(
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((motion.progress - .8f) / .2f).coerceIn(0f, 1f) }) {
                     MiniBar(player, poster?.video?.image, poster?.disk == true, title, author,
                         loading = player == null && state.failure == null,
-                        next = playback::next.takeIf { state.next != null }, expand, close)
+                        next = playback::next.takeIf { state.hasNext }, expand, close)
                 }
             }
         }
@@ -133,13 +133,15 @@ internal class WatchScroll(
  * taller for a moment, the list fills it, and its last rows would then end up below the edge.
  */
 @Composable
-private fun KeepEnd(list: LazyListState) = LaunchedEffect(list) {
+internal fun KeepEnd(list: LazyListState) = LaunchedEffect(list) {
     var height = list.layoutInfo.viewportSize.height
-    var atEnd = !list.canScrollForward
+    // A list that fits is at its end as well, but the viewer sees its top.
+    fun atEnd() = !list.canScrollForward && list.canScrollBackward
+    var atEnd = atEnd()
     snapshotFlow { list.layoutInfo.viewportSize.height to list.canScrollForward }.collect { (now, more) ->
         if (atEnd && more && now < height) list.dispatchRawDelta((height - now).toFloat())
         height = now
-        atEnd = !list.canScrollForward
+        atEnd = atEnd()
     }
 }
 
