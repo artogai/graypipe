@@ -13,6 +13,8 @@ data class WatchInfo(
     val related: List<SearchVideo>,
     /** Null when the page has no comment section, as on live broadcasts. */
     val comments: CommentsEntry? = null,
+    /** Links within [description]. */
+    val links: List<TextLink> = emptyList(),
 )
 
 fun interface WatchInfoProvider {

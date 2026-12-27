@@ -259,7 +259,9 @@ class PlaybackController(
             // The next page of the playlist is on its way or failed before. Load it and go on.
             if (queue != null && current.hasNext && advance?.isActive != true) advance = scope.launch {
                 queue.request().join()
-                if (current.next != null) moveOn(origin)
+                // The viewer may be watching the end again by now.
+                val rewatched = origin == "autoplay" && current.player?.expectsProgress == true
+                if (current.next != null && !rewatched) moveOn(origin)
             }
             return
         }
@@ -306,8 +308,11 @@ class PlaybackController(
         selectedAudioId = null
         audioDecided = false
         tracks = emptyList()
-        speed = 1f
-        muted = false
+        // Nobody asked for sound or another speed when a playlist goes on by itself.
+        if (origin != "autoplay") {
+            speed = 1f
+            muted = false
+        }
         position = 0L
         play = true
         startAt = null
@@ -331,6 +336,7 @@ class PlaybackController(
             for (page in 1..LINK_PAGES) {
                 val loaded = queue.pages.value
                 if (queue.place(id) != null || loaded != null && loaded.next == null) break
+                if (!network.online()) network.awaitConnection()
                 queue.request().join()
                 // The request failed, as for a private playlist.
                 if (queue.pages.value === loaded) break

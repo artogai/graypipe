@@ -26,6 +26,7 @@ import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
 import io.github.artogai.graypipe.core.ChannelTab
 import io.github.artogai.graypipe.core.Channel
+import io.github.artogai.graypipe.core.FLIGHT_NOTES
 import io.github.artogai.graypipe.core.Feed
 import io.github.artogai.graypipe.core.SearchPage
 import io.github.artogai.graypipe.core.SearchProvider
@@ -257,7 +258,7 @@ class PlayerUiTest {
     @Test fun forbiddenMediaRestoresPositionWithoutLosingDetails() {
         val player = open()
         visible("Orbit lesson 1").performClick()
-        visible("Local flight notes")
+        visible(FLIGHT_NOTES)
         val resume = kotlinx.coroutines.CompletableDeferred<Unit>()
         LocalPlayback.refresh = resume
         try {
@@ -268,7 +269,7 @@ class PlayerUiTest {
             }
             // Recovery shows the ordinary loader over the opened row, and the page stays.
             until { view == null }
-            visible("Local flight notes")
+            visible(FLIGHT_NOTES)
         } finally {
             resume.complete(Unit)
             LocalPlayback.refresh = null
@@ -280,7 +281,19 @@ class PlayerUiTest {
             assertEquals(5_000L, replacement.currentPosition)
             assertFalse(replacement.playWhenReady)
         }
-        visible("Local flight notes")
+        visible(FLIGHT_NOTES)
+    }
+
+    @Test fun linksInTheDescriptionSeekAndOpenPlaylists() {
+        val player = open()
+        ui.onNodeWithText("Orbit lesson 1").performClick()
+        // At 0:00 YouTube sends no time.
+        visible(FLIGHT_NOTES).performFirstLinkClick()
+        until { player.currentPosition < 1_000 }
+        visible(FLIGHT_NOTES).performFirstLinkClick { it.start > 30 }
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        visible("Orbit course")
+        visible("Orbit lesson 24")
     }
 
     @Test fun commentsTabSwitchesTheListWithRepliesAndTimestamps() {
@@ -475,11 +488,23 @@ class PlayerUiTest {
         share("https://www.youtube.com/watch?v=orbit000022&list=PLorbit000001")
         visible("3 / 12+")
         visible("Orbit course")
+        // The same link again brings the player back from the corner.
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        share("https://www.youtube.com/watch?v=orbit000022&list=PLorbit000001")
+        visible("3 / 12+")
+        // A link that cannot open says so in front of the player.
+        share("https://www.youtube.com/playlist?list=WL")
+        visible("Enter a link to a YouTube video or a public playlist.")
+        ui.waitUntil(5_000) { mini.isDisplayed() }
         // A playlist alone opens as a list, with the player out of the way.
         share("https://www.youtube.com/playlist?list=PLorbit000001")
         ui.waitUntil(5_000) { mini.isDisplayed() }
         visible("Orbit course")
         visible("Orbit lesson 24")
+        // Back returns to the page the list was opened over.
+        back()
+        visible("Enter a link to a YouTube video or a public playlist.")
         back()
         visible("Subscriptions")
         // Pasting works the same.

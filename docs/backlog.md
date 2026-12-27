@@ -174,21 +174,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Links in the video description
-
-**Status:** ready
-
-**Why:** the description is plain text. Links, channels and timestamps in it are not highlighted and cannot be tapped.
-
-**Scope:**
-- Highlight and open them as in comments: a timestamp seeks, a video plays, a channel opens its page, any other link opens the browser.
-- YouTube marks these places in the description it already returns, probably in the same form as in comments. Confirm this on a real response first. No extra request.
-- Keep the text selectable.
-
-**Done when:** each kind of link works in an expanded description; offline tests cover the parsing.
-
----
-
 ### Autoplay of recommendations
 
 **Status:** idea
@@ -214,7 +199,7 @@ Not decided. Today a video stops at the end.
 
 **Status:** idea
 
-**Why:** playlists can only be found through their channel. Searching for them is rarely needed, so this waits.
+**Why:** playlists can only be opened from their channel or by a link. Searching for them is rarely needed, so this waits.
 
 **Scope:** undecided between two forms, or neither:
 - a Playlists filter in search next to All, Videos and Channels, with the ranking of All unchanged;

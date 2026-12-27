@@ -1,5 +1,8 @@
 package io.github.artogai.graypipe.core
 
+/** The description of every video. It links its start and the playlist. */
+const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course."
+
 /** Deterministic cross-screen data. The caller supplies transport and media, never this fixture. */
 class OfflineCatalog(
     private val mediaUrl: String, private val now: Long = System.currentTimeMillis(),
@@ -75,22 +78,26 @@ class OfflineCatalog(
     }
 
     override suspend fun watchInfo(videoId: VideoId) = WatchInfo(
-        listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, "Local flight notes",
+        listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, FLIGHT_NOTES,
         "100 views", "1 day ago", "100 views", "Jan 1, 2026", videos.filter { it.id != videoId }.take(4),
         CommentsEntry("comments:${videoId.value}:0"),
+        listOf(link("0:00", TextTarget.Watch(videoId, null)), link("the course",
+            TextTarget.Web("https://www.youtube.com/playlist?list=${playlists.first().id}"))),
     )
+
+    private fun link(part: String, target: TextTarget) = FLIGHT_NOTES.indexOf(part).let { TextLink(it, it + part.length, target) }
 
     // Two pages of comments and two pages of replies. The first comment links a timestamp.
     override val comments = CommentProvider { cursor ->
         val (kind, id, page) = cursor.split(':')
         val video = VideoId(id)
-        fun comment(key: String, author: String, text: String, links: List<CommentLink> = emptyList()) =
+        fun comment(key: String, author: String, text: String, links: List<TextLink> = emptyList()) =
             Comment("$id.$key", author, null, text, links, "1 day ago", "12")
         val stamp = "Liftoff at 0:05 was perfect"
         when ("$kind:$page") {
             "comments:0" -> CommentPage(listOf(
-                comment("a", "@pilot", stamp, listOf(CommentLink(stamp.indexOf("0:05"), stamp.indexOf("0:05") + 4,
-                    CommentTarget.Watch(video, 5)))).copy(replies = "2 replies", repliesFrom = "replies:$id:0", pinned = true),
+                comment("a", "@pilot", stamp, listOf(TextLink(stamp.indexOf("0:05"), stamp.indexOf("0:05") + 4,
+                    TextTarget.Watch(video, 5)))).copy(replies = "2 replies", repliesFrom = "replies:$id:0", pinned = true),
                 comment("b", "@navigator", "Clear skies"),
                 // The first page is longer than a screen, as on YouTube, so a wrong scroll position shows.
             ) + (1..12).map { comment("d$it", "@crew", "Crew note $it") }, "comments:$id:1")

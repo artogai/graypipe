@@ -11,21 +11,22 @@ data class CommentsEntry(
     val message: String? = null,
 )
 
-sealed interface CommentTarget {
-    /** A link into a video. Seconds are set for timestamps. */
-    data class Watch(val video: VideoId, val seconds: Int?) : CommentTarget
-    data class Web(val url: String) : CommentTarget
-    data class Author(val channel: Channel) : CommentTarget
+/** Where a link in a comment or a description leads. */
+sealed interface TextTarget {
+    /** A video, maybe within a playlist. Seconds are set for timestamps, except for 0:00. */
+    data class Watch(val video: VideoId, val seconds: Int?, val playlist: String? = null) : TextTarget
+    data class Web(val url: String) : TextTarget
+    data class Author(val channel: Channel) : TextTarget
 }
 
-data class CommentLink(val start: Int, val end: Int, val target: CommentTarget)
+data class TextLink(val start: Int, val end: Int, val target: TextTarget)
 
 data class Comment(
     val id: String,
     val author: String,
     val channel: Channel?,
     val text: String,
-    val links: List<CommentLink>,
+    val links: List<TextLink>,
     val time: String?,
     val likes: String?,
     /** YouTube's label, for example "320 replies". */

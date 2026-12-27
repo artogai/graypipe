@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 internal fun WatchScreen(
     playback: PlaybackController, comments: CommentProvider, mini: Boolean, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, openQueue: (PlayQueue) -> Unit,
-    minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
+    openLink: (LinkTarget) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val state by playback.state.collectAsStateWithLifecycle()
@@ -95,7 +95,7 @@ internal fun WatchScreen(
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
                         WatchDetails(id, title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
                             expanded, { expanded = !expanded }, play, visit,
-                            WatchComments(!live, panel, comments) { player?.seekTo(it) }, state.place, openQueue)
+                            WatchComments(!live, panel, comments) { player?.seekTo(it) }, state.place, openQueue, openLink)
                     }
                 }
             }
@@ -156,7 +156,7 @@ internal class WatchComments(
 private fun WatchDetails(
     id: VideoId, title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: WatchScroll,
     expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit, talk: WatchComments,
-    place: QueuePlace?, openQueue: (PlayQueue) -> Unit,
+    place: QueuePlace?, openQueue: (PlayQueue) -> Unit, openLink: (LinkTarget) -> Unit,
 ) {
     val entry = info?.comments
     val pager = scroll.tabs
@@ -181,11 +181,15 @@ private fun WatchDetails(
     }
     BackHandler(showComments && panel?.thread != null, ::closeThread)
     val uri = LocalUriHandler.current
-    val follow: (CommentTarget) -> Unit = { target ->
+    val follow: (TextTarget) -> Unit = { target ->
         when (target) {
-            is CommentTarget.Watch -> if (target.video == id) target.seconds?.let { talk.seek(it * 1000L) } else play(target.video)
-            is CommentTarget.Web -> runCatching { uri.openUri(target.url) }
-            is CommentTarget.Author -> visit(target.channel)
+            is TextTarget.Watch -> when {
+                target.video == id -> talk.seek((target.seconds ?: 0) * 1000L)
+                target.playlist != null -> openLink(LinkTarget(target.video, target.playlist))
+                else -> play(target.video)
+            }
+            is TextTarget.Web -> YouTubeLink.parse(target.url)?.let(openLink) ?: runCatching { uri.openUri(target.url) }
+            is TextTarget.Author -> visit(target.channel)
         }
     }
     val owner = info?.channel ?: channel
@@ -227,7 +231,7 @@ private fun WatchDetails(
                     if (expanded) {
                         if (detail.isNotBlank()) Text(detail, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         info?.description?.let {
-                            SelectionContainer { Text(it, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
+                            SelectionContainer { Text(linked(it, info.links, follow), Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
                     // Known as soon as the video opens, so the page does not shift.

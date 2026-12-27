@@ -235,11 +235,13 @@ internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
             val compact = row.at("compactVideoRenderer") ?: row.at("videoRenderer")
             compact?.let { video(it, null) } ?: row.at("lockupViewModel")?.let { lockup(it, null, recommendation = true) }
         }.filter { it.id != id }.distinctBy { it.id }
-    return WatchInfo(parseChapters(root), channel,
-        secondary.at("attributedDescription").text() ?: secondary.at("description").text(),
+    val linked = secondary.at("attributedDescription")
+    val description = linked.text()
+    return WatchInfo(parseChapters(root), channel, description ?: secondary.at("description").text(),
         views.at("shortViewCount").text() ?: views.at("viewCount").text(),
         primary.at("relativeDateText").text() ?: primary.at("dateText").text(),
-        views.at("viewCount").text(), primary.at("dateText").text(), related, commentsEntry(rows))
+        views.at("viewCount").text(), primary.at("dateText").text(), related, commentsEntry(rows),
+        description?.let { linked.links(it) }.orEmpty())
 }
 
 private fun JsonElement?.token() = at("continuationCommand", "token").str()
@@ -284,12 +286,7 @@ private fun comment(model: JsonElement, replies: JsonElement?, entities: Map<Str
     // The avatar URL asks for an 8 px image. Request one sharp enough for the row.
     val avatar = author.at("avatarThumbnailUrl").str()?.replace(Regex("=s\\d+"), "=s88")?.let(::imageUrl)
     val channel = author.at("channelId").str()?.takeIf(channelId::matches)?.let { Channel(it, name, avatar) }
-    val links = content.at("commandRuns").list().mapNotNull { run ->
-        val start = run.at("startIndex").str()?.toIntOrNull() ?: return@mapNotNull null
-        val end = start + (run.at("length").str()?.toIntOrNull() ?: return@mapNotNull null)
-        if (start < 0 || end > text.length || end <= start) return@mapNotNull null
-        commentTarget(run.at("onTap", "innertubeCommand"), text.substring(start, end))?.let { CommentLink(start, end, it) }
-    }
+    val links = content.links(text)
     val state = entities[model.at("toolbarStateKey").str()].at("engagementToolbarStateEntityPayload")
     return Comment(
         properties.at("commentId").str() ?: model.at("commentId").str() ?: return null,
@@ -303,17 +300,28 @@ private fun comment(model: JsonElement, replies: JsonElement?, entities: Map<Str
     )
 }
 
-private fun commentTarget(command: JsonElement?, label: String): CommentTarget? {
+// Comments and descriptions mark their links in the same way.
+private fun JsonElement?.links(text: String) = at("commandRuns").list().mapNotNull { run ->
+    val start = run.at("startIndex").str()?.toIntOrNull() ?: return@mapNotNull null
+    val end = start + (run.at("length").str()?.toIntOrNull() ?: return@mapNotNull null)
+    if (start < 0 || end > text.length || end <= start) return@mapNotNull null
+    textTarget(run.at("onTap", "innertubeCommand"), text.substring(start, end))?.let { TextLink(start, end, it) }
+}
+
+private fun textTarget(command: JsonElement?, label: String): TextTarget? {
     command.at("watchEndpoint")?.let { watch ->
         val id = watch.at("videoId").str()?.takeIf(videoId::matches) ?: return null
-        return CommentTarget.Watch(VideoId(id), watch.at("startTimeSeconds").str()?.toIntOrNull())
+        return TextTarget.Watch(VideoId(id), watch.at("startTimeSeconds").str()?.toIntOrNull(),
+            YouTubeLink.playlist(watch.at("playlistId").str()))
     }
-    command.at("browseEndpoint", "browseId").str()?.takeIf(channelId::matches)?.let {
-        return CommentTarget.Author(Channel(it, label))
-    }
+    val page = command.at("browseEndpoint", "browseId").str()
+    // Descriptions pad the name and put a slash before it, or wrap it in text direction marks.
+    if (page != null && channelId.matches(page)) return TextTarget.Author(
+        Channel(page, label.trim { it.isWhitespace() || it in "/\u202a\u202c" }))
+    if (page?.startsWith("VL") == true) return TextTarget.Web("https://www.youtube.com/playlist?list=" + page.drop(2))
     // External links go through a YouTube redirect. Open the destination directly.
     val raw = command.at("urlEndpoint", "url").str()?.toHttpUrlOrNull() ?: return null
     val url = if (raw.host.endsWith("youtube.com") && raw.encodedPath == "/redirect") raw.queryParameter("q")?.toHttpUrlOrNull() ?: return null
         else raw
-    return CommentTarget.Web(url.toString()).takeIf { url.scheme == "https" || url.scheme == "http" }
+    return TextTarget.Web(url.toString()).takeIf { url.scheme == "https" || url.scheme == "http" }
 }

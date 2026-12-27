@@ -90,7 +90,7 @@ private fun WatchTab(label: String, selected: Boolean, modifier: Modifier, text:
 }
 
 internal fun LazyListScope.commentItems(
-    entry: CommentsEntry?, loaded: Boolean, panel: CommentsPanel?, follow: (CommentTarget) -> Unit,
+    entry: CommentsEntry?, loaded: Boolean, panel: CommentsPanel?, follow: (TextTarget) -> Unit,
     open: (Comment) -> Unit, close: () -> Unit,
 ) {
     // The first cursor arrives with the recommendations, after the first frame.
@@ -140,10 +140,10 @@ internal fun LazyListScope.commentItems(
 }
 
 @Composable
-private fun CommentRow(comment: Comment, full: Boolean, follow: (CommentTarget) -> Unit, replies: ((Comment) -> Unit)?) {
+private fun CommentRow(comment: Comment, full: Boolean, follow: (TextTarget) -> Unit, replies: ((Comment) -> Unit)?) {
     var expanded by remember(comment.id) { mutableStateOf(full) }
     val gray = Color(0xFFB6B6BC)
-    val author = comment.channel?.let { CommentTarget.Author(it) }
+    val author = comment.channel?.let { TextTarget.Author(it) }
     Row(Modifier.fillMaxWidth().clickable(enabled = !full) { expanded = !expanded }.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
         val avatar = Modifier.size(32.dp).clip(CircleShape).clickable(enabled = author != null) { author?.let(follow) }
         val image = comment.channel?.image
@@ -162,7 +162,7 @@ private fun CommentRow(comment: Comment, full: Boolean, follow: (CommentTarget) 
                     Text(" · $it", color = gray, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Text(linked(comment, follow), Modifier.padding(top = 2.dp), maxLines = if (expanded) Int.MAX_VALUE else 4,
+            Text(linked(comment.text, comment.links, follow), Modifier.padding(top = 2.dp), maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_like), stringResource(R.string.likes), Modifier.size(14.dp), tint = gray)
@@ -180,11 +180,11 @@ private fun CommentRow(comment: Comment, full: Boolean, follow: (CommentTarget) 
 }
 
 @Composable
-private fun linked(comment: Comment, follow: (CommentTarget) -> Unit): AnnotatedString {
+internal fun linked(text: String, links: List<TextLink>, follow: (TextTarget) -> Unit): AnnotatedString {
     val style = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
     return buildAnnotatedString {
-        append(comment.text)
-        comment.links.forEach { link ->
+        append(text)
+        links.forEach { link ->
             addLink(LinkAnnotation.Clickable(link.start.toString(), style) { follow(link.target) }, link.start, link.end)
         }
     }

@@ -22,15 +22,18 @@ object YouTubeLink {
         parse(word.trim { !it.isLetterOrDigit() && it != '/' && it != '_' && it != '-' })
     }
 
+    /** The ID if the playlist can open without sign-in. */
+    fun playlist(id: String?) = id?.takeIf(list::matches)
+
     fun parse(input: String): LinkTarget? {
         val (host, target) = link.matchEntire(input.trim())?.destructured ?: return null
         val path = target.substringBefore('?').removeSuffix("/")
         fun query(name: String) = target.substringAfter('?', "").split('&')
             .singleOrNull { it.startsWith("$name=") }?.substringAfter('=')
-        val playlist = query("list")?.takeIf(list::matches)
+        val playlist = playlist(query("list"))
         val value = when {
             host.endsWith("youtu.be", ignoreCase = true) -> path
-            path == "playlist" -> return playlist?.let { LinkTarget(null, it) }
+            path == "playlist" || path == "embed/videoseries" -> return playlist?.let { LinkTarget(null, it) }
             path == "watch" -> query("v") ?: return null
             path.substringBefore('/') in setOf("shorts", "embed", "live") -> path.substringAfter('/')
             else -> return null

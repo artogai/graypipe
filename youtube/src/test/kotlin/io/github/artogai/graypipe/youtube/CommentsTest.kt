@@ -69,9 +69,9 @@ class CommentsTest {
         assertEquals("replies", first.repliesFrom)
         assertTrue(first.pinned && first.hearted && first.byCreator)
         assertEquals(listOf(
-            CommentLink(at("1:37"), at("1:37") + 4, CommentTarget.Watch(id, 97)),
-            CommentLink(at("example.com"), at("example.com") + 11, CommentTarget.Web("https://example.com/page")),
-            CommentLink(at("@friend"), at("@friend") + 7, CommentTarget.Author(Channel("UCbbbbbbbbbbbbbbbbbbbbbb", "@friend"))),
+            TextLink(at("1:37"), at("1:37") + 4, TextTarget.Watch(id, 97)),
+            TextLink(at("example.com"), at("example.com") + 11, TextTarget.Web("https://example.com/page")),
+            TextLink(at("@friend"), at("@friend") + 7, TextTarget.Author(Channel("UCbbbbbbbbbbbbbbbbbbbbbb", "@friend"))),
         ), first.links)
         assertEquals("Plain", second.text)
         assertNull(second.replies)

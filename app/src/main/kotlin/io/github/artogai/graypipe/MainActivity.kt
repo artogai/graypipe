@@ -47,9 +47,11 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private val video get() = playback?.playback?.state?.value?.video
     private var pending: Bundle? = null
 
-    private fun link(intent: Intent) = when (intent.action) {
-        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-        Intent.ACTION_VIEW -> intent.dataString
+    private fun link(intent: Intent) = when {
+        // Recents sends the link again that once started the app. The player may be at another video by now.
+        intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> null
+        intent.action == Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+        intent.action == Intent.ACTION_VIEW -> intent.dataString
         else -> null
     }
 
@@ -64,7 +66,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         shared = url
         browser.receive(url)
         pending = null
-        YouTubeLink.find(url)?.let { open(it, "sharedLink") }
+        openShared(url)
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -74,7 +76,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val state = pending
         pending = null
         if (state != null) service.restore(state)
-        else shared?.let(YouTubeLink::find)?.let { if (it.video == null || it.video != video) open(it, "sharedLink") }
+        else shared?.let { if (video == null || YouTubeLink.find(it)?.video != video) openShared(it) }
         if (video == null) {
             subscriptions.refresh()
             // A video that is already opening loads the same things itself.
@@ -116,6 +118,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                     else WatchScreen(service.playback, graph.catalog.comments, mini, content, ::play,
                         visit = { browser.visit(it); minimize() },
                         openQueue = { browser.visit(it as PlaylistState); minimize() },
+                        openLink = { open(it, "link") },
                         minimize = ::minimize, expand = ::expand,
                         close = ::closeVideo,
                     ) { view, player ->
@@ -169,6 +172,13 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             else -> "feed"
         }
         select(id, origin, browser.playlist?.queue.takeIf { origin == "playlist" })
+    }
+
+    /** The browser explains a link that cannot open, so the player must not cover it. */
+    private fun openShared(url: String) {
+        // Too early: onServiceConnected calls again.
+        if (playback == null) return
+        YouTubeLink.find(url)?.let { open(it, "sharedLink") } ?: minimize()
     }
 
     /** A video starts at once and joins its playlist when that has loaded. A playlist alone opens as a list. */

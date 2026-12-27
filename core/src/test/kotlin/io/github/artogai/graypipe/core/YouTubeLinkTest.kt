@@ -32,6 +32,8 @@ class YouTubeLinkTest {
         assertEquals(LinkTarget(null, list), YouTubeLink.find("My course: https://youtube.com/playlist?list=$list."))
         assertEquals(LinkTarget(VideoId(id), list), YouTubeLink.parse("https://www.youtube.com/watch?v=$id&list=$list&index=3"))
         assertEquals(LinkTarget(VideoId(id), list), YouTubeLink.parse("https://youtu.be/$id?list=$list"))
+        assertEquals(LinkTarget(null, list), YouTubeLink.parse("https://www.youtube.com/embed/videoseries?list=$list"))
+        assertNull(YouTubeLink.parse("https://www.youtube.com/embed/videoseries"))
         // Mixes and private lists cannot open without sign-in. Their video still plays.
         for (other in listOf("RD$id", "WL", "LL")) {
             assertEquals(LinkTarget(VideoId(id)), YouTubeLink.parse("https://www.youtube.com/watch?v=$id&list=$other"))

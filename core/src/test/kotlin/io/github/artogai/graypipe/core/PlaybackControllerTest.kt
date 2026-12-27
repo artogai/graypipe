@@ -302,6 +302,54 @@ class PlaybackControllerTest {
         assertEquals(third.id, end(), "The playlist ended")
     }
 
+    @Test
+    fun autoplayKeepsSpeedAndMute() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        playback.select(first.id, "playlist", first, queue(first, second, third))
+        watching(playback)
+        playback.speed = 1.5f
+        players.last().muted = true
+        players.last().events.ended()
+        assertEquals(second.id, watching(playback))
+        assertEquals(1.5f to true, players.last().start.run { speed to muted })
+        playback.next()
+        assertEquals(third.id, watching(playback))
+        assertEquals(1f to false, players.last().start.run { speed to muted }, "A tap starts afresh")
+    }
+
+    @Test
+    fun rewatchingWhileThePageLoadsStaysOnTheVideo() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        for (rewatched in listOf(true, false)) {
+            val playback = controller()
+            val queue = queue(first, second, third)
+            queue.offline = true
+            playback.select(second.id, "playlist", second, queue)
+            watching(playback)
+            queue.offline = false
+            players.last().events.ended()
+            players.last().expectsProgress = rewatched
+            assertEquals(if (rewatched) second.id else third.id, watching(playback))
+            playback.close()
+        }
+    }
+
+    @Test
+    fun videoOfALinkOpenedOfflineStillJoinsItsPlaylist() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        network.online = false
+        val queue = FakeQueue(listOf(first, second), this).apply { offline = true }
+        playback.select(second.id, "sharedLink", null, queue)
+        runCurrent()
+        network.online = true
+        queue.offline = false
+        network.connection.complete(true)
+        watching(playback)
+        assertEquals(2, playback.state.value.place?.number)
+    }
+
     // The video of a link starts before its playlist is loaded, and may be on a later page of it.
     @Test
     fun videoOfALinkJoinsItsPlaylistOnceFound() = test {
