@@ -124,6 +124,9 @@ private class Watched(val video: SearchVideo, val queue: PlayQueue?)
 /** Media3's default: later than this, previous starts the video over. */
 private const val RESTART_AFTER_MS = 3_000
 
+/** A video left this close to its end was watched and starts over. */
+private const val FINISHED_MS = 10_000
+
 /** How far to look for the video of a link in its playlist. A page has up to 100 videos. */
 private const val LINK_PAGES = 5
 /** Pages in a row without a video that can play. A playlist may hold hundreds of videos for members. */
@@ -215,6 +218,8 @@ class PlaybackController(
     private var ahead = emptyList<SearchVideo>()
     /** Every video opened since the player opened, also those that failed. Next skips them. */
     private val opened = mutableSetOf<VideoId>()
+    /** Where each of them was left. Next and previous return there. */
+    private val places = mutableMapOf<VideoId, Long>()
     private var queueJob: Job? = null
     private var advance: Job? = null
 
@@ -244,6 +249,14 @@ class PlaybackController(
         id: VideoId?, origin: String = "unknown", row: SearchVideo? = null, queue: PlayQueue? = null, short: Boolean = row?.short == true,
     ) {
         open(id, origin, row, if (id == null) emptyList() else watched + leaving(id), emptyList(), queue, short)
+    }
+
+    private fun rememberPlace() {
+        val video = current.video ?: return
+        val player = current.player
+        val place = player?.positionMs ?: position
+        val finished = player != null && player.durationMs > 0 && place >= player.durationMs - FINISHED_MS
+        if (player?.live == true || finished) places -= video else places[video] = place
     }
 
     /** The current video for the way back or forward. Empty when it failed to open or [id] is the same video. */
@@ -309,6 +322,7 @@ class PlaybackController(
         short: Boolean = row?.short == true,
     ) {
         traceEnd(if (id == null || origin in listOf("next", "previous", "autoplay")) origin else "anotherVideo")
+        rememberPlace()
         release()
         if (id != null) sessionNumber++
         attemptNumber = 0
@@ -316,7 +330,10 @@ class PlaybackController(
         captions = CaptionState(catalog)
         watched = before
         ahead = after
-        if (id != null) opened += id else opened.clear()
+        if (id != null) opened += id else {
+            opened.clear()
+            places.clear()
+        }
         publish { PlaybackState(video = id, row = row, next = after.lastOrNull(), previous = before.lastOrNull()?.video) }
         queueJob?.cancel()
         advance?.cancel()
@@ -329,7 +346,8 @@ class PlaybackController(
             speed = 1f
             muted = false
         }
-        position = 0L
+        // An accidental tap on next must not lose the place. A video chosen in a list starts over.
+        position = places[id].takeIf { origin == "next" || origin == "previous" } ?: 0L
         play = true
         upright = short
         startAt = null

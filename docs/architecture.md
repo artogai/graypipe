@@ -105,6 +105,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - No predictive back: the main phone uses three-button navigation, where Android shows no preview.
 - Next skips videos already played since the player opened, as NewPipe does. Recommendations often point back at each other, and next would bounce between two videos. After previous, next returns to the video that was left.
 - In a playlist, next and previous follow its order only. It ends with its last video: going on with recommendations would leave the playlist unnoticed.
+- Only next and previous return to the place in a video. This undoes an accidental tap, as in NewPipe, without a watch history or anything on disk.
 - A playlist opens at the current video without marking its row. The row comes first on the screen and the mini-player shows its title, so a highlight would add little.
 - The place in a playlist counts the loaded videos. It includes hidden ones, such as videos for members, so the number can skip. YouTube's own count is a translated text.
 - Previous restarts the video or opens the one played before, by Media3's 3-second default. System controls behave this way in other media apps.

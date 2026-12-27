@@ -227,6 +227,66 @@ class PlaybackControllerTest {
         assertNull(playback.state.value.previous, "Closing the player forgets the history")
     }
 
+    @Test
+    fun nextAndPreviousReturnToThePlaceInTheVideo() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second), second.id to listOf(third))
+        val playback = controller()
+        fun start() = players.last().start.positionMs
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        players.last().positionMs = 200_000
+        playback.next()
+        assertEquals(second.id, watching(playback))
+        assertEquals(0, start())
+        players.last().positionMs = 2_000
+        playback.previous()
+        // Leaving again before the video has loaded keeps the place.
+        playback.next()
+        assertEquals(second.id, watching(playback))
+        assertEquals(2_000, start())
+        playback.previous()
+        assertEquals(first.id, watching(playback))
+        assertEquals(200_000, start())
+        // A video chosen in a list starts over, and so does one that was left at its end.
+        playback.select(second.id, "feed", second)
+        watching(playback)
+        assertEquals(0, start())
+        playback.previous()
+        watching(playback)
+        assertEquals(200_000, start())
+        players.last().positionMs = 591_000
+        playback.next()
+        watching(playback)
+        playback.previous()
+        assertEquals(first.id, watching(playback))
+        assertEquals(0, start())
+    }
+
+    @Test
+    fun placesAreForgottenForLiveBroadcastsAndClosedPlayers() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second), second.id to listOf(first))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        players.last().run { positionMs = 200_000; live = true }
+        playback.next()
+        watching(playback)
+        playback.previous()
+        assertEquals(first.id, watching(playback))
+        assertEquals(0, players.last().start.positionMs)
+        players.last().positionMs = 200_000
+        playback.next()
+        watching(playback)
+        playback.select(null)
+        playback.select(second.id, "feed", second)
+        watching(playback)
+        playback.next()
+        assertEquals(first.id, watching(playback))
+        assertEquals(0, players.last().start.positionMs)
+    }
+
     /** Two videos per page, as the playlist page and the queue share them. */
     private inner class FakeQueue(private val rows: List<SearchVideo>, private val scope: CoroutineScope) : PlayQueue, SearchProvider {
         override val playlist = Playlist("PL123456789012", "Course", null, null, null)
