@@ -21,7 +21,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 
 ### Videos for members
 
-Videos that only paying members of a channel can play are hidden everywhere by default, as in Grayjay. With **Show members-only videos** on, search, channel tabs, playlists and recommendations list them with a **Members only** label. The subscription feed never shows them, and next skips them in either case. Early access for members has the same mark. When such a video opens to everyone, it arrives in the feed as a new one.
+Videos that only paying members of a channel can play are hidden everywhere by default, as in Grayjay. With **Show members-only videos** on, search, channel tabs, playlists and recommendations list them with a **Members only** label. The subscription feed never shows them, and next skips them in either case. A playlist ends with the number of videos hidden this way, because the count from YouTube includes them. Early access for members has the same mark. When such a video opens to everyone, it arrives in the feed as a new one.
 
 ### Search region
 

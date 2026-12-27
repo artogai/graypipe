@@ -25,7 +25,8 @@ class OfflineCatalog(
     )
     private val shorts = listOf(videos.first().copy(id = VideoId("orbitclip01"), title = "Quick launch", duration = null, short = true))
     // Starts with the last lesson, so its order differs from the channel's.
-    private val playlists = listOf(Playlist("PLorbit000001", "Orbit course", null, channel, "24 videos"))
+    private val playlists = listOf(Playlist("PLorbit000001", "Orbit course", null, channel, "24 videos"),
+        Playlist("PLorbit000002", "Members course", null, channel, "3 videos"))
     private val broadcast = streams.first().copy(id = VideoId("radiolive01"), title = "Radio broadcast",
         channel = radio, author = radio.title)
     private val bonus = broadcast.copy(id = MEMBERS_VIDEO, title = "Bonus broadcast", live = false, duration = "0:20", members = true)
@@ -64,7 +65,8 @@ class OfflineCatalog(
                     ChannelTab.PLAYLISTS -> return SearchPage(playlists, null)
                 }.filter { it.channel?.id == feed.channel.id }
             }
-            is Feed.Contents -> videos.reversed()
+            is Feed.Contents -> if (feed.playlist.id == playlists.last().id)
+                listOf(videos.first(), bonus, bonus.copy(id = VideoId("orbitpaid02"))) else videos.reversed()
             is Feed.Query -> buildList<SearchItem> {
                 if (feed.filter != SearchFilter.VIDEOS) addAll(listOf(channel, radio))
                 if (feed.filter != SearchFilter.CHANNELS) addAll(videos)

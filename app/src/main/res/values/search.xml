@@ -61,6 +61,10 @@
     <string name="show_members">Show members-only videos</string>
     <string name="show_members_detail">Videos in search, channels and recommendations that only paying members of a channel can play</string>
     <string name="members_only">Members only</string>
+    <plurals name="members_hidden">
+        <item quantity="one">%1$d members-only video hidden</item>
+        <item quantity="other">%1$d members-only videos hidden</item>
+    </plurals>
     <string name="not_started">This stream hasn’t started yet or is offline.</string>
     <string name="comments">Comments</string>
     <string name="replies">Replies</string>

@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +95,9 @@ internal fun Results(
     val problem = list.problem
     val rows = page?.items.orEmpty().filter(LocalSettings.current::shows)
     val more = page == null || page.next != null
+    // YouTube counts these videos in the number it shows for a playlist, so tell where they went.
+    val hidden = if (list.data.feed !is Feed.Contents || LocalSettings.current.members) 0
+        else page?.items.orEmpty().count { (it as? SearchVideo)?.members == true }
     val endVisible by remember(list) {
         // Count shown rows: hidden videos would otherwise keep the end out of reach.
         derivedStateOf { scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
@@ -136,6 +140,7 @@ internal fun Results(
                         }
                         more && list.manual -> TextButton(onClick = { list.manual = false }) { Text(stringResource(R.string.load_more)) }
                         more -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        hidden > 0 -> Text(pluralStringResource(R.plurals.members_hidden, hidden, hidden), color = Color.LightGray)
                         rows.isEmpty() -> Text(stringResource(R.string.no_results))
                     }
                 }

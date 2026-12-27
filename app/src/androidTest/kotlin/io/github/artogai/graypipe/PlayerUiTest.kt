@@ -502,6 +502,15 @@ class PlayerUiTest {
         visible("Orbit course")
     }
 
+    @Test fun playlistTellsHowManyVideosAreForMembers() {
+        openChannel()
+        visible("Playlists").performClick()
+        visible("Members course").performClick()
+        visible("Orbit Lab · 3 videos")
+        visible("2 members-only videos hidden")
+        ui.onNodeWithText("Bonus broadcast").assertDoesNotExist()
+    }
+
     @Test fun playerFollowsThePlaylist() {
         openChannel()
         visible("Playlists").performClick()
