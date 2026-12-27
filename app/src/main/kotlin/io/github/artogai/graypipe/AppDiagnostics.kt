@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import io.github.artogai.graypipe.core.DiagnosticLog
 import io.github.artogai.graypipe.core.Diagnostics
+import io.github.artogai.graypipe.core.LogLevel
 import java.io.OutputStream
 import java.util.concurrent.Executors
 
@@ -20,15 +21,19 @@ internal object AppDiagnostics {
 
     fun install(context: Context) {
         log = DiagnosticLog(context.noBackupFilesDir.resolve("logs"), clock = System::currentTimeMillis)
-        Diagnostics.sink = Diagnostics.Sink { area, message, error ->
+        Diagnostics.sink = Diagnostics.Sink { level, area, message, error ->
             val tag = "GrayPipe" + area.replaceFirstChar(Char::uppercase)
-            if (error == null) Log.i(tag, message) else Log.w(tag, message, error)
-            writer.execute { runCatching { log.write(area, message, error) } }
+            when (level) {
+                LogLevel.INFO -> Log.i(tag, message, error)
+                LogLevel.WARN -> Log.w(tag, message, error)
+                LogLevel.ERROR -> Log.e(tag, message, error)
+            }
+            writer.execute { runCatching { log.write(level, area, message, error) } }
         }
         // Write the crash synchronously. The process ends right after the default handler.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { log.write("crash", "Uncaught on ${thread.name}", error) }
+            runCatching { log.write(LogLevel.ERROR, "crash", "Uncaught on ${thread.name}", error) }
             previous?.uncaughtException(thread, error)
         }
         // Separates processes: playback session numbers start over in each one.
@@ -52,7 +57,12 @@ internal object AppDiagnostics {
             .filter { it.timestamp > seen }
             .sortedBy { it.timestamp }
         for (exit in exits) {
-            log.write("exit", "previous process ended reason=${reasonName(exit.reason)} " +
+            val level = when (exit.reason) {
+                ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR -> LogLevel.ERROR
+                ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> LogLevel.WARN
+                else -> LogLevel.INFO
+            }
+            log.write(level, "exit", "previous process ended reason=${reasonName(exit.reason)} " +
                 "importance=${exit.importance} pssKb=${exit.pss} at=${java.time.Instant.ofEpochMilli(exit.timestamp)}" +
                 (exit.description?.let { " description=$it" } ?: ""))
         }

@@ -48,7 +48,8 @@ internal suspend fun <T> logged(request: String, onlyFailures: Boolean = false, 
         failed = failure(e, note)
         throw e
     } finally {
-        if (!onlyFailures || (failed != null && failed != "cancelled")) Diagnostics.info("http", labelled(request +
+        val problem = failed != null && failed != "cancelled"
+        if (!onlyFailures || problem) Diagnostics.log(if (problem) LogLevel.WARN else LogLevel.INFO, "http", labelled(request +
             (note.status?.let { " status=$it" } ?: "") + (failed?.let { " failed=$it" } ?: "") +
             " ms=${started.elapsedNow().inWholeMilliseconds}" +
             (note.chars?.let { " kb=${(it + 1023) / 1024}" } ?: "") + note.found))

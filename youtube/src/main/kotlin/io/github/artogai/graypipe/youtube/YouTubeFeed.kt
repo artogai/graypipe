@@ -37,6 +37,7 @@ internal class YouTubeFeed(
     private val policy: ApiPolicy,
     private val clock: () -> Long = System::currentTimeMillis,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val timeout: Long = 8_000,
 ) : ChannelSource {
     private val web = InnerTube(http).apply { locale = YouTubeLocale("US", "en") }
     // Atom feeds are static files. Browse is the API, so space its calls even across parallel checks.
@@ -54,12 +55,14 @@ internal class YouTubeFeed(
     private suspend fun <T> fetch(block: suspend () -> T): T {
         if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
         return try {
-            withTimeout(8_000) { block() }
+            withTimeout(timeout) { block() }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             if (policy.limited()) throw SearchFailure(SearchProblem.RATE_LIMIT)
             throw when (e) {
                 is SearchFailure -> e
+                // An IllegalStateException too, but it says nothing about the format.
+                is TimeoutCancellationException -> SearchFailure(SearchProblem.NETWORK)
                 // Parsing failures mean the format changed, not that the network failed.
                 is IllegalArgumentException, is IllegalStateException, is org.xml.sax.SAXException -> {
                     Diagnostics.warnOnce("feed", "Unreadable feed response", e)

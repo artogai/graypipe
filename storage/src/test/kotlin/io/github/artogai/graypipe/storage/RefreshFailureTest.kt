@@ -153,6 +153,7 @@ class RefreshFailureTest {
             val store = RoomSubscriptions(db)
             store.follow(listOf("atom", "rejected", "missing", "down", "quiet").map { Channel(it, it) })
             val lines = mutableListOf<String>()
+            val levels = mutableListOf<LogLevel>()
             val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 val c = sub.channel
                 when (c.id) {
@@ -163,7 +164,7 @@ class RefreshFailureTest {
                     "quiet" -> ChannelUpdate(c, emptyList(), false)
                     else -> throw SearchFailure(SearchProblem.NETWORK)
                 }
-            }, { DAY * 1000 }, parallelism = 1, log = { lines += it })
+            }, { DAY * 1000 }, parallelism = 1, log = { level, line -> lines += line; levels += level })
             sync.refresh()
             val job = lines.first().substringBefore(' ')
             assertTrue(Regex("job=f[0-9a-z]{5}").matches(job), job)
@@ -174,6 +175,7 @@ class RefreshFailureTest {
             assertEquals(4, channels.map { it.split(' ')[1] }.distinct().size)
             assertEquals(1, channels.count { it.endsWith("new=3 added=1 upcoming=1 waiting=1 partial retryInMin=5") })
             assertEquals(1, channels.count { it.endsWith("failed=NETWORK retryInMin=5") })
+            assertEquals(listOf(LogLevel.INFO) + List(5) { LogLevel.WARN }, levels, "Only the start is no problem")
             val summary = lines.last()
             for (part in listOf("ok=3", "partial=1", "failed=1", "NETWORK=1", "atom=2", "rejected=1", "missing=1", "videosTab=2", "liveTab=1")) {
                 assertTrue(part in summary, summary)

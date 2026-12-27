@@ -11,16 +11,23 @@ import kotlinx.coroutines.currentCoroutineContext
  * Process-wide diagnostics. The app installs a sink that writes logcat and a small file.
  * Never pass video or channel IDs, titles, headers or signed links.
  */
+/** [ERROR] is what the viewer saw go wrong, [WARN] a problem the app handled itself, [INFO] the normal course. */
+enum class LogLevel(val mark: Char) { INFO('I'), WARN('W'), ERROR('E') }
+
 object Diagnostics {
     fun interface Sink {
-        fun write(area: String, message: String, error: Throwable?)
+        fun write(level: LogLevel, area: String, message: String, error: Throwable?)
     }
 
-    @Volatile var sink = Sink { _, _, _ -> }
+    @Volatile var sink = Sink { _, _, _, _ -> }
 
-    fun info(area: String, message: String) = sink.write(area, message, null)
+    fun log(level: LogLevel, area: String, message: String) = sink.write(level, area, message, null)
 
-    fun warn(area: String, message: String, error: Throwable? = null) = sink.write(area, message, error)
+    fun info(area: String, message: String) = log(LogLevel.INFO, area, message)
+
+    fun warn(area: String, message: String, error: Throwable? = null) = sink.write(LogLevel.WARN, area, message, error)
+
+    fun error(area: String, message: String, error: Throwable? = null) = sink.write(LogLevel.ERROR, area, message, error)
 
     // Report a recurring problem with its stack once per process, then by type only.
     private val reported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -75,10 +82,10 @@ class DiagnosticLog(
     private fun files() = folder.listFiles().orEmpty().filter { dated.matches(it.name) }.sortedBy { it.name }
 
     @Synchronized
-    fun write(area: String, message: String, error: Throwable? = null) {
+    fun write(level: LogLevel, area: String, message: String, error: Throwable? = null) {
         val now = clock()
         val text = buildString {
-            append(Instant.ofEpochMilli(now)).append(' ').append(area).append(' ').append(message).append('\n')
+            append(Instant.ofEpochMilli(now)).append(' ').append(level.mark).append(' ').append(area).append(' ').append(message).append('\n')
             error?.let { append(it.stackTraceToString().prependIndent("  ")).append('\n') }
         }
         val line = sanitize(text).toByteArray().let { if (it.size > partBytes) it.copyOf(partBytes.toInt()) else it }

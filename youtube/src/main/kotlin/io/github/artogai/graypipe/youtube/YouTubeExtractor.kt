@@ -235,7 +235,7 @@ internal suspend fun attempt(block: suspend () -> Extraction): Extraction = try 
         is IOException -> Failure.NETWORK
         is StreamResolveException -> {
             // Record why YouTube refused, per client. Outcomes carry playability status and reason, not links.
-            Diagnostics.info("extract", labelled("refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
+            Diagnostics.warn("extract", labelled("refused reason=${e.reason} " + e.diagnostics?.attempts.orEmpty()
                 .joinToString(" ") { "${it.clientName}=${sanitize(it.outcome).take(120)}" }))
             val offline = e.diagnostics?.attempts.orEmpty().any { it.outcome == "playability:LIVE_STREAM_OFFLINE" }
             if (offline) Failure.UPCOMING else when (e.reason) {

@@ -40,7 +40,7 @@ internal class CommentList(first: String, private val job: String, private val k
                 comments = data.comments
                 more = data.next != null
             } catch (e: SearchFailure) {
-                Diagnostics.info("page", "$job shown=error problem=${e.problem}")
+                Diagnostics.error("page", "$job shown=error problem=${e.problem}")
                 problem = e.problem
             }
         }

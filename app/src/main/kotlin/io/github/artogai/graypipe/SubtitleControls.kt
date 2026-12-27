@@ -24,8 +24,9 @@ internal class SubtitleControls(
     private val videoId: VideoId,
     private val state: CaptionState,
     private val menu: PlayerMenu,
+    label: LogLabel,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + label)
     private val button = view.findViewById<ImageButton>(R.id.captions)
     private val frame = view.findViewById<FrameLayout>(MediaR.id.exo_content_frame)
     private val display = SubtitleView(view.context)

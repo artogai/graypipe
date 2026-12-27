@@ -125,7 +125,9 @@ class SubscriptionTest {
             engine {
                 config {
                     addInterceptor { chain ->
-                        val (code, body) = if (chain.request().url.encodedPath == "/feeds/videos.xml") atom else 200 to page
+                        val rss = chain.request().url.encodedPath == "/feeds/videos.xml"
+                        if (rss && atom.first == 0) Thread.sleep(1_500)
+                        val (code, body) = if (rss) atom else 200 to page
                         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                             .code(code).message("x").body(body.toResponseBody()).build()
                     }
@@ -140,6 +142,10 @@ class SubscriptionTest {
             assertEquals(AtomStatus.MISSING, source.load(Subscription(channel, 1), emptyList(), confirmed).atom)
             atom = 200 to feed()
             assertEquals(AtomStatus.OK, source.load(Subscription(channel, 1), emptyList(), confirmed).atom)
+            // A timeout says nothing about the format. The log called it "Unreadable feed response".
+            atom = 0 to ""
+            val impatient = YouTubeFeed(client, ApiPolicy(), pause = {}, timeout = 500)
+            assertEquals(AtomStatus.MISSING, impatient.load(Subscription(channel, 1), emptyList(), confirmed).atom)
         } finally {
             source.close()
             client.close()

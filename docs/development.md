@@ -110,14 +110,24 @@ adb logcat -s GrayPipePlayback
 adb shell run-as io.github.artogai.graypipe.debug sh -c '"cat no_backup/logs/*.log"'   # debug builds
 ```
 
+Each line has a level after the time, the same in logcat and the files. Search ` [WE] ` to see only problems. Lines from the first builds have none.
+
+| Level | Meaning |
+|---|---|
+| `I` | The normal course |
+| `W` | A problem the app handled itself: a failed request, a fallback to another profile, a channel to retry |
+| `E` | What the viewer saw: a crash, an error on screen, a failed import or export |
+
+There is no verbose or debug level. Logs are always on, so such lines would only fill the files. Do not log a cancelled request or a missing optional stream as a problem.
+
 One label joins the lines of one job, so `grep job=f3k9x2` shows all of it. The label travels in the coroutine context ([LogLabel](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt)). Each level writes only what it alone knows.
 
 ```
-feed job=f3k9x2 start manual=true channels=179
-http job=f3k9x2 ch=37 browse tab=videos status=200 ms=412 kb=310 items=30
-http job=f3k9x2 ch=37 browse tab=live status=200 ms=380 kb=295 items=30 upcoming=2
-feed job=f3k9x2 ch=37 new=2 added=1 upcoming=1
-feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41200
+I feed job=f3k9x2 start manual=true channels=179
+I http job=f3k9x2 ch=37 browse tab=videos status=200 ms=412 kb=310 items=30
+I http job=f3k9x2 ch=37 browse tab=live status=200 ms=380 kb=295 items=30 upcoming=2
+I feed job=f3k9x2 ch=37 new=2 added=1 upcoming=1
+W feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41200
 ```
 
 | Label | Job |
@@ -129,8 +139,8 @@ feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=4120
 - `http` has one line per API request: the request, status, failure, time, size and parsed items. `status=200 items=0` for a channel that has videos means the format changed. Atom (`rss`) and suggestions log only failures. Media and images are not logged here; the player reports its own failures.
 - **Pitfall:** the label does not reach requests that InnerTubeX makes itself, even through an HTTP client plugin. Wrap our own calls in `logged` ([ApiLog](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/ApiLog.kt)). Extraction inside the library shows only as the profile's outcome and the refusal reason.
 - A channel gets a `feed` line only when it has new entries, a problem or no Atom feed. `waiting` entries could not be checked because a tab failed; `unlisted` ones are on no tab.
-- A video logs where it was opened from, the first frame, recovery steps, every error and notice shown, and how it ended (`user`, `nextVideo`, `taskRemoved` or `service`).
-- Parser failures, unknown extraction errors and storage failures log a warning, with a stack trace on the first occurrence of each kind.
+- A video logs where it was opened from, the first frame, recovery steps, every error and notice shown, and how it ended (`user`, `next`, `previous`, `anotherVideo`, `taskRemoved` or `service`).
+- Parser failures and unknown extraction errors log a warning, with a stack trace on the first occurrence of each kind. Storage failures log an error, because the viewer sees a message.
 - An uncaught exception is written synchronously before the process ends. On Android 11+ the next start records why earlier processes ended (crash, ANR, low memory, user stop).
 - Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video or channel IDs, titles or search text. Sanitize fixtures and reports.
 

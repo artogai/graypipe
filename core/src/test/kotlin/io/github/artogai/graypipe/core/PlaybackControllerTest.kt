@@ -85,6 +85,7 @@ class PlaybackControllerTest {
     private val players = mutableListOf<FakePlayer>()
     private val notices = mutableListOf<PlaybackNotice>()
     private val lines = mutableListOf<String>()
+    private val problems = mutableListOf<String>()
 
     private fun direct(profile: ProfileId, height: Int = 1080) = Extraction.Direct(
         catalog.extracting, profile, "video$height", "audio", emptyMap(), height, listOf(1080, 720, 480), null,
@@ -111,7 +112,10 @@ class PlaybackControllerTest {
         elapsed = { testScheduler.currentTime },
         now = { Instant.fromEpochMilliseconds(0) },
         notify = { notices += it },
-        log = { lines += it },
+        log = { level, line ->
+            lines += line
+            if (level != LogLevel.INFO) problems += "${level.mark} $line"
+        },
         preferences = { preferences },
     )
 
@@ -136,11 +140,14 @@ class PlaybackControllerTest {
             lines.any { it.startsWith("session=$session ") && text in it }, "$text in $lines")
         line(1, "open from=feed")
         line(1, "ended positionMs=5000")
-        line(1, "end by=nextVideo positionMs=5000 durationMs=600000 firstFrame=true")
+        line(1, "end by=anotherVideo positionMs=5000 durationMs=600000 firstFrame=true")
         line(2, "open from=search")
         line(2, "shown=error kind=RESTRICTED")
         line(2, "end by=user")
         assertTrue("error=RESTRICTED" in lines.last(), lines.last())
+        // What the viewer saw is an error. The first video had no problem at all.
+        assertEquals("E session=2 attempt=1 shown=error kind=RESTRICTED", problems.last())
+        assertTrue(problems.none { "session=1 " in it }, "$problems")
         assertEquals(listOf("session=1 attempt=1 ", "session=2 attempt=1 "), labels)
     }
 
@@ -187,6 +194,7 @@ class PlaybackControllerTest {
         watching(playback)
         playback.previous()
         assertEquals(1, players.last().restarts, "Nothing was played before")
+        assertTrue(lines.none { "end by=" in it })
         playback.next()
         watching(playback)
         players.last().positionMs = 3_001
@@ -196,6 +204,7 @@ class PlaybackControllerTest {
         players.last().positionMs = 3_000
         playback.previous()
         assertEquals(first, playback.state.value.row)
+        assertEquals(listOf("next", "previous"), lines.filter { "end by=" in it }.map { it.substringAfter("by=").substringBefore(' ') })
         assertNull(playback.state.value.previous)
         watching(playback)
         assertEquals(second, playback.state.value.next)

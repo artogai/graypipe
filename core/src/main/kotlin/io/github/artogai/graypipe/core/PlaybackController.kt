@@ -154,7 +154,7 @@ class PlaybackController(
     private val elapsed: () -> Long,
     private val now: () -> Instant = { Clock.System.now() },
     private val notify: (PlaybackNotice) -> Unit = {},
-    private val log: (String) -> Unit = {},
+    private val log: (LogLevel, String) -> Unit = { _, _ -> },
     private val preferences: () -> PlaybackPreferences = { PlaybackPreferences() },
 ) {
     private val published = MutableStateFlow(PlaybackState())
@@ -194,8 +194,9 @@ class PlaybackController(
     // Videos that previous left, the nearest last. Choosing another video clears it, as in a browser.
     private var ahead = emptyList<SearchVideo>()
 
-    private val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
-    private fun trace(event: String) = log("${label.text} $event")
+    /** Joins the log lines of the current load. Screens that send requests for the video use it too. */
+    val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
+    private fun trace(event: String, level: LogLevel = LogLevel.INFO) = log(level, "${label.text} $event")
 
     private fun traceEnd(by: String) {
         if (current.video == null) return
@@ -205,7 +206,7 @@ class PlaybackController(
     }
 
     private fun warn(notice: PlaybackNotice) {
-        trace("shown=notice kind=$notice")
+        trace("shown=notice kind=$notice", LogLevel.WARN)
         notify(notice)
     }
 
@@ -245,7 +246,7 @@ class PlaybackController(
     }
 
     private fun open(id: VideoId?, origin: String, row: SearchVideo?, before: List<SearchVideo>, after: List<SearchVideo>) {
-        traceEnd(if (id == null) origin else "nextVideo")
+        traceEnd(if (id == null || origin == "next" || origin == "previous") origin else "anotherVideo")
         release()
         if (id != null) sessionNumber++
         attemptNumber = 0
@@ -358,7 +359,7 @@ class PlaybackController(
         loading = scope.launch(label) {
             if (delayMs > 0) delay(delayMs)
             if (!connectionReady()) {
-                trace("stage=network outcome=offline")
+                trace("stage=network outcome=offline", LogLevel.WARN)
                 fail(PlaybackFailure(PlaybackFailure.Kind.NETWORK))
                 return@launch
             }
@@ -393,7 +394,7 @@ class PlaybackController(
                                 audioDecided = true
                                 tracks = found
                                 selectedAudioId = localDub(tracks, language)?.id
-                            } else trace("stage=audio outcome=unavailable")
+                            } else trace("stage=audio outcome=unavailable", LogLevel.WARN)
                         }
                         if (selectedAudioId != null && selectedAudio() == null) {
                             stage = "audio"
@@ -414,7 +415,7 @@ class PlaybackController(
             ensureActive()
             when (result) {
                 null -> {
-                    trace("stage=$stage outcome=$interruption elapsedMs=${elapsed() - attemptStart}")
+                    trace("stage=$stage outcome=$interruption elapsedMs=${elapsed() - attemptStart}", LogLevel.WARN)
                     val fallback = retryProfile?.let { profiles.dropWhile { it != retryProfile }.getOrNull(1) }
                     if (fallback != null && network.online()) {
                         trace("recover action=fallback profile=${fallback.value}")
@@ -424,7 +425,7 @@ class PlaybackController(
                     } else fail(PlaybackFailure(PlaybackFailure.Kind.NETWORK))
                 }
                 is Failure -> {
-                    trace("stage=resolve outcome=${result.name} totalMs=${elapsed() - attemptStart}")
+                    trace("stage=resolve outcome=${result.name} totalMs=${elapsed() - attemptStart}", LogLevel.WARN)
                     fail(PlaybackFailure.of(result))
                 }
                 is Extraction.Source -> startPlayer(result)
@@ -433,7 +434,7 @@ class PlaybackController(
     }
 
     private fun fail(failure: PlaybackFailure) {
-        trace("shown=error kind=${failure.kind}" + (failure.detail?.let { " detail=$it" } ?: ""))
+        trace("shown=error kind=${failure.kind}" + (failure.detail?.let { " detail=$it" } ?: ""), LogLevel.ERROR)
         publish { copy(failure = failure) }
     }
 
@@ -535,8 +536,8 @@ class PlaybackController(
             !network.online() -> PlaybackProblem.OFFLINE
             else -> cause
         }
-        log("session=$sessionNumber attempt=$attemptNumber failure profile=${profile.value} cause=$message " +
-            "group=$problem positionMs=${current.player?.positionMs}")
+        trace("failure profile=${profile.value} cause=$message group=$problem positionMs=${current.player?.positionMs}",
+            LogLevel.WARN)
         val invalidLink = problem == PlaybackProblem.ACCESS || problem == PlaybackProblem.MISSING
         val dropAudio = when (problem) {
             PlaybackProblem.ACCESS, PlaybackProblem.MISSING -> refreshed == profile

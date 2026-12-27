@@ -25,7 +25,7 @@ internal fun LogExport() {
                 R.string.logs_exported
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Log export failed: ${e::class.java.simpleName}")
+                Diagnostics.error("storage", "Log export failed: ${e::class.java.simpleName}")
                 R.string.log_export_failed
             }
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()

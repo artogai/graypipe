@@ -8,7 +8,7 @@ class ApiLogTest {
     private val lines = mutableListOf<String>()
     private val previous = Diagnostics.sink
 
-    @BeforeTest fun capture() { Diagnostics.sink = Diagnostics.Sink { area, message, _ -> if (area == "http") lines += message } }
+    @BeforeTest fun capture() { Diagnostics.sink = Diagnostics.Sink { level, area, message, _ -> if (area == "http") lines += "${level.mark} $message" } }
     @AfterTest fun restore() { Diagnostics.sink = previous }
 
     private fun video(upcoming: Boolean) =
@@ -22,26 +22,26 @@ class ApiLogTest {
 
     @Test
     fun tellsWhatTheAnswerHeld() {
-        assertEquals("job=f1 ch=2 browse tab=live status=200 ms=N kb=2 items=2 upcoming=1", line {
+        assertEquals("I job=f1 ch=2 browse tab=live status=200 ms=N kb=2 items=2 upcoming=1", line {
             logged("browse tab=live") { it.status = 200; it.chars = 1500; it.found(listOf(video(true), video(false))) }
         })
     }
 
     @Test
     fun namesTheReasonOfAFailure() {
-        assertEquals("job=f1 ch=2 rss status=404 failed=status ms=N", line {
+        assertEquals("W job=f1 ch=2 rss status=404 failed=status ms=N", line {
             logged("rss", onlyFailures = true) { it.status = 404; throw SearchFailure(SearchProblem.NETWORK) }
         })
-        assertEquals("job=f1 ch=2 browse failed=timeout ms=N", line {
+        assertEquals("W job=f1 ch=2 browse failed=timeout ms=N", line {
             withTimeout(20) { logged("browse") { delay(5_000) } }
         })
-        assertEquals("job=f1 ch=2 browse status=200 failed=format ms=N", line {
+        assertEquals("W job=f1 ch=2 browse status=200 failed=format ms=N", line {
             logged("browse") { it.status = 200; error("Unexpected token") }
         })
-        assertEquals("job=f1 ch=2 browse failed=rateLimit ms=N", line {
+        assertEquals("W job=f1 ch=2 browse failed=rateLimit ms=N", line {
             logged("browse") { throw java.io.IOException("wrapped", RateLimited()) }
         })
-        assertEquals("job=f1 ch=2 browse failed=UnknownHostException ms=N", line {
+        assertEquals("W job=f1 ch=2 browse failed=UnknownHostException ms=N", line {
             logged("browse") { throw java.net.UnknownHostException("www.youtube.com") }
         })
     }

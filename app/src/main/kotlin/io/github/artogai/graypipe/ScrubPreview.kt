@@ -21,8 +21,9 @@ internal class ScrubPreview(
     private val playerView: PlayerView,
     private val videoId: VideoId,
     private val provider: StoryboardProvider,
+    label: LogLabel,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + label)
     private val bar = playerView.findViewById<View>(MediaR.id.exo_progress)
     private val center = playerView.findViewById<View>(MediaR.id.exo_center_controls)
     private val header = playerView.findViewById<View>(MediaR.id.exo_top_controls)

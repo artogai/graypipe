@@ -93,7 +93,7 @@ class SubscriptionRefresh(
     private val clock: () -> Long = System::currentTimeMillis,
     private val parallelism: Int = 3,
     private val waitBetweenBatches: suspend (Long) -> Unit = { delay(it) },
-    private val log: (String) -> Unit = { Diagnostics.info("feed", it) },
+    private val log: (LogLevel, String) -> Unit = { level, line -> Diagnostics.log(level, "feed", line) },
 ) {
     private val gate = Mutex()
     private var retryAfter = 0L
@@ -126,7 +126,7 @@ class SubscriptionRefresh(
                 .take(if (manual || following) Int.MAX_VALUE else 100)
             if (pending.isEmpty()) return
             progress.value = RefreshState(0, pending.size)
-            log("$job start manual=$manual channels=${pending.size}")
+            log(LogLevel.INFO, "$job start manual=$manual channels=${pending.size}")
             val pass = PassSummary(start).also { summary = it }
             val lock = Mutex()
             var consecutive = 0
@@ -176,7 +176,7 @@ class SubscriptionRefresh(
             summary?.stop = "CANCELLED"
             throw e
         } finally {
-            summary?.let { log("$job ${it.line(clock())}") }
+            summary?.let { log(it.level, "$job ${it.line(clock())}") }
             progress.value = null
             gate.unlock()
         }
@@ -193,7 +193,7 @@ class SubscriptionRefresh(
             if (e !is SearchFailure) Diagnostics.warnOnce("feed", "Unexpected channel error", e)
             val failure = e as? SearchFailure ?: SearchFailure(SearchProblem.FORMAT)
             if (failure.problem != SearchProblem.RATE_LIMIT) backOff(sub)
-            log(labelled("failed=${failure.problem}" +
+            log(LogLevel.WARN, labelled("failed=${failure.problem}" +
                 if (failure.problem == SearchProblem.RATE_LIMIT) "" else " retryInMin=${retryDelay(sub.failures) / MINUTE}"))
             return failure
         }
@@ -204,7 +204,9 @@ class SubscriptionRefresh(
         val limited = source.rateLimitUntil() > now
         val next = now + if (!result.partial) interval(times + listOfNotNull(latest.takeIf { it > 0 }), now)
             else if (limited) 0 else retryDelay(sub.failures)
-        describe(result, (next - now) / MINUTE)?.let { log(labelled(it)) }
+        describe(result, (next - now) / MINUTE)?.let {
+            log(if (result.partial || result.atom != AtomStatus.OK) LogLevel.WARN else LogLevel.INFO, labelled(it))
+        }
         try {
             store.save(sub.copy(
                 checked = now, latest = latest,
@@ -261,6 +263,10 @@ private class PassSummary(private val start: Long) {
             atom.merge(outcome.atom, 1, Int::plus)
         }
     }
+
+    // Closing the app cancels a pass, so that is no problem.
+    val level get() = if (failed.isEmpty() && partial == 0 && atom.keys.all { it == AtomStatus.OK } &&
+        (stop == null || stop == "CANCELLED")) LogLevel.INFO else LogLevel.WARN
 
     fun line(now: Long) = buildString {
         append("done ok=").append(ok).append(" partial=").append(partial).append(" failed=").append(failed.values.sum())

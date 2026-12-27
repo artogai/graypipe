@@ -116,7 +116,7 @@ internal class SubscriptionModel(
                 // Keep cached results visible. The coordinator backs off before retrying.
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Subscription storage failed", e)
+                Diagnostics.error("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }
@@ -131,7 +131,7 @@ internal class SubscriptionModel(
                 }
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Subscription storage failed", e)
+                Diagnostics.error("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }
@@ -145,7 +145,7 @@ internal class SubscriptionModel(
                 avatars.remove(id)
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Subscription storage failed", e)
+                Diagnostics.error("storage", "Subscription storage failed", e)
                 message.value = R.string.storage_error
             }
         }

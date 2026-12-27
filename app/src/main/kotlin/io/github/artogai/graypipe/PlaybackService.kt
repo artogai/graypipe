@@ -93,7 +93,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
             },
-            log = { Diagnostics.info("playback", it) },
+            log = { level, line -> Diagnostics.log(level, "playback", line) },
             preferences = { graph.settings.value.playback() },
         )
         scope.launch {
@@ -302,7 +302,7 @@ class PlaybackService : MediaSessionService() {
                 if (released) return@launch
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !rejoinedLive) {
                     rejoinedLive = true
-                    Diagnostics.info("playback", "behindLiveWindow action=rejoin")
+                    Diagnostics.warn("playback", "behindLiveWindow action=rejoin")
                     exo.seekToDefaultPosition()
                     exo.prepare()
                     return@launch
@@ -327,7 +327,7 @@ private fun logHttpFailure(error: PlaybackException, status: Int) {
     val uri = spec.uri
     val expires = uri.getQueryParameter("expire")?.toLongOrNull()
     val left = expires?.let { it - System.currentTimeMillis() / 1000 }
-    Diagnostics.info("playback", "httpFailure status=$status host=${uri.host?.substringBefore('.')} " +
+    Diagnostics.warn("playback", "httpFailure status=$status host=${uri.host?.substringBefore('.')} " +
         "mime=${uri.getQueryParameter("mime")} itag=${uri.getQueryParameter("itag")} offset=${spec.position} " +
         "length=${spec.length} expiresInS=$left server=${failure.headerFields["Server"]?.firstOrNull()}")
 }

@@ -90,9 +90,9 @@ internal class PlayerControls(
     private val next = view.findViewById<View>(R.id.next_video)
     private var chapters = emptyList<Chapter>()
     private val footer = view.findViewById<PlayerFooter>(R.id.player_footer)
-    private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
+    private val preview = lazy { ScrubPreview(view, source.videoId, provider, playback.label) }
     private val menu = PlayerMenu(view)
-    private val subtitles = SubtitleControls(view, player, source.videoId, playback.captions, menu)
+    private val subtitles = SubtitleControls(view, player, source.videoId, playback.captions, menu, playback.label)
     private val gestures = PlayerGestures(view, window, player)
     private var preferredHeight: Int? = null
     private var buffering = false

@@ -53,7 +53,7 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
             page = data.page
             manual = page?.items?.size == previous
         } catch (e: SearchFailure) {
-            Diagnostics.info("page", "$job shown=error problem=${e.problem}")
+            Diagnostics.error("page", "$job shown=error problem=${e.problem}")
             problem = e.problem
         }
     }

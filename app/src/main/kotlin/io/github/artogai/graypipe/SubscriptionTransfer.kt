@@ -49,7 +49,7 @@ internal fun SubscriptionTransfer(model: SubscriptionModel) {
                 if (pending.isEmpty()) model.message.value = R.string.already_imported
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Import failed: ${e::class.java.simpleName}")
+                Diagnostics.error("storage", "Import failed: ${e::class.java.simpleName}")
                 model.message.value = R.string.import_failed
             }
         }
@@ -65,7 +65,7 @@ internal fun SubscriptionTransfer(model: SubscriptionModel) {
                 model.message.value = R.string.exported
             } catch (e: Exception) {
                 ensureActive()
-                Diagnostics.warn("storage", "Export failed: ${e::class.java.simpleName}")
+                Diagnostics.error("storage", "Export failed: ${e::class.java.simpleName}")
                 model.message.value = R.string.export_failed
             }
         }

@@ -34,15 +34,15 @@ class DiagnosticLogTest {
     @Test
     fun keepsThirtyDaysInDailyFiles() {
         val log = log()
-        log.write("feed", "first day")
+        log.write(LogLevel.INFO, "feed", "first day")
         now += 2 * MINUTE
-        log.write("feed", "second day")
+        log.write(LogLevel.INFO, "feed", "second day")
         assertEquals(listOf("2026-12-27-000.log", "2026-12-28-000.log"), names())
         now += 29 * DAY
-        log.write("feed", "still kept")
+        log.write(LogLevel.INFO, "feed", "still kept")
         assertEquals(3, names().size)
         now += DAY
-        log.write("feed", "a month later")
+        log.write(LogLevel.INFO, "feed", "a month later")
         assertEquals(listOf("2026-12-28-000.log", "2027-01-26-000.log", "2027-01-27-000.log"), names())
         assertEquals(listOf("second day", "still kept", "a month later"),
             log.text().trim().lines().map { it.substringAfter("feed ") })
@@ -52,17 +52,28 @@ class DiagnosticLogTest {
     @Test
     fun dropsTheOldestPartsAboveTheSizeLimit() {
         val log = log(maxBytes = 5_000)
-        repeat(300) { log.write("feed", "line $it ${"x".repeat(40)}") }
+        repeat(300) { log.write(LogLevel.INFO, "feed", "line $it ${"x".repeat(40)}") }
         assertTrue(folder.listFiles()!!.all { it.length() <= 1_000 })
         assertTrue(folder.listFiles()!!.sumOf { it.length() } <= 5_000)
         val lines = log.text().trim().lines().map { it.substringAfter("line ").substringBefore(' ').toInt() }
         assertEquals((lines.first()..299).toList(), lines)
     }
 
+    // One search such as " [WE] " must find every problem in an exported file.
+    @Test
+    fun eachLineTellsItsLevel() {
+        val log = log()
+        log.write(LogLevel.INFO, "feed", "fine")
+        log.write(LogLevel.WARN, "http", "rss failed=timeout")
+        log.write(LogLevel.ERROR, "crash", "Uncaught")
+        assertEquals(listOf("I feed fine", "W http rss failed=timeout", "E crash Uncaught"),
+            log.text().trim().lines().map { it.substringAfter("Z ") })
+    }
+
     @Test
     fun continuesTodaysFileAfterARestart() {
-        log().write("app", "one")
-        log().write("app", "two")
+        log().write(LogLevel.INFO, "app", "one")
+        log().write(LogLevel.INFO, "app", "two")
         assertEquals(listOf("2026-12-27-000.log"), names())
         assertEquals(2, log().text().trim().lines().size)
     }
@@ -73,7 +84,7 @@ class DiagnosticLogTest {
         File(folder, "diagnostics.1.log").apply { writeText("oldest\n"); setLastModified(now) }
         File(folder, "diagnostics.log").apply { writeText("older\n"); setLastModified(now) }
         val log = log()
-        log.write("app", "new")
+        log.write(LogLevel.INFO, "app", "new")
         val lines = log.text().trim().lines()
         assertEquals(listOf("oldest", "older"), lines.take(2))
         assertTrue(lines.last().endsWith("app new"))
