@@ -6,11 +6,36 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ## Features
 
+### Downloads
+
+**Status:** planned
+
+**Why:** watching or listening without a connection.
+
+**Scope:**
+- Download a single video, or only its sound.
+- Choose the quality for each download.
+- Save to a separate folder that other apps can open.
+
+**Open:** file format, resuming after a lost connection, how progress is shown. A screen for downloaded videos is a separate idea, [downloaded videos in the app](#downloaded-videos-in-the-app).
+
+---
+
+### Cast
+
+**Status:** planned
+
+**Why:** play a video on a TV.
+
+**Scope:** Chromecast. Open: whether a cast receiver accepts the stream URLs GrayPipe gets, and how recovery works when the TV plays the stream.
+
+---
+
 ### CI and nightly checks
 
 **Status:** planned
 
-**Why:** YouTube changes without notice. A breakage should be found before it shows up on the phone.
+**Why:** YouTube changes without notice. A breakage should be found before it shows up on the phone. It comes after the other features: the app is in daily use, so breakages show up soon anyway, and there is little data on them yet.
 
 **Scope:**
 - JVM tests on every push.
@@ -22,26 +47,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 **Open:** where the runner lives and how YouTube treats its IP; where releases are published and how the phone gets them.
 
 **Done when:** a nightly failure is visible the next morning with enough detail to start a fix, and a release is one button away.
-
----
-
-### Downloads
-
-**Status:** planned
-
-**Why:** watching or listening without a connection.
-
-**Scope:** video or audio-only downloads of a single video. Storage location, format and resume are open.
-
----
-
-### Cast
-
-**Status:** planned
-
-**Why:** play a video on a TV.
-
-**Scope:** Chromecast. Open: whether a cast receiver accepts the stream URLs GrayPipe gets, and how recovery works when the TV plays the stream.
 
 ---
 
@@ -143,6 +148,16 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 **Open:** which platform it is for, and whether InnerTubeX runs there.
 
 **Done when:** `:core` builds without `java.*` and its tests pass.
+
+---
+
+### Downloaded videos in the app
+
+**Status:** idea, after [Downloads](#downloads)
+
+**Why:** find and play downloaded videos without leaving GrayPipe. The first version leaves this to other apps.
+
+**Scope:** a screen that lists the files, plays them in our player and deletes them.
 
 ---
 
