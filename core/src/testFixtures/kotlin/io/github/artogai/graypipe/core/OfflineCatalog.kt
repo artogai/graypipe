@@ -1,7 +1,7 @@
 package io.github.artogai.graypipe.core
 
-/** The description of every video. It links its start, the playlist, and itself within the playlist. */
-const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course. Start here."
+/** The description of every video. It links its start, the playlist, itself within the playlist, and a channel. */
+const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course. Start here. Listen to Radio."
 
 /** Deterministic cross-screen data. The caller supplies transport and media, never this fixture. */
 class OfflineCatalog(
@@ -45,6 +45,8 @@ class OfflineCatalog(
     override suspend fun suggestions(query: String) =
         listOf("orbit", "orbit lesson").filter { it.startsWith(query.trim(), ignoreCase = true) }
 
+    override suspend fun channelId(name: String) = radio.id.takeIf { name == "@radiolab" }
+
     override suspend fun page(feed: Feed, continuation: String?): SearchPage {
         val rows = when (feed) {
             is Feed.Uploads -> {
@@ -68,7 +70,8 @@ class OfflineCatalog(
         val tabs = if (feed !is Feed.Uploads || continuation != null) null
             else if (feed.channel.id == radio.id) listOf(ChannelTab.LIVE) else ChannelTab.entries
         return SearchPage(rows.subList(start, end), end.takeIf { it < rows.size }?.toString(), channelTabs = tabs,
-            title = playlists.first().title.takeIf { feed is Feed.Contents && continuation == null })
+            title = playlists.first().title.takeIf { feed is Feed.Contents && continuation == null },
+            owner = listOf(channel, radio).find { it.id == (feed as? Feed.Uploads)?.channel?.id && continuation == null })
     }
 
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
@@ -83,7 +86,8 @@ class OfflineCatalog(
         CommentsEntry("comments:${videoId.value}:0"),
         listOf(link("0:00", TextTarget.Watch(videoId, 0)), link("the course",
             TextTarget.Web("https://www.youtube.com/playlist?list=${playlists.first().id}")),
-            link("Start here", TextTarget.Watch(videoId, null, playlists.first().id))),
+            link("Start here", TextTarget.Watch(videoId, null, playlists.first().id)),
+            link("Radio", TextTarget.Web("https://www.youtube.com/@radiolab"))),
     )
 
     private fun link(part: String, target: TextTarget) = FLIGHT_NOTES.indexOf(part).let { TextLink(it, it + part.length, target) }

@@ -7,6 +7,7 @@ import io.github.artogai.graypipe.core.*
 import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.http.*
 import io.ktor.utils.io.readBuffer
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -106,6 +107,29 @@ internal class YouTubeSearch(
             } else page
         }
     }
+
+    // InnerTubeX has no call for this. NewPipe finds the ID in the same way.
+    override suspend fun channelId(name: String): String? = request(5000) {
+        val locale = locale()
+        logged("resolve channel") { note ->
+            val client = YouTubeClient.WEB
+            val response = http.post("https://www.youtube.com/youtubei/v1/navigation/resolve_url?prettyPrint=false") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    putJsonObject("context") { putJsonObject("client") {
+                        put("clientName", client.clientName)
+                        put("clientVersion", client.clientVersion)
+                        put("hl", locale.hl)
+                        put("gl", locale.gl)
+                    } }
+                    put("url", YouTubeLink.channelUrl(name))
+                })
+            }
+            note.status = response.status.value
+            // No such channel.
+            if (response.status.value == 404) "" else parseChannelId(note.body(response)).orEmpty()
+        }
+    }.ifEmpty { null }
 
     // Comment pages are watch page continuations. The cursor carries the video and sort order.
     override suspend fun comments(cursor: String) = request(15000) {

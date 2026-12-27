@@ -139,6 +139,9 @@ private fun JsonElement.cursor(): String? {
         ?: at("continuationItemViewModel", "continuationCommand", "innertubeCommand", "continuationCommand", "token").str()
 }
 
+internal fun parseChannelId(body: String): String? = Json.parseToJsonElement(body)
+    .at("endpoint", "browseEndpoint", "browseId").str()?.takeIf(channelId::matches)
+
 internal fun parsePlaylist(body: String): SearchPage {
     val root = Json.parseToJsonElement(body)
     val sections = root.at("contents", "twoColumnBrowseResultsRenderer", "tabs").list()
@@ -161,7 +164,12 @@ internal fun parsePlaylist(body: String): SearchPage {
 internal fun parseSearch(body: String, feed: Feed): SearchPage {
     val root = Json.parseToJsonElement(body)
     val uploads = feed as? Feed.Uploads
-    val owner = uploads?.channel
+    val named = uploads?.let {
+        root.at("metadata", "channelMetadataRenderer")?.let { about ->
+            about.at("title").str()?.let { name -> Channel(it.channel.id, name, about.at("avatar", "thumbnails").image()) }
+        }
+    }
+    val owner = uploads?.channel?.named(named)
     val filter = (feed as? Feed.Query)?.filter
     val tabs = root.at("contents", "twoColumnBrowseResultsRenderer", "tabs").list().mapNotNull { it.at("tabRenderer") }
     val available = tabs.mapNotNull { it.channelTab() }.distinct().sorted().takeIf { known ->
@@ -175,7 +183,7 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
     // Only use a grid that belongs to the requested tab. Never seed subscriptions from Home or Live.
     if (uploads != null && available != null && grid == null &&
         (target !in available || uploads.tab == null && target != ChannelTab.VIDEOS)) {
-        return SearchPage(emptyList(), null, channelTabs = available)
+        return SearchPage(emptyList(), null, channelTabs = available, owner = named)
     }
     val actions = root.at("onResponseReceivedCommands") ?: root.at("onResponseReceivedActions")
     val rows = root.at("contents","twoColumnSearchResultsRenderer","primaryContents","sectionListRenderer","contents")
@@ -205,7 +213,7 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
             items += item
         }
     }
-    return SearchPage(items.distinctBy { it.key }, next, correction, available)
+    return SearchPage(items.distinctBy { it.key }, next, correction, available, owner = named)
 }
 
 internal fun channelMetadata(body: String, channel: Channel): Channel {

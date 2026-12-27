@@ -26,6 +26,17 @@ class ChannelTabsTest {
         assertEquals("Flight", page.items.single().title)
     }
 
+    @Test fun namesAChannelOpenedByALink() {
+        val video = """{"videoRenderer":{"videoId":"12345678901","title":{"simpleText":"Flight"}}}"""
+        val body = menu(tab("videos", video)).dropLast(1) + ""","metadata":{"channelMetadataRenderer":{"title":"Space",
+            "avatar":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/a","width":900}]}}}}"""
+        val page = parseSearch(body, Feed.Uploads(owner.copy(title = "")))
+        assertEquals("Space", page.owner?.title)
+        assertNotNull(page.owner?.image)
+        assertEquals("Space", (page.items.single() as SearchVideo).author)
+        assertEquals("Mine", (parseSearch(body, Feed.Uploads(owner.copy(title = "Mine"))).items.single() as SearchVideo).author)
+    }
+
     @Test fun missingVideosDoesNotMistakeAnotherGridForUploads() {
         val response = menu(tab("featured"), tab("streams",
             """{"videoRenderer":{"videoId":"12345678901","title":{"simpleText":"Spacewalk"}}}"""))

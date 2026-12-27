@@ -58,6 +58,23 @@ class SearchResultsTest {
     }
 
     @Test
+    fun firstPageNamesAChannelOpenedByALink() = runBlocking {
+        val asked = mutableListOf<Feed>()
+        val api = object : SearchProvider {
+            override suspend fun suggestions(query: String) = emptyList<String>()
+            override suspend fun page(feed: Feed, continuation: String?): SearchPage {
+                asked += feed
+                return SearchPage(emptyList(), "older", owner = Channel("space", "Space", "avatar").takeIf { continuation == null })
+            }
+        }
+        for ((known, name) in listOf("" to "Space", "@space" to "Space", "Space Lab" to "Space Lab")) {
+            val list = SearchResults(Feed.Uploads(Channel("space", known), ChannelTab.LIVE))
+            repeat(2) { list.load(api) }
+            assertEquals(name, (asked.last() as Feed.Uploads).channel.title)
+        }
+    }
+
+    @Test
     fun channelContinuationUsesDiscoveredTabAndRetainsMenu() = runBlocking {
         val channel = Channel("radio", "Radio")
         val menu = listOf(ChannelTab.LIVE, ChannelTab.SHORTS)

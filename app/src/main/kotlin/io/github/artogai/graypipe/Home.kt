@@ -23,16 +23,18 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun RowScope.ChannelHeader(list: ResultList, model: SubscriptionModel) {
-    val owner = (list.data.feed as Feed.Uploads).channel
+    // The page can name a channel that a link opened.
+    val page = list.page
+    val owner = remember(page) { (list.data.feed as Feed.Uploads).channel }
     val subscriptions by model.channels.collectAsStateWithLifecycle()
     val following = subscriptions?.any { it.id == owner.id } == true
     var confirm by remember { mutableStateOf(false) }
     Text(owner.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleLarge)
-    TextButton(enabled = subscriptions != null, onClick = {
+    TextButton(enabled = subscriptions != null && owner.title.isNotEmpty(), onClick = {
         if (following) confirm = true
         else {
-            val uploads = list.page?.takeIf { it.channelTabs?.firstOrNull() == ChannelTab.VIDEOS }
+            val uploads = page?.takeIf { it.channelTabs?.firstOrNull() == ChannelTab.VIDEOS }
             model.follow(listOf(owner), uploads?.items.orEmpty().filterIsInstance<SearchVideo>())
         }
     }) {

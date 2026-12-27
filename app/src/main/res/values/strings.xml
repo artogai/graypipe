@@ -3,8 +3,9 @@
     <string name="app_name">GrayPipe</string>
     <string name="playback_failed">Couldn’t play this video</string>
     <string name="retry">Retry</string>
-    <string name="invalid_link">Enter a link to a YouTube video or a public playlist.</string>
+    <string name="invalid_link">Enter a link to a YouTube video, a channel or a public playlist.</string>
     <string name="play_video">Play video</string>
+    <string name="open_channel">Open channel</string>
     <string name="open_playlist">Open playlist</string>
     <string name="playlist_autoplay">Autoplay in playlists</string>
     <string name="playlist_autoplay_detail">Play the next video when one ends</string>

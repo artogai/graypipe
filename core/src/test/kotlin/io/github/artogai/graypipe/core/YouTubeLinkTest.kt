@@ -45,6 +45,23 @@ class YouTubeLinkTest {
     }
 
     @Test
+    fun knowsChannels() {
+        val channel = "UCabcdefghijklmnopqrstuv"
+        for ((url, name) in listOf(
+            "https://www.youtube.com/channel/$channel" to channel, "youtube.com/channel/$channel/videos?view=0" to channel,
+            "https://www.youtube.com/@space.lab?si=x" to "@space.lab", "https://m.youtube.com/@space/live" to "@space",
+            "https://www.youtube.com/@%D0%BA%D0%BE%D1%82" to "@%D0%BA%D0%BE%D1%82",
+            "http://youtube.com/c/Space/" to "c/Space", "https://www.youtube.com/user/space/about" to "user/space",
+        )) assertEquals(LinkTarget(null, channel = name), YouTubeLink.parse(url), url)
+        assertEquals(LinkTarget(null, channel = "@space"), YouTubeLink.find("More: https://www.youtube.com/@space."))
+        for (url in listOf("https://www.youtube.com/channel/UCshort", "https://www.youtube.com/channel/${channel}x",
+            "https://www.youtube.com/c/", "https://www.youtube.com/@", "https://youtu.be/@space", "https://www.youtube.com/feed/trending"))
+            assertNull(YouTubeLink.parse(url), url)
+        assertEquals("https://www.youtube.com/channel/$channel", YouTubeLink.channelUrl(channel))
+        assertEquals("https://www.youtube.com/@space", YouTubeLink.channelUrl("@space"))
+    }
+
+    @Test
     fun rejectsUnrelatedHostsAndAmbiguousOrMalformedLinks() {
         for (url in listOf(
             "https://youtube.com.example/watch?v=$id", "https://youtube.com@evil.org/watch?v=$id",

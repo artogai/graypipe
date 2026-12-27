@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 interface SearchProvider {
     suspend fun suggestions(query: String): List<String>
     suspend fun page(feed: Feed, continuation: String? = null): SearchPage
+    /** The ID of the channel that [LinkTarget.channel] names. Null if there is none. */
+    suspend fun channelId(name: String): String? = null
 }
 
 enum class SearchFilter { ALL, VIDEOS, CHANNELS }
@@ -32,6 +34,10 @@ data class Channel(
     val id: String, override val title: String, override val image: String? = null, val detail: String? = null,
 ) : SearchItem {
     override val key get() = "channel:$id"
+
+    /** A link brings no name, and a mention only the `@name`. The page of the channel knows both. */
+    fun named(page: Channel?) = if (page != null && (title.isEmpty() || title.startsWith("@")))
+        copy(title = page.title, image = image ?: page.image) else this
 }
 
 data class SearchVideo(
@@ -60,6 +66,8 @@ data class SearchPage(
     val channelTabs: List<ChannelTab>? = null,
     /** The name of the playlist these videos belong to. Only its first page has it. */
     val title: String? = null,
+    /** The channel as its own page names it. Continuations lack it. */
+    val owner: Channel? = null,
 )
 
 enum class SearchProblem { NETWORK, RATE_LIMIT, FORMAT }
@@ -73,7 +81,9 @@ fun looksLikeLink(text: String) = text.trimStart().let {
 }
 
 // One instance per submitted query or channel. Call from a single UI thread.
-class SearchResults(val feed: Feed) {
+class SearchResults(feed: Feed) {
+    var feed = feed
+        private set
     private val seen = mutableSetOf<String>()
     private val loaded = MutableStateFlow<SearchPage?>(null)
     val pages: StateFlow<SearchPage?> = loaded.asStateFlow()
@@ -85,18 +95,21 @@ class SearchResults(val feed: Feed) {
         fetching = true
         try {
             val next = page?.next
-            val request = if (feed is Feed.Uploads && feed.tab == null && next != null) {
-                feed.copy(tab = page?.channelTabs?.firstOrNull() ?: ChannelTab.VIDEOS)
-            } else feed
+            val asked = feed
+            val request = if (asked is Feed.Uploads && asked.tab == null && next != null) {
+                asked.copy(tab = page?.channelTabs?.firstOrNull() ?: ChannelTab.VIDEOS)
+            } else asked
             val response = provider.page(request, next)
             currentCoroutineContext().ensureActive()
             if (next != null) seen += next
+            if (asked is Feed.Uploads) feed = asked.copy(channel = asked.channel.named(response.owner))
             loaded.value = SearchPage(
                 (page?.items.orEmpty() + response.items).distinctBy { it.key },
                 response.next?.takeUnless { it in seen },
                 page?.correction ?: response.correction,
                 page?.channelTabs ?: response.channelTabs,
                 page?.title ?: response.title,
+                page?.owner ?: response.owner,
             )
         } finally {
             fetching = false

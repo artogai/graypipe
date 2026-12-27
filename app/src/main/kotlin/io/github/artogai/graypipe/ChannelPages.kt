@@ -16,7 +16,10 @@ import kotlinx.coroutines.launch
 internal class ChannelState(owner: Channel) {
     private val job = LogLabel.job('p')
     val initial = ResultList(Feed.Uploads(owner), job)
-    val lists = ChannelTab.entries.drop(1).associateWith { ResultList(Feed.Uploads(owner, it), job) }
+    /** Named once the first page is there, if a link opened the channel. */
+    val channel get() = (initial.data.feed as Feed.Uploads).channel
+    // Opened after the first page.
+    val lists by lazy { ChannelTab.entries.drop(1).associateWith { ResultList(Feed.Uploads(channel, it), job) } }
     // The first browse response contains the tab menu, even on channels without Videos.
     val tabs get() = initial.page?.channelTabs ?: listOf(ChannelTab.VIDEOS)
     val pager = PagerState { tabs.size.coerceAtLeast(1) }

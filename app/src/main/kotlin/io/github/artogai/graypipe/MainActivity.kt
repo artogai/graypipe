@@ -3,6 +3,7 @@ package io.github.artogai.graypipe
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.OrientationEventListener
@@ -22,10 +23,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
+import io.github.artogai.graypipe.core.Channel
 import io.github.artogai.graypipe.core.LinkTarget
 import io.github.artogai.graypipe.core.Playlist
+import io.github.artogai.graypipe.core.SearchFailure
 import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.YouTubeLink
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private val subscriptions get() = graph.subscriptions
     private val video get() = playback?.playback?.state?.value?.video
     private var pending: Bundle? = null
+    private var resolving: Job? = null
 
     private fun link(intent: Intent) = when {
         // Recents sends the link again that once started the app. The player may be at another video by now.
@@ -188,6 +193,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 
     /** A video starts at once and joins its playlist when that has loaded. A playlist alone opens as a list. */
     private fun open(link: LinkTarget, origin: String) {
+        resolving?.cancel()
+        link.channel?.let { return openChannel(it) }
         val queue = link.playlist?.let {
             playback?.playback?.state?.value.playlist(Playlist(it, "", null, null, null), graph.catalog.search)
         }
@@ -199,8 +206,30 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         }
     }
 
+    private fun openChannel(channel: String) {
+        shared = null
+        fun show(id: String) {
+            browser.visit(Channel(id, ""))
+            minimize()
+        }
+        if (YouTubeLink.isChannelId(channel)) return show(channel)
+        resolving = lifecycleScope.launch {
+            val id = try { graph.catalog.search.channelId(channel) } catch (_: SearchFailure) { null }
+            if (id != null) show(id)
+            else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) openInBrowser(YouTubeLink.channelUrl(channel))
+        }
+    }
+
+    private fun openInBrowser(url: String) {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        // GrayPipe claims this link itself and would get it back. The selector finds a browser instead.
+        view.selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+        runCatching { startActivity(view) }
+    }
+
     /** [origin] is where the video was opened from or who closed it, for the log. */
     private fun select(id: VideoId?, origin: String, queue: PlaylistState? = null, short: Boolean = false) {
+        resolving?.cancel()
         if (id == null) unlock()
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && browser.home

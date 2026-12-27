@@ -20,7 +20,7 @@ How a video goes from a link to the screen, how it recovers and how the player b
 - Top comments in YouTube's order. No sort choice and no writing, since there is no sign-in.
 - Each comment shows the avatar, the name (highlighted for the creator), the time, up to four lines of text (tap to expand), likes, a gray heart from the creator, "Pinned" and a gray replies button.
 - "N replies" opens the thread in the Comments tab: the full parent comment on top, then flat replies. YouTube has only one reply level. The back arrow or Back returns to the comments at the same scroll position.
-- Links in the text, here and in the description: a timestamp seeks the current video, a link to another video plays it, a playlist opens as [from outside](discovery.md#behavior), a link that puts the current video into a playlist joins it without restarting, a channel mention or avatar opens the channel, and web links open in the browser. YouTube's redirect is removed, so the browser goes straight to the destination.
+- Links in the text, here and in the description: a timestamp seeks the current video, a link to another video plays it, a playlist opens as [from outside](discovery.md#behavior), a link that puts the current video into a playlist joins it without restarting, a channel mention, avatar or link opens the channel, and web links open in the browser. YouTube's redirect is removed, so the browser goes straight to the destination.
 - Pages load while scrolling. A failed page shows the reason and Retry.
 
 ### Controls and gestures

@@ -241,9 +241,13 @@ private fun Suggestions(state: BrowserState, api: SearchProvider, open: (LinkTar
     }
     if (query.isEmpty()) return
     if (looksLikeLink(query)) {
-        val list = YouTubeLink.parse(query)?.let { it.video == null } == true
+        val link = YouTubeLink.parse(query)
         TextButton(onClick = { state.submit(query, open) }) {
-            Text(stringResource(if (list) R.string.open_playlist else R.string.play_video))
+            Text(stringResource(when {
+                link?.channel != null -> R.string.open_channel
+                link != null && link.video == null -> R.string.open_playlist
+                else -> R.string.play_video
+            }))
         }
         return
     }

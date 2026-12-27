@@ -322,6 +322,32 @@ class PlayerUiTest {
         visible("Orbit lesson 2")
     }
 
+    @Test fun channelLinksOpenTheChannel() {
+        open()
+        ui.onNodeWithText("Orbit lesson 1").performClick()
+        visible(FLIGHT_NOTES).performFirstLinkClick { it.start > 65 }
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        // The address has no name; the page of the channel brings it.
+        visible("Radio Lab")
+        visible("Radio broadcast")
+        back()
+        val launched = activity.intent
+        // Shared from another app, with the ID in the address.
+        ui.runOnUiThread {
+            activity.startActivity(android.content.Intent(activity, MainActivity::class.java)
+                .setAction(android.content.Intent.ACTION_SEND)
+                .putExtra(android.content.Intent.EXTRA_TEXT, "https://www.youtube.com/channel/UC0000000000000000000001"))
+        }
+        visible("Radio broadcast")
+        visible("Radio Lab")
+        back()
+        ui.onNodeWithContentDescription("Search YouTube").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("https://youtube.com/@radiolab")
+        visible("Open channel").performClick()
+        visible("Radio broadcast")
+        ui.runOnUiThread { activity.intent = launched }
+    }
+
     @Test fun commentsTabSwitchesTheListWithRepliesAndTimestamps() {
         val player = open()
         ui.runOnIdle { player.seekTo(15_000) }
@@ -520,7 +546,7 @@ class PlayerUiTest {
         visible("3 / 12+")
         // A link that cannot open says so in front of the player.
         share("https://www.youtube.com/playlist?list=WL")
-        visible("Enter a link to a YouTube video or a public playlist.")
+        visible("Enter a link to a YouTube video, a channel or a public playlist.")
         ui.waitUntil(5_000) { mini.isDisplayed() }
         // A playlist alone opens as a list, with the player out of the way.
         share("https://www.youtube.com/playlist?list=PLorbit000001")
@@ -529,7 +555,7 @@ class PlayerUiTest {
         visible("Orbit lesson 24")
         // Back returns to the page the list was opened over.
         back()
-        visible("Enter a link to a YouTube video or a public playlist.")
+        visible("Enter a link to a YouTube video, a channel or a public playlist.")
         back()
         visible("Subscriptions")
         // Pasting works the same.

@@ -3,8 +3,8 @@ package io.github.artogai.graypipe.youtube
 import io.ktor.client.HttpClient
 import io.github.artogai.graypipe.core.*
 import io.ktor.client.engine.okhttp.OkHttp
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.Protocol
@@ -87,5 +87,40 @@ class YouTubeSearchTest {
             api.close()
             http.close()
         }
+    }
+
+    @Test
+    fun findsTheIdOfANamedChannel() = runBlocking {
+        var status = 200
+        var answer = """{"endpoint":{"browseEndpoint":{"browseId":"UCabcdefghijklmnopqrstuv","params":"x"}}}"""
+        val sent = mutableListOf<String>()
+        val http = HttpClient(OkHttp) {
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        assertEquals("/youtubei/v1/navigation/resolve_url", chain.request().url.encodedPath)
+                        sent += okio.Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("")
+                            .header("Content-Type", "application/json").body(answer.toResponseBody()).build()
+                    }
+                }
+            }
+            install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) { json() }
+        }
+        val api = YouTubeSearch(http, ApiPolicy())
+        try {
+            assertEquals("UCabcdefghijklmnopqrstuv", api.channelId("@space"))
+            assertTrue("\"url\":\"https://www.youtube.com/@space\"" in sent.single(), sent.single())
+            answer = """{"endpoint":{"urlEndpoint":{"url":"https://example.org"}}}"""
+            assertNull(api.channelId("@space"))
+            status = 404
+            assertNull(api.channelId("@space"))
+            status = 500
+            assertFailsWith<SearchFailure> { api.channelId("@space") }
+        } finally {
+            api.close()
+            http.close()
+        }
+        Unit
     }
 }
