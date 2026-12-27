@@ -277,6 +277,68 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun playlistGoesOnWhenAVideoEnds() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = listOf(first, second, third).associate { it.id to listOf(row("other123456")) }
+        val playback = controller()
+        fun TestScope.end(): VideoId? {
+            players.last().events.ended()
+            return watching(playback)
+        }
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        assertEquals(first.id, end(), "Recommendations never start on their own")
+        playback.select(first.id, "playlist", first, queue(first, second, third))
+        watching(playback)
+        players.last().playWhenReady = false
+        assertEquals(first.id, end(), "Paused and dragged to the end")
+        players.last().playWhenReady = true
+        assertEquals(second.id, end())
+        assertTrue(lines.any { "end by=autoplay" in it } && lines.any { "open from=autoplay" in it }, "$lines")
+        preferences = PlaybackPreferences(autoplay = false)
+        assertEquals(second.id, end())
+        preferences = PlaybackPreferences()
+        assertEquals(third.id, end())
+        assertEquals(third.id, end(), "The playlist ended")
+    }
+
+    // The video of a link starts before its playlist is loaded, and may be on a later page of it.
+    @Test
+    fun videoOfALinkJoinsItsPlaylistOnceFound() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(third.id to listOf(row("other123456")))
+        val playback = controller()
+        val queue = FakeQueue(listOf(first, second, third, row("fourth12345")), this)
+        playback.select(third.id, "sharedLink", null, queue)
+        assertNull(playback.state.value.place)
+        watching(playback)
+        assertEquals(3, playback.state.value.place?.number)
+        assertEquals("fourth12345", playback.state.value.next?.id?.value)
+        assertEquals(second, playback.state.value.previous)
+        assertEquals(2, queue.requests)
+        assertEquals(1, players.size, "Finding the place does not restart the video")
+    }
+
+    @Test
+    fun videoOfALinkPlaysAloneWithoutItsPlaylist() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val other = row("other123456")
+        catalog.related = mapOf(third.id to listOf(other))
+        val playback = controller()
+        val private = FakeQueue(listOf(first, third), this).apply { offline = true }
+        playback.select(third.id, "sharedLink", null, private)
+        watching(playback)
+        assertNull(playback.state.value.place)
+        assertEquals(other, playback.state.value.next)
+        assertEquals(1, private.requests, "A refused playlist is not asked for again")
+        val long = FakeQueue((10..40).map { row("video0000$it") }, this)
+        playback.select(third.id, "sharedLink", null, long)
+        watching(playback)
+        assertNull(playback.state.value.place)
+        assertEquals(5, long.requests, "The search for the place is limited")
+    }
+
+    @Test
     fun recommendationLeavesThePlaylistAndPreviousReturnsToIt() = test {
         catalog.extractor = { profile, _ -> direct(profile) }
         val other = row("other123456")

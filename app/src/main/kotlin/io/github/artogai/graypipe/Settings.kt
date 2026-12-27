@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 
-/** Viewer settings. The defaults keep the behavior from before the settings screen existed. */
+/** Viewer settings. */
 internal data class Settings(
     val autoHeight: Int = 1080,
     val localAudio: Boolean = false,
@@ -29,9 +29,11 @@ internal data class Settings(
     val language: String? = null,
     val country: String? = null,
     val upcoming: Boolean = false,
+    val autoplay: Boolean = true,
 ) {
     val region get() = SearchRegion(language, country)
-    fun playback() = PlaybackPreferences(autoHeight, Locale.getDefault().language.takeIf { localAudio && it.isNotBlank() })
+    fun playback() = PlaybackPreferences(autoHeight, Locale.getDefault().language.takeIf { localAudio && it.isNotBlank() },
+        autoplay)
 }
 
 internal val qualities = listOf(720, 1080, 1440, Int.MAX_VALUE)
@@ -67,6 +69,7 @@ internal class SettingsStore(context: Context) {
         language = prefs.getString("search_language", null)?.takeIf { it in languages },
         country = prefs.getString("search_country", null)?.takeIf { it in countries },
         upcoming = prefs.getBoolean("upcoming", false),
+        autoplay = prefs.getBoolean("playlist_autoplay", true),
     )
 
     fun update(change: Settings.() -> Settings) {
@@ -77,6 +80,7 @@ internal class SettingsStore(context: Context) {
             .putString("search_language", next.language)
             .putString("search_country", next.country)
             .putBoolean("upcoming", next.upcoming)
+            .putBoolean("playlist_autoplay", next.autoplay)
             .apply()
     }
 }
@@ -123,6 +127,11 @@ internal fun SettingsScreen(store: SettingsStore, subscriptions: SubscriptionMod
                 }
             }
         }
+        item {
+            Toggle(R.string.playlist_autoplay, R.string.playlist_autoplay_detail, settings.autoplay) {
+                store.update { copy(autoplay = it) }
+            }
+        }
         item { Header(R.string.search_settings) }
         item {
             Entry(stringResource(R.string.search_language), settings.language?.let(::languageName) ?: deviceLanguage) {
@@ -141,14 +150,8 @@ internal fun SettingsScreen(store: SettingsStore, subscriptions: SubscriptionMod
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().clickable { store.update { copy(upcoming = !upcoming) } }
-                .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.show_upcoming), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.show_upcoming_detail), color = Color.LightGray,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(settings.upcoming, { store.update { copy(upcoming = it) } }, Modifier.padding(start = 12.dp))
+            Toggle(R.string.show_upcoming, R.string.show_upcoming_detail, settings.upcoming) {
+                store.update { copy(upcoming = it) }
             }
         }
         item { Header(R.string.subscriptions) }
@@ -181,6 +184,18 @@ internal fun SettingsScreen(store: SettingsStore, subscriptions: SubscriptionMod
 private fun Header(label: Int) {
     Text(stringResource(label), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
+private fun Toggle(title: Int, detail: Int, on: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { change(!on) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(detail), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(on, change, Modifier.padding(start = 12.dp))
+    }
 }
 
 @Composable

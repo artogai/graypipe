@@ -65,14 +65,20 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
  * A playlist and its loaded videos. The player in the service keeps it, also after the activity is gone, so it holds
  * nothing of the screen. A scroll state would keep the whole activity in memory.
  */
-internal class PlaylistState(override val playlist: Playlist, private val api: SearchProvider) : PlayQueue {
-    val list = ResultList(Feed.Contents(playlist))
+internal class PlaylistState(private val opened: Playlist, private val api: SearchProvider) : PlayQueue {
+    val list = ResultList(Feed.Contents(opened))
+    // A link brings only the ID. The first page has the title.
+    override val playlist get() = if (opened.title.isEmpty()) opened.copy(title = list.page?.title.orEmpty()) else opened
     override val pages get() = list.data.pages
     override fun request(): kotlinx.coroutines.Job {
         list.problem = null
         return list.request(api)
     }
 }
+
+/** The playlist that plays is loaded already. */
+internal fun PlaybackState?.playlist(chosen: Playlist, api: SearchProvider) =
+    (this?.place?.queue as? PlaylistState)?.takeIf { it.playlist.id == chosen.id } ?: PlaylistState(chosen, api)
 
 /** The open page of a playlist. */
 internal class PlaylistPage(val queue: PlaylistState) {

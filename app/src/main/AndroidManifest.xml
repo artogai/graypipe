@@ -30,7 +30,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- Claim only video links. Channels and playlists stay with the browser or YouTube.
+            <!-- Claim only video and playlist links. Channels stay with the browser or YouTube.
                  Data elements of one filter combine, so youtu.be needs its own filter. -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
@@ -41,6 +41,7 @@
                 <data android:host="www.youtube.com" />
                 <data android:host="m.youtube.com" />
                 <data android:path="/watch" />
+                <data android:path="/playlist" />
                 <data android:pathPrefix="/shorts/" />
                 <data android:pathPrefix="/live/" />
                 <data android:pathPrefix="/embed/" />

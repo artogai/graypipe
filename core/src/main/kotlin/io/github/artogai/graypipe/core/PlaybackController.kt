@@ -85,10 +85,11 @@ data class PlaybackSettings(val profiles: List<ProfileId>, val lastResort: Profi
 }
 
 /**
- * Viewer choices, read when each video starts. The defaults keep the behavior from before settings existed.
+ * Viewer choices, read when they are needed. The defaults are those of the settings screen.
  * [audioLanguage] asks for a dub in that language when the original is in another one.
+ * [autoplay] starts the next video of a playlist when one ends.
  */
-data class PlaybackPreferences(val autoHeight: Int = 1080, val audioLanguage: String? = null) {
+data class PlaybackPreferences(val autoHeight: Int = 1080, val audioLanguage: String? = null, val autoplay: Boolean = true) {
     init { require(autoHeight > 0) }
 }
 
@@ -121,6 +122,9 @@ private class Watched(val video: SearchVideo, val queue: PlayQueue?)
 
 /** Media3's default: later than this, previous starts the video over. */
 private const val RESTART_AFTER_MS = 3_000
+
+/** How far to look for the video of a link in its playlist. A page has up to 100 videos. */
+private const val LINK_PAGES = 5
 
 /** Survives activity recreation. Holds no signed links. */
 data class PlaybackSnapshot(
@@ -246,19 +250,21 @@ class PlaybackController(
     }
 
     /** Move on in the playlist, return to the video that [previous] left, or play a recommendation. Does nothing until one is known. */
-    fun next() {
+    fun next() = moveOn("next")
+
+    private fun moveOn(origin: String) {
         val queue = current.place?.queue
         val next = current.next
         if (next == null) {
             // The next page of the playlist is on its way or failed before. Load it and go on.
             if (queue != null && current.hasNext && advance?.isActive != true) advance = scope.launch {
                 queue.request().join()
-                if (current.next != null) next()
+                if (current.next != null) moveOn(origin)
             }
             return
         }
-        if (queue != null) open(next.id, "next", next, watched, emptyList(), queue)
-        else open(next.id, "next", next, watched + leaving(next.id), ahead.dropLast(1))
+        if (queue != null) open(next.id, origin, next, watched, emptyList(), queue)
+        else open(next.id, origin, next, watched + leaving(next.id), ahead.dropLast(1))
     }
 
     /** Start the video over, or within its first seconds open the one played before, as media players do. */
@@ -284,7 +290,7 @@ class PlaybackController(
     private fun open(
         id: VideoId?, origin: String, row: SearchVideo?, before: List<Watched>, after: List<SearchVideo>, queue: PlayQueue? = null,
     ) {
-        traceEnd(if (id == null || origin == "next" || origin == "previous") origin else "anotherVideo")
+        traceEnd(if (id == null || origin in listOf("next", "previous", "autoplay")) origin else "anotherVideo")
         release()
         if (id != null) sessionNumber++
         attemptNumber = 0
@@ -312,14 +318,23 @@ class PlaybackController(
         if (id != null) load()
     }
 
-    /** Let next and previous follow [queue] from the current video, without restarting it. */
+    /**
+     * Let next and previous follow [queue] from the current video, without restarting it. A link brings
+     * a playlist that is not loaded yet. The video then plays alone until its place is found.
+     */
     fun follow(queue: PlayQueue) {
         val id = current.video ?: return
-        val start = queue.place(id) ?: return
         fun show(place: QueuePlace) = publish { copy(place = place, next = place.next, previous = place.previous) }
-        show(start)
+        queue.place(id)?.let(::show)
         queueJob?.cancel()
         queueJob = scope.launch {
+            for (page in 1..LINK_PAGES) {
+                val loaded = queue.pages.value
+                if (queue.place(id) != null || loaded != null && loaded.next == null) break
+                queue.request().join()
+                // The request failed, as for a private playlist.
+                if (queue.pages.value === loaded) break
+            }
             // A page without new videos changes nothing here, so it cannot start a chain of requests.
             queue.pages.mapNotNull { queue.place(id) }.distinctUntilChanged().collect {
                 show(it)
@@ -551,7 +566,10 @@ class PlaybackController(
         }
 
         override fun ended() {
-            if (active) trace("ended positionMs=${handle.positionMs}")
+            if (!active) return
+            trace("ended positionMs=${handle.positionMs}")
+            // Dragging a paused video to its end is not watching it to the end.
+            if (current.place != null && handle.playWhenReady && preferences().autoplay) moveOn("autoplay")
         }
     }
 

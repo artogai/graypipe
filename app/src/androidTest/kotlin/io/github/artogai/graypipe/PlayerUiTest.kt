@@ -450,6 +450,47 @@ class PlayerUiTest {
         visible("Orbit Lab · 24 videos")
     }
 
+    @Test fun playlistGoesOnWithTheAppHidden() {
+        openPlaylist("Orbit lesson 24")
+        playVideo("Orbit lesson 24")
+        playing("Orbit lesson 24")
+        val playback = checkNotNull(activity.playback).playback
+        ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        ui.runOnUiThread { view!!.player!!.seekTo(18_500) }
+        val end = android.os.SystemClock.uptimeMillis() + 12_000
+        fun place() = ui.runOnUiThread<Int?> { playback.state.value.run { place?.number.takeIf { player.exo?.isPlaying == true } } }
+        while (place() != 2 && android.os.SystemClock.uptimeMillis() < end) android.os.SystemClock.sleep(50)
+        assertEquals(2, place())
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        visible("2 / 12+")
+    }
+
+    @Test fun linksOpenPlaylists() {
+        val launched = activity.intent
+        fun share(link: String) = ui.runOnUiThread {
+            activity.startActivity(android.content.Intent(activity, MainActivity::class.java)
+                .setAction(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_TEXT, link))
+        }
+        // The video starts first and then finds its place in the playlist.
+        share("https://www.youtube.com/watch?v=orbit000022&list=PLorbit000001")
+        visible("3 / 12+")
+        visible("Orbit course")
+        // A playlist alone opens as a list, with the player out of the way.
+        share("https://www.youtube.com/playlist?list=PLorbit000001")
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        visible("Orbit course")
+        visible("Orbit lesson 24")
+        back()
+        visible("Subscriptions")
+        // Pasting works the same.
+        ui.onNodeWithContentDescription("Search YouTube").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("https://youtube.com/playlist?list=PLorbit000001")
+        visible("Open playlist").performClick()
+        visible("Orbit lesson 24")
+        // The scenario recognizes its activity by the intent, which a shared link replaces.
+        ui.runOnUiThread { activity.intent = launched }
+    }
+
     @Test fun playlistShowsTheCurrentVideoAfterThePlayer() {
         search()
         ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()

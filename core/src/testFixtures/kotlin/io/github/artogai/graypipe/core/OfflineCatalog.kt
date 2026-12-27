@@ -64,7 +64,8 @@ class OfflineCatalog(
         val end = minOf(start + 12, rows.size)
         val tabs = if (feed !is Feed.Uploads || continuation != null) null
             else if (feed.channel.id == radio.id) listOf(ChannelTab.LIVE) else ChannelTab.entries
-        return SearchPage(rows.subList(start, end), end.takeIf { it < rows.size }?.toString(), channelTabs = tabs)
+        return SearchPage(rows.subList(start, end), end.takeIf { it < rows.size }?.toString(), channelTabs = tabs,
+            title = playlists.first().title.takeIf { feed is Feed.Contents && continuation == null })
     }
 
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {

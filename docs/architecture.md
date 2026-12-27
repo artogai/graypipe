@@ -43,12 +43,13 @@ One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPi
 - [Browser](../app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps search, channel pages and settings in activity memory and handles Back. [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) is the feed. [Results](../app/src/main/kotlin/io/github/artogai/graypipe/Results.kt) and [ChannelPages](../app/src/main/kotlin/io/github/artogai/graypipe/ChannelPages.kt) are the lists.
 - [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) owns ExoPlayer and the MediaSession; [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) owns the rules. See [playback](playback.md).
 - [FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
-- [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. Every default equals the behavior before the setting existed.
+- [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. A new setting keeps the behavior from before it existed, except autoplay in playlists: a playlist is opened to be played in order, so it is on.
 
 | Setting | Default | Read by |
 | --- | --- | --- |
 | Auto quality limit | 1080p | PlaybackController, per video |
 | Audio language | Original | PlaybackController, per video |
+| Autoplay in playlists | On | PlaybackController, when a video ends |
 | Search language, country | Device | YouTubeSearch, per request |
 | Show upcoming streams | Off | Lists in the UI |
 
@@ -119,6 +120,7 @@ Each is explained where it lives.
 - Atom feeds list scheduled streams like uploads, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-channel-tabs)).
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
 - A video opened while the app is hidden never renders a first frame ([playback](playback.md#background-playback)).
+- Nothing keeps the phone awake between two videos except the service ([playback](playback.md#background-playback)).
 - Swapping media sources without stopping the decoder shows stale frames ([playback](playback.md#quality)).
 - Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).
 - Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).

@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.TimeSource
 
 fun main(args: Array<String>) = runBlocking {
-    val id = YouTubeLink.parse(args[0]) ?: args[0].takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
+    val id = YouTubeLink.parse(args[0])?.video ?: args[0].takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
         ?.let(::VideoId) ?: error("Set -Pvideo to a public video URL or ID")
     val seconds = args[2].ifEmpty { "120" }.toIntOrNull()
     require(seconds != null && seconds in 1..600) { "Use -Pseconds=1..600" }

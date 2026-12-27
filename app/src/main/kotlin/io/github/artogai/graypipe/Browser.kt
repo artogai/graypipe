@@ -76,21 +76,21 @@ internal class BrowserState {
         }
     }
 
-    fun submit(text: String, play: (VideoId) -> Unit) {
+    fun submit(text: String, open: (LinkTarget) -> Unit) {
         val query = text.trim().ifEmpty { return }
         edit(query)
-        val id = YouTubeLink.parse(query)
-        if (id == null && looksLikeLink(query)) {
+        val link = YouTubeLink.parse(query)
+        if (link == null && looksLikeLink(query)) {
             rejected = this.query
             return
         }
         editing = false
-        if (id != null) {
+        if (link != null) {
             if (results == null) {
                 input.clearText()
                 searching = false
             } else restoreQuery()
-            play(id)
+            open(link)
         } else results = ResultList(Feed.Query(query, filter))
     }
 
@@ -127,6 +127,7 @@ internal class BrowserState {
 @Composable
 internal fun Browser(
     state: BrowserState, api: SearchProvider, subscriptions: SubscriptionModel, playback: PlaybackController, play: (VideoId) -> Unit,
+    openLink: (LinkTarget) -> Unit,
 ) {
     BackHandler(!state.home || state.settings, state::back)
     Surface(Modifier.fillMaxSize()) {
@@ -141,7 +142,8 @@ internal fun Browser(
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(about.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(about.channel?.title, about.detail).joinToString(" · "), color = Color.LightGray,
+                            val detail = listOfNotNull(about.channel?.title, about.detail).joinToString(" · ")
+                            if (detail.isNotEmpty()) Text(detail, color = Color.LightGray,
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -158,16 +160,14 @@ internal fun Browser(
                     }
                     key(channel) {
                         ChannelPages(channel, api, play) { chosen ->
-                            // The playlist that plays is loaded already.
-                            val queue = playback.state.value.place?.queue as? PlaylistState
-                            state.visit(queue?.takeIf { it.playlist.id == chosen.id } ?: PlaylistState(chosen, api))
+                            state.visit(playback.state.value.playlist(chosen, api))
                         }
                     }
                 }
                 state.searching -> {
-                    SearchBar(state, play)
+                    SearchBar(state, openLink)
                     HorizontalDivider(color = Color.White.copy(alpha = .12f))
-                    if (state.editing) Suggestions(state, api, play)
+                    if (state.editing) Suggestions(state, api, openLink)
                     else state.results?.let { list ->
                         Results(list, api, play, state::visit)
                     }
@@ -184,7 +184,7 @@ internal fun Action(icon: Int, label: Int, click: () -> Unit) {
 }
 
 @Composable
-private fun SearchBar(state: BrowserState, play: (VideoId) -> Unit) {
+private fun SearchBar(state: BrowserState, open: (LinkTarget) -> Unit) {
     val focus = remember { FocusRequester() }
     val manager = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
@@ -202,7 +202,7 @@ private fun SearchBar(state: BrowserState, play: (VideoId) -> Unit) {
             textStyle = MaterialTheme.typography.titleMedium.copy(color = Color.White),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-            onKeyboardAction = { state.submit(state.query, play) },
+            onKeyboardAction = { state.submit(state.query, open) },
             decorator = { field ->
                 Box {
                     if (state.query.isEmpty()) Text(stringResource(R.string.search_hint), color = Color.LightGray, maxLines = 1)
@@ -222,7 +222,7 @@ private fun SearchBar(state: BrowserState, play: (VideoId) -> Unit) {
                     DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
                         menu = false
                         state.filter = type
-                        if (state.query.isNotBlank() && !looksLikeLink(state.query)) state.submit(state.query, play)
+                        if (state.query.isNotBlank() && !looksLikeLink(state.query)) state.submit(state.query, open)
                     }, trailingIcon = {
                         if (type == state.filter) Icon(painterResource(R.drawable.ic_check), null)
                     })
@@ -233,7 +233,7 @@ private fun SearchBar(state: BrowserState, play: (VideoId) -> Unit) {
 }
 
 @Composable
-private fun Suggestions(state: BrowserState, api: SearchProvider, play: (VideoId) -> Unit) {
+private fun Suggestions(state: BrowserState, api: SearchProvider, open: (LinkTarget) -> Unit) {
     val query = state.query.trim()
     if (state.rejected == state.query) {
         Text(stringResource(R.string.invalid_link), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
@@ -241,7 +241,10 @@ private fun Suggestions(state: BrowserState, api: SearchProvider, play: (VideoId
     }
     if (query.isEmpty()) return
     if (looksLikeLink(query)) {
-        TextButton(onClick = { state.submit(query, play) }) { Text(stringResource(R.string.play_video)) }
+        val list = YouTubeLink.parse(query)?.let { it.video == null } == true
+        TextButton(onClick = { state.submit(query, open) }) {
+            Text(stringResource(if (list) R.string.open_playlist else R.string.play_video))
+        }
         return
     }
     var hints by remember { mutableStateOf(emptyList<String>()) }
@@ -251,7 +254,7 @@ private fun Suggestions(state: BrowserState, api: SearchProvider, play: (VideoId
     }
     LazyColumn {
         items(hints, key = { it }) { hint ->
-            Row(Modifier.fillMaxWidth().clickable { state.submit(hint, play) }.padding(start = 16.dp),
+            Row(Modifier.fillMaxWidth().clickable { state.submit(hint, open) }.padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_search), null, Modifier.size(18.dp), tint = Color.Gray)
                 Text(hint, Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp), maxLines = 2)

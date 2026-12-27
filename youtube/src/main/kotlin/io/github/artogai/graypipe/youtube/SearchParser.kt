@@ -154,7 +154,8 @@ internal fun parsePlaylist(body: String): SearchPage {
             ?: row.at("shortsLockupViewModel")?.let { shortVideo(it, null) }
             ?: row.at("playlistVideoRenderer")?.let { video(it, null) }
     }
-    return SearchPage(items.distinctBy { it.key }, rows.firstNotNullOfOrNull { it.cursor() })
+    return SearchPage(items.distinctBy { it.key }, rows.firstNotNullOfOrNull { it.cursor() },
+        title = root.at("metadata", "playlistMetadataRenderer", "title").str())
 }
 
 internal fun parseSearch(body: String, feed: Feed): SearchPage {

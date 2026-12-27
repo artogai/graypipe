@@ -56,6 +56,8 @@ data class SearchRegion(val language: String? = null, val country: String? = nul
 data class SearchPage(
     val items: List<SearchItem>, val next: String?, val correction: String? = null,
     val channelTabs: List<ChannelTab>? = null,
+    /** The name of the playlist these videos belong to. Only its first page has it. */
+    val title: String? = null,
 )
 
 enum class SearchProblem { NETWORK, RATE_LIMIT, FORMAT }
@@ -92,6 +94,7 @@ class SearchResults(val feed: Feed) {
                 response.next?.takeUnless { it in seen },
                 page?.correction ?: response.correction,
                 page?.channelTabs ?: response.channelTabs,
+                page?.title ?: response.title,
             )
         } finally {
             fetching = false

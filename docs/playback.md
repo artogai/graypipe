@@ -7,11 +7,11 @@ How a video goes from a link to the screen, how it recovers and how the player b
 ### Watch page and mini-player
 
 - In portrait the video stays pinned above a scrolling title, channel row, statistics and the first page of recommendations. Tapping the title shows the description, the full view count and the date. Subscription controls live on the channel page, not here.
-- Selecting a recommendation starts that video. A video stops at the end; the next recommendation does not start on its own.
+- Selecting a recommendation starts that video. A video stops at the end; the next recommendation does not start on its own. Only a playlist goes on by itself.
 - Swipe down on the picture, tap its down arrow or press Back to minimize. A short flick is enough. Tapping the channel opens its page with the mini-player visible. Tap the mini-player or swipe up to expand. The mini-player has play/pause, next, **×** to close and a progress line.
 - **Next** plays the first recommendation that was not tried since the player opened, whether it played or failed, or simply the first one when all were. It is a tap, not autoplay. Until recommendations load, and when there are none, it does nothing: the app dims it, the notification and the lock screen show it as usual. No button disappears while a video loads, so the others never shift. Scheduled streams are skipped. After **Previous** it returns to the video you left, until you choose another one, as in a browser. YouTube reorders recommendations on every load, so asking again would open something else.
 - **Previous** starts the video over. Within the first 3 seconds, and always on a live broadcast, it opens the video played before. While the app reconnects, the same rule uses the place where playback stopped. Closing the player forgets that history. The full player, the notification, the lock screen and headsets follow the same rules. The mini-player has no previous button, to leave room for the title.
-- A video opened from a playlist follows it. **Next** and **Previous** go through the playlist in its order, not through recommendations or history. On the last video next is dimmed, on the first one previous starts it over. If the next page of the playlist failed to load, next loads it and goes on. A line under the channel shows the playlist and the place, such as `3 / 24`, or `3 / 100+` while more pages exist. Tapping it opens the playlist with the mini-player. Whenever the player gives way to the playlist, the current video is in view: the list stays where it was if at least half of the row is visible, otherwise the row moves to the top. Selecting anything outside the playlist leaves it, and **Previous** then returns to the video and its playlist. Minimizing and rotation keep it; when Android ends the app, only the video is restored.
+- A video opened from a playlist follows it. **Next** and **Previous** go through the playlist in its order, not through recommendations or history. On the last video next is dimmed, on the first one previous starts it over. If the next page of the playlist failed to load, next loads it and goes on. A line under the channel shows the playlist and the place, such as `3 / 24`, or `3 / 100+` while more pages exist. Tapping it opens the playlist with the mini-player. Whenever the player gives way to the playlist, the current video is in view: the list stays where it was if at least half of the row is visible, otherwise the row moves to the top. When a video ends, the next one starts, also with the screen off; after the last one playback stops. A setting turns this off, and a paused video dragged to its end does not count. A video that fails to open stops the playlist with its error. Selecting anything outside the playlist leaves it, and **Previous** then returns to the video and its playlist. Minimizing and rotation keep it; when Android ends the app, only the video is restored.
 - Below the channel row, the tabs **Recommended** and **Comments** switch the list underneath by tap or swipe. They share the width equally with centered labels, like channel tabs. There is no comment count: it arrives late and made the tabs look uneven. Scrolling moves the title away and leaves the tabs at the top. Each tab keeps its place, and an open reply thread waits on its tab. Both tabs appear at once, like the Recommended header always did; the first page arrives with the recommendations after the first frame, with a spinner until then. When comments are off, the tab shows YouTube's message. Live broadcasts have no Comments tab. The opened row tells until the extraction is there; a stream may have ended since.
 - While extraction runs, the page shows the row the video was opened from, with its thumbnail behind a spinner. Shared links and failures use a fullscreen status screen with **Retry** and **Back**.
 
@@ -49,6 +49,7 @@ Scheduled streams and premieres cannot play. Opening one shows "This stream hasn
 ### Settings that affect playback
 
 - **Auto quality limit** — 720p, 1080p (default), 1440p or best. Read when each video starts.
+- **Autoplay in playlists** — on by default. Read when a video ends.
 - **Audio language** — Original (default) or a dub in the device language. See [audio](#audio-tracks).
 
 ## Components
@@ -61,7 +62,7 @@ Scheduled streams and premieres cannot play. Opening one shows "This stream hasn
 
 ## From link to playback
 
-1. [YouTubeLink](../core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) turns a link into a video ID. The app passes it with the quality preference to the controller.
+1. [YouTubeLink](../core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) turns a link into a video ID, a playlist ID or both. The app passes the video with the quality preference to the controller, and the playlist as its queue. The video starts at once. Its place is looked up in up to five pages of the playlist, 100 videos each. If it is not there or the playlist is private, the video plays alone.
 2. The resolver is built with an ordered list of profiles. A profile describes a YouTube client and how it asks for media. Core treats its ID as opaque. Only `:youtube` maps it to an InnerTubeX profile.
 3. The first extraction of a launch also loads a watch page and the player code. `prewarm` does this ahead, in the background, when the app opens without a video. It takes the extraction lock, so a video opened meanwhile waits for it instead of loading the same twice. InnerTubeX keeps the result for three hours. A failure is ignored: the video then loads everything itself.
 4. The extractor tries one profile and returns a source or a classified failure. The resolver owns retries across profiles. The adapter checks the video and profile the library actually used, so a silent library fallback cannot count as success for the requested profile.
@@ -120,6 +121,8 @@ Evidence: in a day of phone logs (December 2026), 15 of 75 videos got Direct 403
 While no activity is visible, the service disables the video track, so only audio downloads and decodes, as NewPipe and Grayjay do. Media3 keeps the audio stream and resumes video from the current position on return.
 
 **Pitfall:** a video opened while the app is hidden never renders a first frame. Do not wait for one to load what the lock screen needs, such as the next video.
+
+**Pitfall:** a player keeps the phone awake only while it plays. Between two videos the service holds a wake lock itself, for at most a minute, until the next player exists or loading failed. Media3 keeps the service in the foreground for ten minutes after a video ends.
 
 **Pitfall:** HLS and SABR keep video. HLS downloads video even with the track disabled (ExoPlayer issue 9282, noted by NewPipe), and re-enabling it restarted the variant and briefly paused audio. SABR would start a new session.
 

@@ -22,6 +22,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
+import io.github.artogai.graypipe.core.LinkTarget
+import io.github.artogai.graypipe.core.Playlist
 import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.YouTubeLink
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,7 +64,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         shared = url
         browser.receive(url)
         pending = null
-        YouTubeLink.find(url)?.let { select(it, "sharedLink") }
+        YouTubeLink.find(url)?.let { open(it, "sharedLink") }
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -72,7 +74,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         val state = pending
         pending = null
         if (state != null) service.restore(state)
-        else shared?.let(YouTubeLink::find)?.let { if (it != video) service.select(it, "sharedLink") }
+        else shared?.let(YouTubeLink::find)?.let { if (it.video == null || it.video != video) open(it, "sharedLink") }
         if (video == null) {
             subscriptions.refresh()
             // A video that is already opening loads the same things itself.
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val video by remember(service) { service.playback.state.map { it.video }.distinctUntilChanged() }
                     .collectAsState(service.playback.state.value.video)
                 BackHandler(enabled = video != null && !mini, onBack = ::back)
-                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, service.playback, ::play) }
+                val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, service.playback, ::play) { open(it, "link") } }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
                     else WatchScreen(service.playback, graph.catalog.comments, mini, content, ::play,
@@ -167,6 +169,19 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             else -> "feed"
         }
         select(id, origin, browser.playlist?.queue.takeIf { origin == "playlist" })
+    }
+
+    /** A video starts at once and joins its playlist when that has loaded. A playlist alone opens as a list. */
+    private fun open(link: LinkTarget, origin: String) {
+        val queue = link.playlist?.let {
+            playback?.playback?.state?.value.playlist(Playlist(it, "", null, null, null), graph.catalog.search)
+        }
+        if (link.video != null) select(link.video, origin, queue)
+        else if (queue != null) {
+            shared = null
+            browser.visit(queue)
+            minimize()
+        }
     }
 
     /** [origin] is where the video was opened from or who closed it, for the log. */

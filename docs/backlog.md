@@ -35,20 +35,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Playlists
-
-**Status:** in progress. Channels have a Playlists tab, a playlist opens as a list, and next and previous follow it.
-
-**Why:** public playlists are the main way to watch a series in order, and their links currently go to the browser.
-
-**Scope:**
-- Playlist links: claim `/playlist` and `list=` links.
-- Autoplay to the next item only within an explicit playlist queue, as a setting; stop at the end of the queue.
-
-**Done when:** a playlist opens from each entry point, plays items in order and survives minimize and rotation; offline catalog and UI tests cover it.
-
----
-
 ### Cast
 
 **Status:** planned

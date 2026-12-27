@@ -29,7 +29,7 @@ class PlaylistsTest {
         {"tabRenderer":{"endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/@space/$selected"}}},
         "content":{"sectionListRenderer":{"contents":[$sections]}}}}]}}}"""
 
-    private fun page(rows: String, beside: String = "") = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{
+    private fun page(rows: String, beside: String = "") = """{"metadata":{"playlistMetadataRenderer":{"title":"Course"}},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{
         "content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[$rows]}}$beside]}}}}]}}}"""
 
     @Test fun readsPlaylistsAndCoursesOfAChannel() {
@@ -66,6 +66,7 @@ class PlaylistsTest {
         assertEquals(listOf(owner.id, null), videos.map { it.channel?.id })
         assertEquals(listOf("9.1M views · 2 years ago"), videos.map { it.detail }.distinct())
         assertEquals("more", first.next)
+        assertEquals("Course", first.title, "A link brings no title")
         val second = parsePlaylist("""{"onResponseReceivedActions":[{"appendContinuationItemsAction":{
             "continuationItems":[${video("12345678903")},${cursor("last")}]}}]}""")
         assertEquals("Flight 12345678903", second.items.single().title)

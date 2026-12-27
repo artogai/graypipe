@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Binder
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.media3.common.C
@@ -51,6 +52,12 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     // The stopped previous player stays in the session until a replacement is ready.
     private var retired: ExoPlayer? = null
+    // A player keeps the phone awake only while it plays. Between two videos nothing else does, and with
+    // the screen off the next one would not load.
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GrayPipe:loading")
+            .apply { setReferenceCounted(false) }
+    }
 
     /**
      * Whether an activity shows the player. Hidden playback disables the video track, as NewPipe
@@ -98,6 +105,8 @@ class PlaybackService : MediaSessionService() {
         )
         scope.launch {
             playback.state.collect { state ->
+                if (state.video != null && state.player == null && state.failure == null) awake.acquire(60_000)
+                else if (awake.isHeld) awake.release()
                 // Nothing will replace the stopped player. Clear it so system controls cannot restart stale media.
                 if (state.failure != null && state.player == null) retired?.clearMediaItems()
             }
@@ -115,6 +124,7 @@ class PlaybackService : MediaSessionService() {
         playback.close()
         closeSession()
         scope.cancel()
+        if (awake.isHeld) awake.release()
         super.onDestroy()
     }
 
@@ -292,7 +302,11 @@ class PlaybackService : MediaSessionService() {
         override fun onEvents(player: Player, changes: Player.Events) {
             if (changes.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
                     Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) events.stateChanged()
-            if (changes.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && exo.playbackState == Player.STATE_ENDED) events.ended()
+            if (changes.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && exo.playbackState == Player.STATE_ENDED) scope.launch {
+                // The next video of a playlist releases this player. Let Media3 finish dispatching first.
+                yield()
+                if (!released) events.ended()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
