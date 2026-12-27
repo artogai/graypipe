@@ -23,8 +23,7 @@ internal fun PlayQueue.place(id: VideoId): QueuePlace? {
     val page = pages.value ?: return null
     val videos = page.items.filterIsInstance<SearchVideo>()
     val index = videos.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return null
-    // Scheduled streams cannot play yet.
-    val after = videos.drop(index + 1).filter { !it.upcoming }
+    val after = videos.drop(index + 1).filter { !it.locked }
     return QueuePlace(this, index + 1, videos.size, page.next != null,
-        videos.take(index).lastOrNull { !it.upcoming }, after.firstOrNull(), page.next != null && after.size < 3)
+        videos.take(index).lastOrNull { !it.locked }, after.firstOrNull(), page.next != null && after.size < 3)
 }

@@ -50,7 +50,7 @@ private fun video(row: JsonElement, owner: Channel?): SearchVideo? {
         row.at("thumbnail", "thumbnails").image(), name, author,
         if (upcoming) null else (row.at("lengthText").text() ?: badge.at("text").text()).asDuration(), live,
         details(row.at("shortViewCountText").text() ?: row.at("viewCountText").text(), row.at("publishedTimeText").text()),
-        upcoming)
+        upcoming, members = row.at("badges").list().any { it.at("metadataBadgeRenderer", "style").str() == "BADGE_STYLE_TYPE_MEMBERS_ONLY" })
 }
 
 // The time badge also carries words such as "PREMIERE" while a premiere airs. Keep only times, as NewPipe does.
@@ -82,7 +82,9 @@ private fun lockup(row: JsonElement, owner: Channel?, recommendation: Boolean = 
     return SearchVideo(VideoId(id), meta.at("title").text() ?: return null,
         thumb.at("image", "sources").image(), author?.title ?: by.text()?.takeIf { hasByline }, author,
         duration.takeUnless { upcoming }.asDuration(), live,
-        parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null }, upcoming)
+        parts.drop(if (hasByline) 1 else 0).mapNotNull { it.text() }.joinToString(" · ").ifBlank { null }, upcoming,
+        // Early access for members has the same badge until the video opens to everyone.
+        members = rows.flatMap { it.at("badges").list() }.any { it.at("badgeViewModel", "badgeStyle").str() == "BADGE_MEMBERS_ONLY" })
 }
 
 private fun JsonElement.channelTab(): ChannelTab? {

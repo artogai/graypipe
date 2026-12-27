@@ -91,6 +91,7 @@ internal class YouTubeFeed(
     /**
      * Atom only signals a change. It lists announcements and finished streams like any upload, so a new
      * entry needs a channel tab to confirm it: Videos first, then Live. Announcements are marked there.
+     * Atom omits videos for members, so one that opens to everyone arrives as a new entry.
      */
     override suspend fun load(subscription: Subscription, seed: List<SearchVideo>, confirmed: Set<VideoId>): ChannelUpdate =
         withContext(Dispatchers.IO) {
@@ -151,18 +152,20 @@ internal class YouTubeFeed(
                 val upload = listed[id]
                 val stream = streams?.get(id)
                 when {
-                    upload != null -> entry.copy(video = upload, fromTab = true).takeUnless { upload.upcoming }
+                    upload != null -> entry.copy(video = upload, fromTab = true).takeUnless { upload.locked }
                     id in confirmed -> entry
-                    stream == null || stream.upcoming -> null
+                    stream == null || stream.locked -> null
                     else -> entry.copy(video = entry.video.copy(title = stream.title, duration = stream.duration, live = stream.live),
                         fromTab = true)
                 }
             }
             val dated = entries.map { it.video.id }.toSet()
-            val older = datedUploads(uploads.filter { !it.upcoming && it.id !in dated }, now)
+            val older = datedUploads(uploads.filter { !it.locked && it.id !in dated }, now)
             val shown = current.map { it.video.id }.toSet()
             ChannelUpdate(owner, (current + older).distinctBy { it.video.id }, streams != null, atom,
-                withdrawn = if (streams == null) emptyList() else unknown.map { it.video.id }.filter { it !in shown },
+                withdrawn = (if (streams == null) emptyList() else unknown.map { it.video.id }.filter { it !in shown }) +
+                    // Earlier versions saved these.
+                    (uploads + streams?.values.orEmpty()).filter { it.members }.map { it.id },
                 partial = streams == null,
                 tabs = setOfNotNull(ChannelTab.VIDEOS.takeUnless { seeded }, ChannelTab.LIVE.takeIf { missing }),
                 new = unknown.size, added = unknown.count { it.video.id in shown },

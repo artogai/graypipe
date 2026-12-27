@@ -73,6 +73,20 @@ class ChannelTabsTest {
         assertNull(videos[0].duration)
     }
 
+    // Both kinds of cards, as in December 2026.
+    @Test fun marksVideosForMembers() {
+        val renderer = """{"videoRenderer":{"videoId":"12345678901","title":{"simpleText":"Bonus"},
+            "badges":[{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_MEMBERS_ONLY","label":"Members only"}}]}}"""
+        val lockup = """{"lockupViewModel":{"contentId":"12345678902","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Early"},"metadata":{"contentMetadataViewModel":{"metadataRows":[
+            {"metadataParts":[{"text":{"content":"2 days ago"}}]},
+            {"badges":[{"badgeViewModel":{"badgeStyle":"BADGE_MEMBERS_ONLY","badgeText":"Members first"}}]}]}}}}}}"""
+        val open = """{"videoRenderer":{"videoId":"12345678903","title":{"simpleText":"Open"}}}"""
+        val videos = parseSearch(menu(tab("videos", "$renderer,$lockup,$open")), uploads).items.filterIsInstance<SearchVideo>()
+        assertEquals(listOf(true, true, false), videos.map { it.members })
+        assertEquals("2 days ago", videos[1].detail)
+    }
+
     @Test fun premiereBadgeIsNotADuration() {
         // While a premiere airs, the Videos tab puts "PREMIERE" where the duration goes.
         val items = listOf(

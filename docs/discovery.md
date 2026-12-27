@@ -19,6 +19,10 @@ How GrayPipe finds videos: search, links, channel pages and the local subscripti
 
 Scheduled streams and premieres are hidden everywhere by default. With **Show upcoming streams** on, search, channel tabs and recommendations list them with an **Upcoming** label. The subscription feed never shows them.
 
+### Videos for members
+
+Videos that only paying members of a channel can play are hidden everywhere by default, as in Grayjay. With **Show members-only videos** on, search, channel tabs, playlists and recommendations list them with a **Members only** label. The subscription feed never shows them, and next skips them in either case. Early access for members has the same mark. When such a video opens to everyone, it arrives in the feed as a new one.
+
 ### Search region
 
 **Language** and **Country** in Settings affect search, suggestions and channel pages. **Device** (default) reads the phone locale on every request, so a later change of the phone language applies without visiting Settings. The choices are the values the YouTube picker accepts (the same lists as NewPipeExtractor).
@@ -31,6 +35,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 - A result page request survives scrolling, tab changes and leaving composition, so an answer already on its way is never requested twice.
 - [SearchParser](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/SearchParser.kt) keeps YouTube's top-level order. It accepts videos, broadcasts and channels and skips shelves, including Shorts sections. **All** uses the standard search parameter, like unfiltered NewPipe and Grayjay. **Videos** and **Channels** send explicit filters.
 - The parser marks scheduled broadcasts and premieres as `upcoming` (with no duration) instead of dropping them. Lists filter them by the setting. Related videos follow the same rule.
+- Videos for members carry a badge with the style `BADGE_MEMBERS_ONLY` (`BADGE_STYLE_TYPE_MEMBERS_ONLY` in `videoRenderer`), in every language. The parser marks them as `members`, and lists filter them in the same way.
 - **Pitfall:** the time badge on a thumbnail is not always a time. While a premiere airs, YouTube writes "PREMIERE" there. Only text that looks like a time becomes the duration; otherwise the badge stays empty, as in NewPipe. A feed row keeps its stored duration until the Videos tab supplies a real one.
 - Channel tabs: the first browse response tells which tabs exist. The first request opens Videos, or the first available tab for stream-only channels. Other tabs load when settled in the pager and keep separate continuations. Subscriptions are seeded only from the Videos grid.
 - **Pitfall:** the tabs of a slow channel can arrive during a swipe. The pager then scrolls before the page recomposes, so page content must read the current tab list, as the page count does. A captured list crashed with an index out of range.
@@ -69,7 +74,8 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 1. Every Atom entry is already confirmed: nothing else is requested. A saved video counts as confirmed once it has a duration, because only a tab gives one.
 2. An entry is new: load the Videos tab. If the tab omits it, load the Live tab.
 3. An entry found on a tab and not marked as upcoming enters the feed. From the Live tab the feed takes the title, the duration and the live state. Time and views stay from Atom, because the tab has a rounded age and a "Streamed" prefix. Later Atom reads update views but never the title. Atom has exact views and the tabs rounded ones, so the feed shows all of them rounded down, as YouTube does ([shortViews](../core/src/main/kotlin/io/github/artogai/graypipe/core/Subscriptions.kt)).
-4. An entry that is upcoming or on neither tab stays out, and an unconfirmed copy saved earlier is removed.
+4. An entry that is upcoming, for members or on neither tab stays out, and an unconfirmed copy saved earlier is removed.
+5. Atom omits videos for members (11 of 11 recent ones on eight channels, December 2026). One that opens to everyone should therefore come as a new entry; this was not observed yet. Otherwise the reconciliation finds it.
 
 - The Videos tab is also loaded on the initial sync, when Atom fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Tab calls start 0.5–1 second apart across workers, with a pause of 6–12 seconds after every 50 of them. Atom is not held back: it is a small static file. A suitable open channel page can replace the initial Videos tab request.
 - While an announcement waits, each check of its channel loads both tabs. There is no cache for this: the check interval already limits it. The `liveTab=` count in the [pass log](development.md#logs) shows the cost.

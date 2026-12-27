@@ -52,6 +52,7 @@ One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPi
 | Autoplay in playlists | On | PlaybackController, when a video ends |
 | Search language, country | Device | YouTubeSearch, per request |
 | Show upcoming streams | Off | Lists in the UI |
+| Show members-only videos | Off | Lists in the UI |
 
 ## YouTube requests
 
@@ -76,6 +77,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - No local search history. YouTube still receives typed text for suggestions.
 - Original audio by default, independent of the phone language: automatic dubbing in other clients was unwanted. The device-language dub is an opt-in setting.
 - Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
+- Videos for members are hidden by default and never appear in the subscription feed, because GrayPipe has no sign-in and cannot play them. The feed drops them instead of saving a mark, which would grow stale when a video opens.
 - Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
 - Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed keeps the title from the tab, although Atom has the original, so a video has one name in both lists. A renamed video changes in the feed when a tab is loaded next.
 - Descriptions show the original text, as in Grayjay, also in a language the viewer does not read. The translation from YouTube breaks times, and the chapters beside it are not translated.

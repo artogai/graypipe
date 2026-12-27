@@ -157,6 +157,26 @@ class FeedStreamsTest {
         assertEquals(emptyList(), aired.update.withdrawn)
     }
 
+    private fun forMembers(card: String) = card.replace("\"metadataRows\":[",
+        "\"metadataRows\":[{\"badges\":[{\"badgeViewModel\":{\"badgeStyle\":\"BADGE_MEMBERS_ONLY\",\"badgeText\":\"Members first\"}}]},")
+
+    // Atom lists a video for members only once it opens to everyone.
+    @Test
+    fun videoForMembersEntersTheFeedWhenItOpens() {
+        val early = card("members0001", "10:00", "2 days ago")
+        val normal = card("upload00001", "35:52", "58K views", "15 hours ago")
+        val closed = check(upload, videos = tab("videos", forMembers(early), normal))
+        assertEquals(setOf("upload00001"), closed.durations.keys)
+        // A copy that an earlier version saved leaves the feed.
+        assertEquals(listOf(VideoId("members0001")), closed.update.withdrawn)
+        val open = check(entry("members0001", "2026-12-26T20:00:00Z", 900), upload, confirmed = setOf("upload00001"),
+            videos = tab("videos", early, normal))
+        assertEquals("10:00", open.durations["members0001"])
+        assertEquals(emptyList(), open.update.withdrawn)
+        // Without an entry in Atom, the weekly reconciliation finds it.
+        assertEquals("10:00", check(upload, videos = tab("videos", early, normal)).durations["members0001"])
+    }
+
     @Test
     fun entryOnNeitherTabStaysOut() {
         val pass = check(entry("elsewhere01", "2026-12-26T10:00:00Z", 900), upload)

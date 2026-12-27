@@ -47,8 +47,12 @@ data class SearchVideo(
     val upcoming: Boolean = false,
     /** From YouTube's Shorts, so vertical or square. Known only from the lists that say so. */
     val short: Boolean = false,
+    /** Only paying members of the channel can play it, at least for now. */
+    val members: Boolean = false,
 ) : SearchItem {
     override val key get() = "video:${id.value}"
+    /** Known not to play without waiting or paying. */
+    val locked get() = upcoming || members
 }
 
 /** [detail] is YouTube's text for the number of videos. */

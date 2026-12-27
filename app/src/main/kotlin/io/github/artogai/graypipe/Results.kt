@@ -92,11 +92,10 @@ internal fun Results(
 ) {
     val page = list.page
     val problem = list.problem
-    val upcoming = LocalSettings.current.upcoming
-    val rows = page?.items.orEmpty().filter { upcoming || (it as? SearchVideo)?.upcoming != true }
+    val rows = page?.items.orEmpty().filter(LocalSettings.current::shows)
     val more = page == null || page.next != null
     val endVisible by remember(list) {
-        // Count shown rows: hidden announcements would otherwise keep the end out of reach.
+        // Count shown rows: hidden videos would otherwise keep the end out of reach.
         derivedStateOf { scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
     }
     LaunchedEffect(list, page, problem, endVisible, list.manual, active) {
@@ -204,11 +203,13 @@ internal fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: (
 
 @Composable
 private fun VideoPreview(video: SearchVideo, modifier: Modifier, disk: Boolean) {
-    Preview(video.image, when {
+    val time = when {
         video.live -> stringResource(R.string.live)
         video.upcoming -> stringResource(R.string.upcoming)
         else -> video.duration
-    }, modifier, disk, video.live)
+    }
+    Preview(video.image, if (video.members) listOfNotNull(stringResource(R.string.members_only), time).joinToString(" · ") else time,
+        modifier, disk, video.live)
 }
 
 @Composable

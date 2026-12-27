@@ -579,7 +579,7 @@ class PlaybackController(
                 publish {
                     copy(watchInfo = info, infoLoaded = true,
                         // A playlist ends with its last video instead of going on with recommendations.
-                        next = if (place != null) next else next ?: info?.related.orEmpty().filter { !it.upcoming && it.id != id }
+                        next = if (place != null) next else next ?: info?.related.orEmpty().filter { !it.locked && it.id != id }
                             .let { all -> all.find { it.id !in opened } ?: all.firstOrNull() },
                         chapters = info?.chapters.orEmpty().filter { duration <= 0 || it.startMs < duration })
                 }

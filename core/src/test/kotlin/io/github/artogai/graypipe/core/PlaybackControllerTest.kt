@@ -182,7 +182,7 @@ class PlaybackControllerTest {
     @Test
     fun nextOpensTheFirstRecommendationNotPlayedYet() = test {
         catalog.extractor = { profile, _ -> direct(profile) }
-        catalog.related = mapOf(first.id to listOf(row("upcoming123", upcoming = true), second, third),
+        catalog.related = mapOf(first.id to listOf(row("upcoming123", upcoming = true), row("members1234").copy(members = true), second, third),
             second.id to listOf(first, third), third.id to listOf(first, second))
         val playback = controller()
         playback.select(first.id, "feed", first)
@@ -255,7 +255,7 @@ class PlaybackControllerTest {
         catalog.extractor = { profile, _ -> direct(profile) }
         catalog.related = listOf(first, second, third).associate { it.id to listOf(row("other123456")) }
         val playback = controller()
-        val queue = queue(first, row("upcoming123", upcoming = true), second, third)
+        val queue = queue(first, row("upcoming123", upcoming = true), row("members1234").copy(members = true), second, third)
         playback.select(row("before12345").id, "feed", row("before12345"))
         watching(playback)
         playback.select(first.id, "playlist", first, queue)
@@ -263,19 +263,19 @@ class PlaybackControllerTest {
         assertNull(playback.state.value.previous, "The first video starts over")
         watching(playback)
         assertEquals(second, playback.state.value.next)
-        assertEquals(4, playback.state.value.place?.size, "The next page loads before the loaded videos run out")
+        assertEquals(5, playback.state.value.place?.size, "The next page loads before the loaded videos run out")
         assertEquals(false, playback.state.value.place?.more)
-        assertEquals(2, queue.requests)
+        assertEquals(3, queue.requests)
         playback.next()
         assertEquals(second.id, watching(playback))
         playback.next()
         assertEquals(third.id, watching(playback))
-        assertEquals(4, playback.state.value.place?.number)
+        assertEquals(5, playback.state.value.place?.number)
         assertNull(playback.state.value.next, "Recommendations do not continue a playlist")
         playback.previous()
         assertEquals(second.id, watching(playback))
         assertEquals(third, playback.state.value.next)
-        assertEquals(2, queue.requests)
+        assertEquals(3, queue.requests)
     }
 
     @Test

@@ -716,17 +716,22 @@ class PlayerUiTest {
         ui.onNodeWithText("Show upcoming streams").assertDoesNotExist()
     }
 
-    @Test fun upcomingStreamsAppearOnlyWhenEnabled() {
+    @Test fun lockedVideosAppearOnlyWhenEnabled() {
         openRadio()
         ui.onNodeWithText("Next broadcast").assertDoesNotExist()
+        ui.onNodeWithText("Bonus broadcast").assertDoesNotExist()
         back()
         back()
         ui.onNodeWithContentDescription("Settings").performClick()
         visible("1080p")
         visible("Original")
         ui.onNodeWithText("Show upcoming streams").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show members-only videos"))
+        ui.onNodeWithText("Show members-only videos").performClick()
         back()
         openRadio()
+        visible("Bonus broadcast")
+        visible("Members only · 0:20")
         visible("Next broadcast")
         ui.onAllNodesWithText("Upcoming").onFirst().assertIsDisplayed()
         playVideo("Next broadcast")

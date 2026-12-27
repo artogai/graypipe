@@ -14,7 +14,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.artogai.graypipe.core.PlaybackPreferences
+import io.github.artogai.graypipe.core.SearchItem
 import io.github.artogai.graypipe.core.SearchRegion
+import io.github.artogai.graypipe.core.SearchVideo
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,9 +31,12 @@ internal data class Settings(
     val language: String? = null,
     val country: String? = null,
     val upcoming: Boolean = false,
+    val members: Boolean = false,
     val autoplay: Boolean = true,
 ) {
     val region get() = SearchRegion(language, country)
+    /** Lists hide what cannot play unless the viewer asked for it. */
+    fun shows(item: SearchItem) = item !is SearchVideo || (upcoming || !item.upcoming) && (members || !item.members)
     fun playback() = PlaybackPreferences(autoHeight, Locale.getDefault().language.takeIf { localAudio && it.isNotBlank() },
         autoplay)
 }
@@ -69,6 +74,7 @@ internal class SettingsStore(context: Context) {
         language = prefs.getString("search_language", null)?.takeIf { it in languages },
         country = prefs.getString("search_country", null)?.takeIf { it in countries },
         upcoming = prefs.getBoolean("upcoming", false),
+        members = prefs.getBoolean("members_only", false),
         autoplay = prefs.getBoolean("playlist_autoplay", true),
     )
 
@@ -80,6 +86,7 @@ internal class SettingsStore(context: Context) {
             .putString("search_language", next.language)
             .putString("search_country", next.country)
             .putBoolean("upcoming", next.upcoming)
+            .putBoolean("members_only", next.members)
             .putBoolean("playlist_autoplay", next.autoplay)
             .apply()
     }
@@ -152,6 +159,11 @@ internal fun SettingsScreen(store: SettingsStore, subscriptions: SubscriptionMod
         item {
             Toggle(R.string.show_upcoming, R.string.show_upcoming_detail, settings.upcoming) {
                 store.update { copy(upcoming = it) }
+            }
+        }
+        item {
+            Toggle(R.string.show_members, R.string.show_members_detail, settings.members) {
+                store.update { copy(members = it) }
             }
         }
         item { Header(R.string.subscriptions) }
