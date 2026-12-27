@@ -48,6 +48,8 @@ class PlaybackControllerTest {
         var invalidations = 0
         var discards = 0
         val pauses = mutableListOf<String?>()
+        var refusals = emptyMap<VideoId, String>()
+        override fun refusal(videoId: VideoId) = refusals[videoId]
         override val search: SearchProvider get() = error("unused")
         override val comments: CommentProvider get() = error("unused")
         override val subscriptions: ChannelSource get() = error("unused")
@@ -956,6 +958,22 @@ class PlaybackControllerTest {
         assertFalse(failure.retryable)
         assertEquals(1, catalog.extractions.size)
         assertNull(playback.state.value.player)
+    }
+
+    @Test
+    fun failuresOfAVideoCarryTheExplanationFromYouTube() = test {
+        catalog.refusals = mapOf(video to "For members")
+        for ((result, reason) in listOf(
+            Extraction.Failure.NO_STREAM to "For members", Extraction.Failure.RESTRICTED to "For members",
+            // Not about the video.
+            Extraction.Failure.RATE_LIMITED to null,
+        )) {
+            catalog.extractor = { _, _ -> result }
+            val playback = controller(listOf(a))
+            playback.select(video)
+            advanceUntilIdle()
+            assertEquals(reason, playback.state.value.failure?.reason)
+        }
     }
 
     @Test

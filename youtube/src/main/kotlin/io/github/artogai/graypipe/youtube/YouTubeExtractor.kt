@@ -133,8 +133,11 @@ class YouTubeExtractor internal constructor(
         metadata(30_000) { logged("prewarm") { extractor.prewarm() } }
     }
 
-    // Of the last player response. A description costs no request of its own.
-    @Volatile private var description: Pair<VideoId, Description?>? = null
+    /** What the last player response says beside the streams. It costs no request of its own. */
+    private class Answer(val video: VideoId, val description: Description?, val refusal: String?)
+    @Volatile private var answer: Answer? = null
+
+    override fun refusal(videoId: VideoId) = answer?.takeIf { it.video == videoId }?.refusal
 
     override suspend fun watchInfo(videoId: VideoId) = metadata {
         logged("next watch") { note ->
@@ -142,7 +145,7 @@ class YouTubeExtractor internal constructor(
             note.status = response.status.value
             if (response.status.value == 200) parseWatchInfo(note.body(response), videoId) else null
         }
-    }?.let { info -> info.original(description?.takeIf { it.first == videoId }?.second, videoId) }
+    }?.let { info -> info.original(answer?.takeIf { it.video == videoId }?.description, videoId) }
 
     // Reuse the session's visitor. A fresh identity for every video costs a request and looks
     // like many new visitors from one address. Refresh it only for a bot check.
@@ -163,7 +166,7 @@ class YouTubeExtractor internal constructor(
                 Diagnostics.info("extract", labelled("visitor refresh after sign-in request"))
                 continue
             }
-            description = videoId to body?.let { runCatching { parseDescription(it, videoId) }.getOrNull() }
+            answer = body?.let { runCatching { Answer(videoId, parseDescription(it, videoId), parseRefusal(it)) }.getOrNull() }
             return body
         }
         return null

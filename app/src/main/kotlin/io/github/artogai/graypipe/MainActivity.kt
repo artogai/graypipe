@@ -3,7 +3,6 @@ package io.github.artogai.graypipe
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.OrientationEventListener
@@ -218,13 +217,6 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             if (id != null) show(id)
             else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) openInBrowser(YouTubeLink.channelUrl(channel))
         }
-    }
-
-    private fun openInBrowser(url: String) {
-        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        // GrayPipe claims this link itself and would get it back. The selector finds a browser instead.
-        view.selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
-        runCatching { startActivity(view) }
     }
 
     /** [origin] is where the video was opened from or who closed it, for the log. */

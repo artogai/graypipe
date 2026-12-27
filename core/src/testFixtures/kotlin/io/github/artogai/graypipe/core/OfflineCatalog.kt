@@ -3,6 +3,10 @@ package io.github.artogai.graypipe.core
 /** The description of every video. It links its start, the playlist, itself within the playlist, and a channel. */
 const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course. Start here. Listen to Radio."
 
+/** Videos that do not open. YouTube explains only the first one. */
+val MEMBERS_VIDEO = VideoId("orbitpaid01")
+val HIDDEN_VIDEO = VideoId("orbithide01")
+
 /** Deterministic cross-screen data. The caller supplies transport and media, never this fixture. */
 class OfflineCatalog(
     private val mediaUrl: String, private val now: Long = System.currentTimeMillis(),
@@ -76,9 +80,12 @@ class OfflineCatalog(
 
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         if (videoId == soon.id) return Extraction.Failure.UPCOMING
+        if (videoId == MEMBERS_VIDEO || videoId == HIDDEN_VIDEO) return Extraction.Failure.NO_STREAM
         val video = playable.first { it.id == videoId }
         return Extraction.Combined(videoId, profile, if (video.short) shortUrl else mediaUrl, emptyMap(), null, null, video.title, video.author)
     }
+
+    override fun refusal(videoId: VideoId) = "This video is available to members".takeIf { videoId == MEMBERS_VIDEO }
 
     override suspend fun watchInfo(videoId: VideoId) = WatchInfo(
         listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, FLIGHT_NOTES,

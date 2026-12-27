@@ -63,17 +63,18 @@ fun interface PlayerHost {
     fun create(source: Extraction.Source, audio: AudioTrack?, start: PlayerStart, events: PlayerEvents): PlayerHandle
 }
 
-data class PlaybackFailure(val kind: Kind, val detail: String? = null) {
+/** [detail] is for the log. [reason] is YouTube's explanation for the viewer. */
+data class PlaybackFailure(val kind: Kind, val detail: String? = null, val reason: String? = null) {
     enum class Kind { NETWORK, RATE_LIMITED, ATTESTATION, RESTRICTED, DECODER, UNAVAILABLE, UPCOMING }
     val retryable get() = kind != Kind.RATE_LIMITED
 
     companion object {
-        fun of(failure: Failure) = when (failure) {
+        fun of(failure: Failure, reason: String? = null) = when (failure) {
             Failure.NETWORK -> PlaybackFailure(Kind.NETWORK)
             Failure.RATE_LIMITED -> PlaybackFailure(Kind.RATE_LIMITED)
-            Failure.RESTRICTED -> PlaybackFailure(Kind.RESTRICTED)
+            Failure.RESTRICTED -> PlaybackFailure(Kind.RESTRICTED, reason = reason)
             Failure.UPCOMING -> PlaybackFailure(Kind.UPCOMING)
-            else -> PlaybackFailure(Kind.UNAVAILABLE, failure.name)
+            else -> PlaybackFailure(Kind.UNAVAILABLE, failure.name, reason)
         }
     }
 }
@@ -523,7 +524,7 @@ class PlaybackController(
                 }
                 is Failure -> {
                     trace("stage=resolve outcome=${result.name} totalMs=${elapsed() - attemptStart}", LogLevel.WARN)
-                    fail(PlaybackFailure.of(result))
+                    fail(PlaybackFailure.of(result, catalog.refusal(id)))
                 }
                 is Extraction.Source -> startPlayer(result)
             }

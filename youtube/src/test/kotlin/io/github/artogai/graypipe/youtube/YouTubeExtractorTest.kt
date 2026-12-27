@@ -82,6 +82,19 @@ class YouTubeExtractorTest {
         }
     }
 
+    // The answers of December 2026.
+    @Test
+    fun readsWhyYouTubeRefuses() {
+        fun refusal(status: String) = parseRefusal("""{"playabilityStatus":{$status}}""")
+        assertEquals("This video is available to this channel's members", refusal(
+            """"status":"UNPLAYABLE","reason":"This video is available to this channel's members""""))
+        assertEquals("This is a private video.", refusal(
+            """"status":"UNPLAYABLE","reason":"This video is unavailable","messages":["This is a private video."]"""))
+        assertNull(refusal(""""status":"ERROR","reason":"This video is unavailable""""))
+        assertNull(refusal(""""status":"OK""""))
+        assertNull(parseRefusal("{}"))
+    }
+
     @Test
     fun mapsSeparateTracksWithoutLoggingSecrets() {
         val result = assertIs<Extraction.Direct>(stream().toDirect(id))

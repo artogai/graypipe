@@ -29,7 +29,8 @@
     <string name="network_failure">Check your connection and try again.</string>
     <string name="rate_limit">YouTube is limiting requests. Try again later.</string>
     <string name="restricted">YouTube restricts access to this video.</string>
-    <string name="unavailable">Video unavailable (%1$s)</string>
+    <string name="unavailable">This video is unavailable. It may be removed, hidden or blocked in your country.</string>
+    <string name="open_in_youtube">Open in YouTube</string>
     <string name="mute">Mute video</string>
     <string name="unmute">Unmute video</string>
     <string name="boost">2×</string>

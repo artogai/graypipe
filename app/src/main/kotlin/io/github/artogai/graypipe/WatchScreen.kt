@@ -99,7 +99,7 @@ internal fun WatchScreen(
                     }
                 }
             }
-            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.hasNext,
+            PlaybackScreen(id, player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.hasNext,
                 viewport, mini || moving, full, poster,
                 { view, exo -> controls(view, exo).also { active[0] = it } }, close, playback::retry)
             // The opaque bar covers the video at the top of the lowered page instead of dimming it.

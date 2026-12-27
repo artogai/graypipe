@@ -10,6 +10,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
+/** YouTube says the same of videos that are deleted, hidden or blocked in a country, so it explains nothing. */
+private const val NO_REASON = "This video is unavailable"
+
+/** Why YouTube refuses to play a video, in its words. A private video has its explanation in the messages. */
+internal fun parseRefusal(body: String): String? {
+    val answer = Json.parseToJsonElement(body).at("playabilityStatus")
+    if (answer.at("status").str() == "OK") return null
+    return (answer.at("messages") as? JsonArray)?.firstOrNull().str() ?: answer.at("reason").str()?.takeIf { it != NO_REASON }
+}
+
 internal fun visionManifest(body: String, id: VideoId, label: String = ""): Extraction {
     val root = Json.parseToJsonElement(body).jsonObject
     val status = root["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.content

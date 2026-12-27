@@ -7,6 +7,9 @@ value class ProfileId(val value: String)
 
 fun interface VideoExtractor {
     suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction
+
+    /** YouTube's own words, if it explained why the video failed to open. */
+    fun refusal(videoId: VideoId): String? = null
 }
 
 sealed interface Extraction {

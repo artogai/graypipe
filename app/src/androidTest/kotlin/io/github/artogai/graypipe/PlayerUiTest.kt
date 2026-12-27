@@ -24,6 +24,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.*
 import org.junit.Assert.*
 import androidx.media3.ui.R as MediaR
+import io.github.artogai.graypipe.core.HIDDEN_VIDEO
+import io.github.artogai.graypipe.core.MEMBERS_VIDEO
+import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.ChannelTab
 import io.github.artogai.graypipe.core.Channel
 import io.github.artogai.graypipe.core.FLIGHT_NOTES
@@ -96,6 +99,12 @@ class PlayerUiTest {
         until { activity.playback != null }
         val row = OfflineCatalog("").videos.first()
         ui.runOnUiThread { activity.playback!!.playback.select(row.id, "search", row) }
+    }
+
+    /** Opens a video that no list shows. */
+    private fun openVideo(id: VideoId) {
+        until { activity.playback != null }
+        ui.runOnUiThread { activity.playback!!.playback.select(id, "link") }
     }
 
     private fun browser() = androidx.lifecycle.ViewModelProvider(activity)[BrowserModel::class.java].browser
@@ -320,6 +329,16 @@ class PlayerUiTest {
         visible("Orbit course")
         // The list opens at the video that plays, its last one.
         visible("Orbit lesson 2")
+    }
+
+    @Test fun failedVideoShowsTheReasonAndALinkToYouTube() {
+        openVideo(MEMBERS_VIDEO)
+        visible("This video is available to members")
+        visible("Open in YouTube")
+        openVideo(HIDDEN_VIDEO)
+        visible("This video is unavailable. It may be removed, hidden or blocked in your country.")
+        visible("Back").performClick()
+        visible("Subscriptions")
     }
 
     @Test fun channelLinksOpenTheChannel() {

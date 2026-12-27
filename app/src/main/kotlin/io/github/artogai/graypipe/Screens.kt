@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -16,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.artogai.graypipe.core.Chapter
 import io.github.artogai.graypipe.core.PlaybackFailure
+import io.github.artogai.graypipe.core.VideoId
 import android.view.LayoutInflater
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -23,7 +25,7 @@ import androidx.media3.ui.PlayerView
 @UnstableApi
 @Composable
 internal fun PlaybackScreen(
-    player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?, hasNext: Boolean,
+    video: VideoId, player: ExoPlayer?, failure: PlaybackFailure?, waitingForNetwork: Boolean, chapters: List<Chapter>, height: Int?, hasNext: Boolean,
     modifier: Modifier, mini: Boolean, full: Boolean, poster: OpenedRow?,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
     anotherLink: () -> Unit,
@@ -46,19 +48,21 @@ internal fun PlaybackScreen(
                 // Wrapped lines must stay centered under the title and buttons.
                 Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge, color = Color.White,
                     textAlign = TextAlign.Center)
-                val reason = when (failure.kind) {
+                val reason = failure.reason ?: when (failure.kind) {
                     PlaybackFailure.Kind.RATE_LIMITED -> stringResource(R.string.rate_limit)
                     PlaybackFailure.Kind.ATTESTATION -> stringResource(R.string.session_rejected)
                     PlaybackFailure.Kind.RESTRICTED -> stringResource(R.string.restricted)
                     PlaybackFailure.Kind.DECODER -> stringResource(R.string.decoder_failure)
                     PlaybackFailure.Kind.NETWORK -> stringResource(R.string.network_failure)
-                    PlaybackFailure.Kind.UNAVAILABLE -> stringResource(R.string.unavailable, failure.detail.orEmpty())
+                    PlaybackFailure.Kind.UNAVAILABLE -> stringResource(R.string.unavailable)
                     PlaybackFailure.Kind.UPCOMING -> stringResource(R.string.not_started)
                 }
                 Text(reason, color = Color.LightGray, textAlign = TextAlign.Center)
                 if (failure.retryable) {
                     Button(onClick = retry) { Text(stringResource(R.string.retry)) }
                 }
+                val context = LocalContext.current
+                TextButton(onClick = { context.openInYouTube(video) }) { Text(stringResource(R.string.open_in_youtube)) }
                 TextButton(onClick = anotherLink) { Text(stringResource(R.string.back), color = Color.White) }
             }
             player == null -> {
