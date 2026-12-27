@@ -208,7 +208,7 @@ private fun WatchDetails(
                             stringResource(R.string.description), Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f })
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (name != null) Row(Modifier.weight(1f, false).heightIn(min = 48.dp)
+                        if (name != null) Row(Modifier.weight(1f, false).heightIn(min = 36.dp)
                             .clickable(enabled = owner != null) { owner?.let(visit) },
                             verticalAlignment = Alignment.CenterVertically) {
                             val avatar = Modifier.size(24.dp).clip(CircleShape)
@@ -231,7 +231,7 @@ private fun WatchDetails(
                         }
                     }
                     // Known as soon as the video opens, so the page does not shift.
-                    if (place != null) Row(Modifier.fillMaxWidth().clickable { openQueue(place.queue) }.heightIn(min = 44.dp),
+                    if (place != null) Row(Modifier.fillMaxWidth().clickable { openQueue(place.queue) }.heightIn(min = 32.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(place.queue.playlist.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge)
