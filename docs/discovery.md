@@ -61,7 +61,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 
 1. Every Atom entry is already confirmed: nothing else is requested. A saved video counts as confirmed once it has a duration, because only a tab gives one.
 2. An entry is new: load the Videos tab. If the tab omits it, load the Live tab.
-3. An entry found on a tab and not marked as upcoming enters the feed. From the Live tab the feed takes only the duration and the live state. Time and views stay from Atom, because the tab has a rounded age and a "Streamed" prefix.
+3. An entry found on a tab and not marked as upcoming enters the feed. From the Live tab the feed takes the title, the duration and the live state. Time and views stay from Atom, because the tab has a rounded age and a "Streamed" prefix. Later Atom reads update views but never the title. Atom has exact views and the tabs rounded ones, so the feed shows all of them rounded down, as YouTube does ([shortViews](../core/src/main/kotlin/io/github/artogai/graypipe/core/Subscriptions.kt)).
 4. An entry that is upcoming or on neither tab stays out, and an unconfirmed copy saved earlier is removed.
 
 - The Videos tab is also loaded on the initial sync, when Atom fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Tab calls are spaced 1.5–3 seconds apart across workers; Atom is not spaced. A suitable open channel page can replace the initial Videos tab request.

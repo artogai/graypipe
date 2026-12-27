@@ -142,16 +142,17 @@ internal class YouTubeFeed(
             } catch (_: SearchFailure) {
                 null
             }
-            // Atom has the exact time. From the Live tab take only what Atom lacks.
+            // Atom has the exact time. From the Live tab take the title and what Atom lacks.
             val current = entries.mapNotNull { entry ->
                 val id = entry.video.id
                 val upload = listed[id]
                 val stream = streams?.get(id)
                 when {
-                    upload != null -> entry.copy(video = upload).takeUnless { upload.upcoming }
+                    upload != null -> entry.copy(video = upload, fromTab = true).takeUnless { upload.upcoming }
                     id in confirmed -> entry
                     stream == null || stream.upcoming -> null
-                    else -> entry.copy(video = entry.video.copy(duration = stream.duration, live = stream.live))
+                    else -> entry.copy(video = entry.video.copy(title = stream.title, duration = stream.duration, live = stream.live),
+                        fromTab = true)
                 }
             }
             val dated = entries.map { it.video.id }.toSet()
@@ -210,7 +211,7 @@ internal fun parseFeed(xml: String, channel: Channel): ChannelUpdate {
         val views = entry.child("media:statistics")?.getAttribute("views")?.toLongOrNull()
         val video = SearchVideo(VideoId(id), title, "https://i.ytimg.com/vi/$id/mqdefault.jpg",
             author.title, author, null, false, views?.let { "$it views" })
-        Publication(video, atomTime(date) ?: return@mapNotNull null)
+        Publication(video, atomTime(date) ?: return@mapNotNull null, fromTab = false)
     }
     return ChannelUpdate(author, items, false)
 }

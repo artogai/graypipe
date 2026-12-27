@@ -33,7 +33,26 @@ data class Subscription(
     }
 }
 
-data class Publication(val video: SearchVideo, val published: Long, val exact: Boolean = true)
+/** [exact] tells whether the time is Atom's. [fromTab] tells whether a channel tab gave the title. */
+data class Publication(
+    val video: SearchVideo, val published: Long, val exact: Boolean = true, val fromTab: Boolean = true,
+)
+
+private val exactViews = Regex("""^(\d{4,}) views""")
+
+/** Writes an exact count from Atom as YouTube's lists do: "385123 views" becomes "385K views", always rounded down. */
+fun shortViews(detail: String) = exactViews.replace(detail) { match ->
+    val count = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+    val (unit, mark) = when {
+        count >= 1_000_000_000 -> 1_000_000_000L to "B"
+        count >= 1_000_000 -> 1_000_000L to "M"
+        else -> 1_000L to "K"
+    }
+    val whole = count / unit
+    val tenth = count % unit * 10 / unit
+    (if (whole < 10 && tenth > 0) "$whole.$tenth" else "$whole") + "$mark views"
+}
+
 /** Whether the Atom feed contributed. Only diagnostics read it. */
 enum class AtomStatus { OK, MISSING, REJECTED }
 

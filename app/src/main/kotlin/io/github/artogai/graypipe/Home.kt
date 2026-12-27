@@ -206,7 +206,7 @@ private fun FeedRows(rows: List<SearchVideo>, state: BrowserState, progress: Ref
 internal fun feedRows(rows: List<Publication>, now: Long) = rows.map { item ->
     val video = item.video
     val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
-    video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }, age)
+    video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }?.let(::shortViews), age)
         .joinToString(" · "))
 }
 

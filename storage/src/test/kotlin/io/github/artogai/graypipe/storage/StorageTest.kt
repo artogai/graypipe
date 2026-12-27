@@ -117,20 +117,23 @@ class StorageTest {
     }
 
     @Test
-    fun changingThumbnailSourceKeepsImageAndUpdatesMetadata() = runBlocking {
+    fun atomKeepsTheThumbnailAndTitleOfTheTab() = runBlocking {
         val db = open()
         try {
             val store = RoomSubscriptions(db)
             store.follow(listOf(a))
             val sub = store.channels.first().single().copy(checked = now)
             val entry = video(a, now)
-            for (url in listOf("browse", "rss")) {
-                val item = entry.copy(video = entry.video.copy(image = url, title = url))
+            suspend fun save(name: String, fromTab: Boolean): SearchVideo {
+                val item = entry.copy(video = entry.video.copy(image = name, title = name, detail = name), fromTab = fromTab)
                 store.save(sub, ChannelUpdate(a, listOf(item), true))
+                return store.videos.first().single().video
             }
-            val saved = store.videos.first().single().video
-            assertEquals("browse", saved.image)
-            assertEquals("rss", saved.title)
+            save("browse", fromTab = true)
+            // Atom has the original title, the channel page may show a translation. The feed follows the page.
+            val saved = save("rss", fromTab = false)
+            assertEquals(listOf("browse", "browse", "rss"), listOf(saved.image, saved.title, saved.detail))
+            assertEquals("renamed", save("renamed", fromTab = true).title)
         } finally { db.close() }
     }
 

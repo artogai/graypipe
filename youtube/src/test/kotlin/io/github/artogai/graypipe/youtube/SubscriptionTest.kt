@@ -106,8 +106,11 @@ class SubscriptionTest {
             assertTrue(initial.reconciled)
             val entry = initial.videos.single()
             assertEquals("2:03", entry.video.duration)
+            assertEquals("A video", entry.video.title, "The title of the tab, not of Atom")
+            assertTrue(entry.fromTab)
             assertEquals(Instant.parse("2026-11-05T04:23:00Z").toEpochMilli(), entry.published)
-            source.load(sub.copy(latest = entry.published, reconciled = System.currentTimeMillis()), emptyList(), confirmed)
+            val unchanged = source.load(sub.copy(latest = entry.published, reconciled = System.currentTimeMillis()), emptyList(), confirmed)
+            assertFalse(unchanged.videos.single().fromTab)
             assertEquals(listOf("/feeds/videos.xml", "/youtubei/v1/browse", "/feeds/videos.xml"), routes)
         } finally {
             source.close()

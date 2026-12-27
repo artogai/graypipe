@@ -35,7 +35,7 @@ class FeedStreamsTest {
 
     private fun card(id: String, badge: String, vararg details: String) = """{"richItemRenderer":{"content":{
         "lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
-        "metadata":{"lockupMetadataViewModel":{"title":{"content":"$id"},"metadata":{"contentMetadataViewModel":{
+        "metadata":{"lockupMetadataViewModel":{"title":{"content":"$id on the tab"},"metadata":{"contentMetadataViewModel":{
         "metadataRows":[{"metadataParts":[${details.joinToString { """{"text":{"content":"$it"}}""" }}]}]}}}},
         "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
         {"thumbnailBadgeViewModel":{"text":"$badge","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}]}}]}}}}}}"""
@@ -103,6 +103,8 @@ class FeedStreamsTest {
         val row = check(upload, stream).update.videos.single { it.video.id.value == "streamed001" }
         assertEquals("1:07:28", row.video.duration)
         assertEquals("51930 views", row.video.detail)
+        assertEquals("${row.video.id.value} on the tab", row.video.title)
+        assertTrue(row.fromTab)
         assertEquals(Instant.parse("2026-12-21T17:07:00Z").toEpochMilli(), row.published)
         assertTrue(row.exact)
     }

@@ -120,7 +120,7 @@ class RoomSubscriptions(private val db: SubscriptionDatabase) : SubscriptionStor
                     val prior = old[v.id.value]
                     val time = if (item.exact) item.published else prior?.published ?: item.published
                     if (time < subscription.checked - FEED_RETENTION) return@mapNotNull null
-                    Upload(v.id.value, row.creator, v.title, prior?.thumbnail ?: v.image,
+                    Upload(v.id.value, row.creator, if (item.fromTab) v.title else prior?.title ?: v.title, prior?.thumbnail ?: v.image,
                         v.duration ?: prior?.duration, v.detail ?: prior?.detailText, v.live,
                         time, item.exact || prior?.exact == true).takeUnless { it == prior }
                 }

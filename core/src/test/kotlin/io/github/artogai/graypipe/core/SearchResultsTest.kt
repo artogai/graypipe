@@ -10,6 +10,15 @@ class SearchResultsTest {
         override suspend fun page(feed: Feed, continuation: String?) = fetch(continuation)
     }
 
+    // Pairs of an Atom count and the text on the channel page.
+    @Test
+    fun shortensViewsLikeYouTube() {
+        for ((exact, short) in listOf("999" to "999", "1000" to "1K", "1061915" to "1M", "1697407" to "1.6M",
+            "976843" to "976K", "11387273" to "11M", "153140750" to "153M", "2000000000" to "2B"))
+            assertEquals("$short views", shortViews("$exact views"))
+        assertEquals("77K views · 1 day ago", shortViews("77K views · 1 day ago"))
+    }
+
     @Test
     fun retriesKeepTheCursorAndRepeatedTokensStop() = runBlocking {
         val a = Channel("a","one")
