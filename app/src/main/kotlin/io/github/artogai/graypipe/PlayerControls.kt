@@ -87,6 +87,7 @@ internal class PlayerControls(
     private val mute = view.findViewById<android.widget.ImageButton>(R.id.mute)
     private val quality = view.findViewById<TextView>(R.id.quality)
     private val speed = view.findViewById<TextView>(R.id.speed)
+    private val next = view.findViewById<View>(R.id.next_video)
     private var chapters = emptyList<Chapter>()
     private val footer = view.findViewById<PlayerFooter>(R.id.player_footer)
     private val preview = lazy { ScrubPreview(view, source.videoId, provider) }
@@ -115,6 +116,8 @@ internal class PlayerControls(
                 if (index == 0) showAudio() else showChapters()
             }
         }
+        next.setOnClickListener { playback.next() }
+        view.findViewById<View>(R.id.previous_video).setOnClickListener { playback.previous() }
         view.findViewById<View>(R.id.live_edge).setOnClickListener {
             menu.dismiss()
             player.seekToDefaultPosition()
@@ -204,7 +207,9 @@ internal class PlayerControls(
         context.startActivity(chooser)
     }
 
-    fun update(items: List<Chapter>, height: Int?, mini: Boolean) {
+    fun update(items: List<Chapter>, height: Int?, hasNext: Boolean, mini: Boolean) {
+        next.isEnabled = hasNext
+        next.alpha = if (hasNext) 1f else .3f
         if (view.useController == mini) {
             menu.dismiss()
             view.useController = !mini

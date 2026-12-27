@@ -17,8 +17,8 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 - **Channels** with Videos, Live and Shorts tabs.
 - **Comments** with replies, in a tab next to recommendations. Timestamps in comments seek the video.
 - **Links**: paste or share a YouTube video, Shorts or live link to play it.
-- **Player**: quality and speed menus, subtitles, alternate audio tracks, chapters, thumbnail preview while scrubbing, double-tap seek, hold for 2×, brightness and volume swipes in fullscreen.
-- **Background audio** with the screen off, media notification and headset controls. While the app is hidden, regular videos download only audio.
+- **Player**: next and previous video, quality and speed menus, subtitles, alternate audio tracks, chapters, thumbnail preview while scrubbing, double-tap seek, hold for 2×, brightness and volume swipes in fullscreen.
+- **Background audio** with the screen off, media notification and headset controls, including next and previous. While the app is hidden, regular videos download only audio.
 - **Live broadcasts** with rewind and a jump back to live.
 - **Recovery**: six YouTube client profiles in a fixed order (direct files, HLS, a combined MP4, experimental SABR). A failed stream is refreshed or replaced by the next profile, and a profile that keeps failing moves to the end for a while.
 - **Settings**: Auto quality limit, original or device-language audio, search language and country, upcoming streams.

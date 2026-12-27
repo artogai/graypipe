@@ -48,6 +48,8 @@
     <string name="minimize">Minimize video</string>
     <string name="close_video">Close video</string>
     <string name="pause">Pause</string>
+    <string name="next_video">Next video</string>
+    <string name="previous_video">Previous video</string>
     <string name="description">Video description</string>
     <string name="recommended">Recommended</string>
     <string name="no_recommendations">No recommendations available</string>

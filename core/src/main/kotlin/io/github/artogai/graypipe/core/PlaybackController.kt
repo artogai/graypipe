@@ -38,6 +38,8 @@ interface PlayerHandle {
     fun constrain(height: Int?, autoHeight: Int)
     /** Replace the media on this player at its current position. */
     fun switchTo(source: Extraction.Source, audio: AudioTrack?)
+    /** Jump to the start, or to the live edge of a broadcast. */
+    fun restart()
     fun release()
 }
 
@@ -99,7 +101,16 @@ data class PlaybackState(
     val chapters: List<Chapter> = emptyList(),
     val watchInfo: WatchInfo? = null,
     val infoLoaded: Boolean = false,
+    /** What a list or the history already knew about the video. Shown until extraction finishes. */
+    val row: SearchVideo? = null,
+    /** The first recommendation not played since the player opened. Known once recommendations load. */
+    val next: SearchVideo? = null,
+    /** The video played before this one. */
+    val previous: SearchVideo? = null,
 )
+
+/** Media3's default: later than this, previous starts the video over. */
+private const val RESTART_AFTER_MS = 3_000
 
 /** Survives activity recreation. Holds no signed links. */
 data class PlaybackSnapshot(
@@ -161,6 +172,7 @@ class PlaybackController(
     private var loading: Job? = null
     private var switching: Job? = null
     private var metadataJob: Job? = null
+    private var rendered = false
     private var watchdog: Job? = null
     private var sessionNumber = 0
     private var attemptNumber = 0
@@ -177,6 +189,8 @@ class PlaybackController(
     private var budget = RecoveryBudget()
     private var profiles = settings.profiles
     private var previousNetwork: Any? = null
+    // Videos played before the current one, oldest first. Closing the player clears it.
+    private var watched = emptyList<SearchVideo>()
 
     private val label get() = LogLabel("session=$sessionNumber attempt=$attemptNumber")
     private fun trace(event: String) = log("${label.text} $event")
@@ -185,7 +199,7 @@ class PlaybackController(
         if (current.video == null) return
         val player = current.player
         trace("end by=$by positionMs=${player?.positionMs ?: position} durationMs=${player?.durationMs ?: 0} " +
-            "firstFrame=${metadataJob != null}" + (current.failure?.let { " error=${it.kind}" } ?: ""))
+            "firstFrame=$rendered" + (current.failure?.let { " error=${it.kind}" } ?: ""))
     }
 
     private fun warn(notice: PlaybackNotice) {
@@ -196,14 +210,39 @@ class PlaybackController(
     private fun publish(change: PlaybackState.() -> PlaybackState) = published.update(change)
 
     /** Play [id], or close with null. [origin] says where from, or what closed the video, for the log. */
-    fun select(id: VideoId?, origin: String = "unknown") {
+    fun select(id: VideoId?, origin: String = "unknown", row: SearchVideo? = null) {
+        val leaving = current.takeIf { it.page != null && it.video != id }?.let { state ->
+            state.row ?: SearchVideo(checkNotNull(state.video), state.page?.title.orEmpty(), null, state.page?.author,
+                state.watchInfo?.channel, null, live = false, detail = null)
+        }
+        open(id, origin, row, if (id == null) emptyList() else watched + listOfNotNull(leaving))
+    }
+
+    /** Play the first recommendation. Does nothing until it is known. */
+    fun next() {
+        current.next?.let { select(it.id, "next", it) }
+    }
+
+    /** Start the video over, or within its first seconds open the one played before, as media players do. */
+    fun previous() {
+        val player = current.player
+        val before = current.previous
+        when {
+            before != null && (player == null || player.live || player.positionMs <= RESTART_AFTER_MS) ->
+                open(before.id, "previous", before, watched.dropLast(1))
+            else -> player?.restart()
+        }
+    }
+
+    private fun open(id: VideoId?, origin: String, row: SearchVideo?, before: List<SearchVideo>) {
         traceEnd(if (id == null) origin else "nextVideo")
         release()
         if (id != null) sessionNumber++
         attemptNumber = 0
         if (id != null) trace("open from=$origin")
         captions = CaptionState(catalog)
-        publish { PlaybackState(video = id) }
+        watched = before
+        publish { PlaybackState(video = id, row = row, previous = before.lastOrNull()) }
         selectedAudioId = null
         audioDecided = false
         tracks = emptyList()
@@ -393,8 +432,14 @@ class PlaybackController(
         private val active get() = ::handle.isInitialized && current.player === handle
 
         override fun firstFrame() {
-            if (!active || metadataJob != null) return
+            if (!active || rendered) return
+            rendered = true
             trace("firstFrame profile=${initial.profile.value} live=${handle.live} elapsedMs=${elapsed() - attemptStart}")
+            loadDetails()
+        }
+
+        private fun loadDetails() {
+            if (metadataJob != null) return
             val player = handle
             metadataJob = scope.launch(label) {
                 // Avoid competing with an immediate media failure for the extractor lock.
@@ -410,6 +455,8 @@ class PlaybackController(
                 val duration = player.durationMs
                 publish {
                     copy(watchInfo = info, infoLoaded = true,
+                        next = info?.related.orEmpty().filter { !it.upcoming && it.id != id }
+                            .let { all -> all.find { video -> watched.none { it.id == video.id } } ?: all.firstOrNull() },
                         chapters = info?.chapters.orEmpty().filter { duration <= 0 || it.startMs < duration })
                 }
             }
@@ -422,7 +469,10 @@ class PlaybackController(
         }
 
         override fun stateChanged() {
-            if (active) watch(handle)
+            if (!active) return
+            watch(handle)
+            // Hidden playback decodes no video and never reports a first frame.
+            if (handle.expectsProgress && !handle.buffering) loadDetails()
         }
 
         override fun ended() {
@@ -533,6 +583,7 @@ class PlaybackController(
         switching = null
         metadataJob?.cancel()
         metadataJob = null
+        rendered = false
         watchdog?.cancel()
         watchdog = null
         current.player?.let {

@@ -93,6 +93,8 @@ Decided already, with the reason. Change one only with new evidence, and update 
 **Interface**
 - The minimize gesture slides the whole page into an opaque bar. No dimmed video in the bar.
 - No predictive back: the main phone uses three-button navigation, where Android shows no preview.
+- Next skips videos already played since the player opened, as NewPipe does. Recommendations often point back at each other, and next would bounce between two videos.
+- Previous restarts the video or opens the one played before, by Media3's 3-second default. System controls behave this way in other media apps.
 - System bars stay hidden in fullscreen, because the controls have a back arrow.
 
 **Engineering**
@@ -108,6 +110,7 @@ Each is explained where it lives.
 
 - Atom feeds list scheduled streams like uploads, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-channel-tabs)).
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
+- A video opened while the app is hidden never renders a first frame ([playback](playback.md#background-playback)).
 - Swapping media sources without stopping the decoder shows stale frames ([playback](playback.md#quality)).
 - Whole-activity recomposition can leave a paused surface black after rotation ([playback](playback.md#player-ui-internals)).
 - Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).

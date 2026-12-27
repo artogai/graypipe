@@ -31,12 +31,16 @@ class PlaybackControllerTest {
             check(!released) { "Switched a released player" }
             switches += source
         }
+        var restarts = 0
+        override fun restart() { restarts++ }
         override fun release() { released = true }
     }
 
     private class FakeCatalog : VideoCatalog {
         var extractor: suspend (ProfileId, Int) -> Extraction = { _, _ -> Extraction.Failure.NO_STREAM }
         var tracks: List<AudioTrack>? = emptyList()
+        /** The video of the last extraction, for the sources that tests build. */
+        var extracting = VideoId("dQw4w9WgXcQ")
         var lookups = 0
         var lookupDelay = 0L
         val extractions = mutableListOf<Pair<ProfileId, Int>>()
@@ -48,9 +52,13 @@ class PlaybackControllerTest {
         override val subscriptions: ChannelSource get() = error("unused")
         override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
             extractions += profile to maxHeight
+            extracting = videoId
             return extractor(profile, maxHeight)
         }
-        override suspend fun watchInfo(videoId: VideoId): WatchInfo? = null
+        var related = emptyMap<VideoId, List<SearchVideo>>()
+        override suspend fun watchInfo(videoId: VideoId) = related[videoId]?.let {
+            WatchInfo(emptyList(), null, null, null, null, null, null, it)
+        }
         override suspend fun audioTracks(videoId: VideoId): List<AudioTrack>? {
             lookups++
             delay(lookupDelay)
@@ -79,7 +87,7 @@ class PlaybackControllerTest {
     private val lines = mutableListOf<String>()
 
     private fun direct(profile: ProfileId, height: Int = 1080) = Extraction.Direct(
-        video, profile, "video$height", "audio", emptyMap(), height, listOf(1080, 720, 480), null,
+        catalog.extracting, profile, "video$height", "audio", emptyMap(), height, listOf(1080, 720, 480), null,
     )
 
     private fun hls(profile: ProfileId) = Extraction.Hls(video, profile, "manifest", emptyMap(), null)
@@ -134,6 +142,97 @@ class PlaybackControllerTest {
         line(2, "end by=user")
         assertTrue("error=RESTRICTED" in lines.last(), lines.last())
         assertEquals(listOf("session=1 attempt=1 ", "session=2 attempt=1 "), labels)
+    }
+
+    private fun row(id: String, upcoming: Boolean = false) =
+        SearchVideo(VideoId(id), "Title $id", null, null, null, null, false, null, upcoming)
+    private val first = row("first123456")
+    private val second = row("second12345")
+    private val third = row("third123456")
+
+    private fun TestScope.watching(playback: PlaybackController): VideoId? {
+        runCurrent()
+        players.last().events.firstFrame()
+        advanceTimeBy(300)
+        runCurrent()
+        return playback.state.value.video
+    }
+
+    // Recommendations usually point back at each other. Next must not bounce between two videos.
+    @Test
+    fun nextOpensTheFirstRecommendationNotPlayedYet() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(row("upcoming123", upcoming = true), second, third),
+            second.id to listOf(first, third), third.id to listOf(first, second))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        playback.next()
+        assertEquals(first.id, playback.state.value.video, "Next waits for the recommendations")
+        watching(playback)
+        playback.next()
+        assertEquals(second, playback.state.value.row)
+        assertEquals(second.id, watching(playback))
+        playback.next()
+        assertEquals(third.id, watching(playback))
+        // Everything was played: start again from the first recommendation.
+        assertEquals(first, playback.state.value.next)
+    }
+
+    @Test
+    fun previousRestartsOrReturnsLikeMediaPlayers() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second), second.id to listOf(third))
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        watching(playback)
+        playback.previous()
+        assertEquals(1, players.last().restarts, "Nothing was played before")
+        playback.next()
+        watching(playback)
+        players.last().positionMs = 3_001
+        playback.previous()
+        assertEquals(second.id, playback.state.value.video)
+        assertEquals(1, players.last().restarts)
+        players.last().positionMs = 3_000
+        playback.previous()
+        assertEquals(first, playback.state.value.row)
+        assertNull(playback.state.value.previous)
+        watching(playback)
+        assertEquals(second, playback.state.value.next)
+        playback.select(null)
+        assertEquals(PlaybackState(), playback.state.value)
+        playback.select(third.id)
+        assertNull(playback.state.value.previous, "Closing the player forgets the history")
+    }
+
+    // Hidden playback decodes no video, so no first frame comes. The lock screen still needs next.
+    @Test
+    fun nextIsKnownWithoutARenderedFrame() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        catalog.related = mapOf(first.id to listOf(second))
+        val playback = controller()
+        playback.select(first.id, "next", first)
+        runCurrent()
+        players.last().expectsProgress = true
+        players.last().events.stateChanged()
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(second, playback.state.value.next)
+    }
+
+    // A video that never opened would be a dead end on the way back.
+    @Test
+    fun previousSkipsVideosThatFailedToOpen() = test {
+        var broken = false
+        catalog.extractor = { profile, _ -> if (broken) Extraction.Failure.RESTRICTED else direct(profile) }
+        val playback = controller()
+        playback.select(first.id, "feed", first)
+        runCurrent()
+        broken = true
+        playback.select(second.id, "feed", second)
+        runCurrent()
+        playback.select(third.id, "feed", third)
+        assertEquals(first, playback.state.value.previous)
     }
 
     @Test

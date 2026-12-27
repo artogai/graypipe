@@ -33,10 +33,10 @@ internal class BrowserModel : ViewModel() {
 
 @UnstableApi
 class MainActivity : ComponentActivity(), ServiceConnection {
-    private var playback by mutableStateOf<PlaybackService?>(null)
+    internal var playback by mutableStateOf<PlaybackService?>(null)
+        private set
     private var shared: String? = null
     private var mini by mutableStateOf(false)
-    private var opened by mutableStateOf<OpenedRow?>(null)
     private val model: BrowserModel by viewModels()
     private val browser get() = model.browser
     private val subscriptions get() = graph.subscriptions
@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 val content = @Composable { Browser(browser, graph.catalog.search, subscriptions, ::play) }
                 CompositionLocalProvider(LocalSettings provides settings) {
                     if (video == null) content()
-                    else WatchScreen(service.playback, graph.catalog.comments, mini, opened, content, ::play,
+                    else WatchScreen(service.playback, graph.catalog.comments, mini, content, ::play,
                         visit = { browser.visit(it); minimize() },
                         minimize = ::minimize, expand = ::expand,
                         close = ::closeVideo,
@@ -166,9 +166,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && !browser.searching && browser.channel == null
         val resume = mini && id != null && id == video
-        if (id != video) opened = OpenedRow.last?.takeIf { it.video.id == id }
         mini = false
-        if (!resume) playback?.select(id, origin)
+        if (!resume) playback?.select(id, origin, OpenedRow.last?.video?.takeIf { it.id == id })
         if (returningHome) subscriptions.refresh()
         systemBars()
     }

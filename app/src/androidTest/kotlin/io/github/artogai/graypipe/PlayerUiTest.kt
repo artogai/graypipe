@@ -497,4 +497,86 @@ class PlayerUiTest {
         ui.waitUntil(5_000) { !mini.isDisplayed() }
         visible("Recommended")
     }
+
+    private fun playing(title: String) = until {
+        view?.player?.isPlaying == true && view?.findViewById<android.widget.TextView>(R.id.video_title)?.text == title
+    }
+
+    @Test fun nextPlaysTheRecommendationAndKeepsTheMiniPlayer() {
+        open()
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        ui.onNodeWithContentDescription("Next video").performClick()
+        playing("Orbit lesson 2")
+        mini.assertIsDisplayed()
+    }
+
+    // The pause button used to vanish while the next video loaded, and the title jumped.
+    @Test fun miniPlayerButtonsStayInPlaceWhileLoading() {
+        val player = open()
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        ui.runOnIdle { player.play() }
+        val pause = ui.onNodeWithContentDescription("Pause")
+        ui.waitUntil(5_000) { pause.isDisplayed() }
+        val before = pause.getUnclippedBoundsInRoot()
+        LocalPlayback.extraction = kotlinx.coroutines.CompletableDeferred()
+        ui.onNodeWithContentDescription("Next video").performClick()
+        until { view == null }
+        pause.assertIsDisplayed()
+        assertEquals(before, pause.getUnclippedBoundsInRoot())
+        LocalPlayback.extraction?.complete(Unit)
+        playing("Orbit lesson 2")
+        assertEquals(before, pause.getUnclippedBoundsInRoot())
+    }
+
+    // The notification, the lock screen and headsets send the same session commands.
+    @Test fun systemControlsMoveBetweenVideosWhileHidden() {
+        open()
+        val token = androidx.media3.session.SessionToken(activity,
+            android.content.ComponentName(activity, PlaybackService::class.java))
+        val future = ui.runOnUiThread<com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>> {
+            androidx.media3.session.MediaController.Builder(activity, token).buildAsync()
+        }
+        val controls = future.get(10, java.util.concurrent.TimeUnit.SECONDS)
+        val playback = checkNotNull(activity.playback).playback
+        // A button that comes and goes with each video shifts the other notification buttons.
+        var steady = true
+        instrumentation.runOnMainSync {
+            assertTrue(controls.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            controls.addListener(object : Player.Listener {
+                override fun onAvailableCommandsChanged(commands: Player.Commands) {
+                    if (!commands.contains(Player.COMMAND_SEEK_TO_NEXT) || !commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS)) steady = false
+                }
+            })
+        }
+        try {
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            fun wait(what: String, condition: () -> Boolean) {
+                val end = android.os.SystemClock.uptimeMillis() + 12_000
+                var met = false
+                while (!met && android.os.SystemClock.uptimeMillis() < end) {
+                    instrumentation.runOnMainSync { met = condition() }
+                    if (!met) android.os.SystemClock.sleep(50)
+                }
+                assertTrue(what, met)
+            }
+            fun plays(title: String) = wait("Playing $title") { controls.isPlaying && controls.mediaMetadata.title == title }
+            fun next() {
+                wait("Next is known") { playback.state.value.next != null }
+                instrumentation.runOnMainSync { controls.seekToNext() }
+            }
+            next()
+            plays("Orbit lesson 2")
+            // The second video never rendered a frame, and still knows what comes next.
+            next()
+            plays("Orbit lesson 3")
+            instrumentation.runOnMainSync { controls.seekToPrevious() }
+            plays("Orbit lesson 2")
+            assertTrue("Next and previous stay in place", steady)
+        } finally {
+            instrumentation.runOnMainSync { controls.release() }
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+    }
 }

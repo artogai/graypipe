@@ -52,16 +52,26 @@
         </LinearLayout>
     </io.github.artogai.graypipe.PlayerHeader>
 
-    <FrameLayout android:id="@id/exo_center_controls"
+    <LinearLayout android:id="@id/exo_center_controls"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center">
+        android:layout_gravity="center" android:gravity="center_vertical" android:layoutDirection="ltr">
+        <ImageButton android:id="@+id/previous_video"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginEnd="28dp" android:padding="8dp" android:scaleType="fitCenter"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_previous" android:contentDescription="@string/previous_video" />
         <ImageButton android:id="@id/exo_play_pause"
             style="@style/ExoStyledControls.Button.Center.PlayPause"
             android:layout_width="64dp" android:layout_height="64dp"
             android:padding="5dp" android:scaleType="fitCenter"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/play_video" />
-    </FrameLayout>
+        <ImageButton android:id="@+id/next_video"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginStart="28dp" android:padding="8dp" android:scaleType="fitCenter"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_next" android:contentDescription="@string/next_video" />
+    </LinearLayout>
 
     <!-- Media3 hides exo_bottom_bar in compact players. This footer has its own compact layout. -->
     <io.github.artogai.graypipe.PlayerFooter android:id="@+id/player_footer"

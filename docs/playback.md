@@ -8,7 +8,9 @@ How a video goes from a link to the screen, how it recovers and how the player b
 
 - In portrait the video stays pinned above a scrolling title, channel row, statistics and the first page of recommendations. Tapping the title shows the description, the full view count and the date. Subscription controls live on the channel page, not here.
 - Selecting a recommendation starts that video. A video stops at the end; the next recommendation does not start on its own.
-- Swipe down on the picture, tap its down arrow or press Back to minimize. A short flick is enough. Tapping the channel opens its page with the mini-player visible. Tap the mini-player or swipe up to expand. The mini-player has play/pause, **×** to close and a progress line.
+- Swipe down on the picture, tap its down arrow or press Back to minimize. A short flick is enough. Tapping the channel opens its page with the mini-player visible. Tap the mini-player or swipe up to expand. The mini-player has play/pause, next, **×** to close and a progress line.
+- **Next** plays the first recommendation that was not played since the player opened, or simply the first one when all were. It is a tap, not autoplay. Until recommendations load, and when there are none, it does nothing: the app dims it, the notification and the lock screen show it as usual. No button disappears while a video loads, so the others never shift. Scheduled streams are skipped.
+- **Previous** starts the video over. Within the first 3 seconds, and always on a live broadcast, it opens the video played before. Closing the player forgets that history. The full player, the notification, the lock screen and headsets follow the same rules. The mini-player has no previous button, to leave room for the title.
 - Below the channel row, the tabs **Recommended** and **Comments** (with YouTube's count) switch the list underneath. The title and channel stay. A list scrolled past them starts at the tabs. Both tabs appear at once, like the Recommended header always did; the count and the first page arrive with the recommendations after the first frame, with a spinner until then. When comments are off, the tab shows YouTube's message. Live broadcasts, known from the opened row or the extraction, have no Comments tab.
 - While extraction runs, the page shows the row the video was opened from, with its thumbnail behind a spinner. Shared links and failures use a fullscreen status screen with **Retry** and **Back**.
 
@@ -50,7 +52,7 @@ Scheduled streams and premieres cannot play. Opening one shows "This stream hasn
 
 ## Components
 
-- [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) is an in-process MediaSessionService. It owns ExoPlayer and one MediaSession. A replacement player attaches to the same session. It stays in the foreground during playback.
+- [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) is an in-process MediaSessionService. It owns ExoPlayer and one MediaSession. A replacement player attaches to the same session. It stays in the foreground during playback. Each video has its own ExoPlayer without a playlist, so the session wraps it in `SessionPlayer`, which sends next and previous to the controller.
 - [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) in `:core` owns extraction, timeouts, recovery, the stall watchdog, quality and audio changes. It drives the player through the narrow PlayerHandle interface, so JVM tests cover the rules with a fake player. Keep new playback rules here, not in the service.
 - [OrderedPlaybackResolver](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackResolver.kt) tries profiles in order. [YouTubeExtractor](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeExtractor.kt) adapts InnerTubeX for one profile at a time. Android and the Linux diagnostic share both.
 - [MediaPlayer](../app/src/main/kotlin/io/github/artogai/graypipe/MediaPlayer.kt) turns a source into Media3 inputs: merged separate tracks, a combined file or HLS. [RangeDataSource](../app/src/main/kotlin/io/github/artogai/graypipe/RangeDataSource.kt) reads files of known length in ranges of up to 1 MiB. Unknown lengths use the default HTTP reader.
@@ -107,13 +109,15 @@ Budgets: the first resolve has 35 seconds once connectivity is available. Refres
 
 One access failure moves that profile to the end for ten minutes: at once for Direct, after its refresh for other profiles. The order is fixed during one video. History lives in memory. One missing video, outage or decoder error cannot demote a profile.
 
-The watch page keeps the last source while the player is replaced. Only the video area shows recovery. The service detaches the view before releasing Media3. Metadata waits 250 ms after the first frame so an immediate access failure does not start extra lookups.
+The watch page keeps the last source while the player is replaced. Only the video area shows recovery. The service detaches the view before releasing Media3. Metadata waits 250 ms after the first frame, or after audio starts when the app is hidden, so an immediate access failure does not start extra lookups.
 
 Evidence: in a day of phone logs (December 2026), 15 of 75 videos got Direct 403, mostly on the audio stream at the start or at the second megabyte, some later in long videos. A refreshed Direct link failed again in 14 of 16 cases, and VisionOS HLS played every one. So Direct no longer refreshes on 403, and one failure demotes it. HLS starts about 2 s slower, which costs less than two restarts per video.
 
 ## Background playback
 
 While no activity is visible, the service disables the video track, so only audio downloads and decodes, as NewPipe and Grayjay do. Media3 keeps the audio stream and resumes video from the current position on return.
+
+**Pitfall:** a video opened while the app is hidden never renders a first frame. Do not wait for one to load what the lock screen needs, such as the next video.
 
 **Pitfall:** HLS and SABR keep video. HLS downloads video even with the track disabled (ExoPlayer issue 9282, noted by NewPipe), and re-enabling it restarted the variant and briefly paused audio. SABR would start a new session.
 
@@ -139,7 +143,7 @@ Auto prefers heights up to the setting (1080p by default). The menu also lists i
 
 ## Details after the first frame
 
-Startup makes no extra requests. After the first rendered frame:
+Startup makes no extra requests. After the first rendered frame, or once audio plays while the app is hidden:
 
 - One YouTube `next` request supplies [WatchInfo](../core/src/main/kotlin/io/github/artogai/graypipe/core/Chapter.kt): chapters, channel, statistics, description and the first page of related videos. Read only the secondary watch column. Ignore ads, duplicates and the current video. Author chapters win over automatic ones.
 - [PlayerDetailsCache](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/PlayerDetails.kt) shares one VisionOS player lookup between the audio menu, the subtitle menu and the preview, including concurrent callers. InnerTubeX returns only selected streams at startup, so this lookup is separate. An entry lives up to 30 minutes or until audio URLs expire. A failure is reused for five seconds only. A failed caption download invalidates the entry. VisionOS HLS fills the cache from its own player response.

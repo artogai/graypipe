@@ -33,7 +33,7 @@ import kotlinx.coroutines.delay
 @UnstableApi
 @Composable
 internal fun WatchScreen(
-    playback: PlaybackController, comments: CommentProvider, mini: Boolean, opened: OpenedRow?, browser: @Composable () -> Unit,
+    playback: PlaybackController, comments: CommentProvider, mini: Boolean, browser: @Composable () -> Unit,
     play: (VideoId) -> Unit, visit: (Channel) -> Unit, minimize: () -> Unit, expand: () -> Unit, close: () -> Unit,
     controls: (PlayerView, ExoPlayer) -> PlayerControls,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -42,7 +42,10 @@ internal fun WatchScreen(
     val player = state.player.exo
     val source = state.page
     // While no player exists, at the start or during recovery, show the row the video was opened from.
-    val poster = opened?.takeIf { it.video.id == id && state.failure == null }
+    val opened = remember(state.row) {
+        state.row?.let { row -> OpenedRow.last?.takeIf { it.video == row } ?: OpenedRow(row, disk = false) }
+    }
+    val poster = opened?.takeIf { state.failure == null }
     val page = source != null || poster != null
     val title = source?.title ?: poster?.video?.title
     val author = source?.author ?: poster?.video?.let { it.author ?: it.channel?.title }
@@ -87,7 +90,7 @@ internal fun WatchScreen(
                     }
                 }
             }
-            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height,
+            PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.next != null,
                 viewport, mini || moving, poster, controls, close, playback::retry)
             // The opaque bar covers the video at the top of the lowered page instead of dimming it.
             if (mini || moving) Box(Modifier.fillMaxSize().then(bar)) {
@@ -96,7 +99,8 @@ internal fun WatchScreen(
                     .background(Color(0xff242428)))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((motion.progress - .8f) / .2f).coerceIn(0f, 1f) }) {
                     MiniBar(player, poster?.video?.image, poster?.disk == true, title, author,
-                        loading = player == null && state.failure == null, expand, close)
+                        loading = player == null && state.failure == null,
+                        next = playback::next.takeIf { state.next != null }, expand, close)
                 }
             }
         }
@@ -215,9 +219,11 @@ private fun WatchDetails(
 @Composable
 private fun MiniBar(
     player: Player?, image: String?, disk: Boolean, title: String?, author: String?, loading: Boolean,
-    expand: () -> Unit, close: () -> Unit,
+    next: (() -> Unit)?, expand: () -> Unit, close: () -> Unit,
 ) {
-    var playing by remember(player) { mutableStateOf(false) }
+    var playing by remember(player) {
+        mutableStateOf(player != null && player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -244,14 +250,18 @@ private fun MiniBar(
                 author?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = Color.LightGray) }
             }
-            if (player != null) IconButton(onClick = {
-                if (playing) player.pause() else {
+            // Keep the button while the next video loads, or the title jumps.
+            IconButton(enabled = player != null, onClick = {
+                if (player == null) Unit else if (playing) player.pause() else {
                     if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                     player.play()
                 }
             }) {
-                Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    stringResource(if (playing) R.string.pause else R.string.play_video), Modifier.size(26.dp))
+                Icon(painterResource(if (playing || loading) R.drawable.ic_pause else R.drawable.ic_play),
+                    stringResource(if (playing || loading) R.string.pause else R.string.play_video), Modifier.size(26.dp))
+            }
+            IconButton(onClick = { next?.invoke() }, enabled = next != null) {
+                Icon(painterResource(R.drawable.ic_next), stringResource(R.string.next_video), Modifier.size(26.dp))
             }
             Action(R.drawable.ic_clear, R.string.close_video, close)
         }

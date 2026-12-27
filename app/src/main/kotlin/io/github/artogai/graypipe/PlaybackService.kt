@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -14,6 +15,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import io.github.artogai.graypipe.core.*
 import io.github.artogai.graypipe.youtube.YouTubeExtractor
 import kotlinx.coroutines.*
@@ -115,8 +118,8 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    internal fun select(id: VideoId?, origin: String) {
-        playback.select(id, origin)
+    internal fun select(id: VideoId?, origin: String, row: SearchVideo? = null) {
+        playback.select(id, origin, row)
         if (id == null) {
             closeSession()
             stopSelf()
@@ -163,7 +166,32 @@ class PlaybackService : MediaSessionService() {
         retired = null
     }
 
-    private fun attach(player: ExoPlayer) {
+    /**
+     * The player that the notification, the lock screen and headsets control. Each video has its own
+     * ExoPlayer without a playlist, so next and previous go to [PlaybackController].
+     */
+    private inner class SessionPlayer(exo: ExoPlayer) : ForwardingSimpleBasePlayer(exo) {
+        override fun getState(): State {
+            val state = super.getState()
+            return state.buildUpon().setAvailableCommands(state.availableCommands.buildUpon()
+                // Always offered, even before they can do anything. A button that comes and goes with
+                // every video shifts the others in the notification.
+                .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS)
+                .build()).build()
+        }
+
+        override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+            when (seekCommand) {
+                Player.COMMAND_SEEK_TO_NEXT -> playback.next()
+                Player.COMMAND_SEEK_TO_PREVIOUS -> playback.previous()
+                else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+            }
+            return Futures.immediateVoidFuture()
+        }
+    }
+
+    private fun attach(exo: ExoPlayer) {
+        val player = SessionPlayer(exo)
         val active = session
         if (active == null) {
             session = MediaSession.Builder(this, player).setSessionActivity(openPlayer(this)).build().also { addSession(it) }
@@ -236,6 +264,8 @@ class PlaybackService : MediaSessionService() {
             exo.prepare()
             if (!visible) applyVisibility(exo)
         }
+
+        override fun restart() = exo.seekToDefaultPosition()
 
         override fun release() {
             if (released) return
