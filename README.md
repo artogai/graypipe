@@ -16,7 +16,7 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 - **Search** videos and channels, with suggestions and All / Videos / Channels filters. No search history is kept.
 - **Channels** with Videos, Live, Shorts and Playlists tabs. An open playlist plays in order.
 - **Comments** with replies, in a tab next to recommendations. Timestamps in comments and descriptions seek the video.
-- **Links**: paste or share a YouTube video, Shorts, live or playlist link to open it.
+- **Links**: paste or share a YouTube video, Shorts, live, playlist or channel link to open it.
 - **Player**: next and previous video, quality and speed menus, subtitles, alternate audio tracks, chapters, thumbnail preview while scrubbing, double-tap seek, hold for 2×, brightness and volume swipes in fullscreen.
 - **Background audio** with the screen off, media notification and headset controls, including next and previous. While the app is hidden, regular videos download only audio.
 - **Live broadcasts** with rewind and a jump back to live.
@@ -40,7 +40,7 @@ See the [backlog](docs/backlog.md) for details.
 
 ## Install
 
-Download the APK from [Releases](https://github.com/artogai/graypipe/releases) and install it on Android 8 or later. A newer release installs over an older one and keeps your data. Export your subscriptions before uninstalling or clearing app data.
+Download the APK from [Releases](https://github.com/artogai/graypipe/releases) and install it on Android 8 or later. It needs a 64-bit ARM processor, as almost every current phone has. A newer release installs over an older one and keeps your data. Export your subscriptions before uninstalling or clearing app data.
 
 To build from source, use JDK 25 and the Android SDK. A local build is signed with the release key only if you have it; otherwise it uses the debug key and cannot update a release. See [development](docs/development.md) for building, tests and diagnostics.
 

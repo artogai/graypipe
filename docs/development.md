@@ -18,7 +18,7 @@ The app supports Android 8 (API 26) and later.
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-- **Release** is the one for daily use. R8 removes unused code but keeps names (`-dontobfuscate`), so stack traces stay readable.
+- **Release** is the one for daily use. R8 removes unused code but keeps names (`-dontobfuscate`), so stack traces stay readable. It holds native code for `arm64-v8a` only, so it does not install on an x86 emulator or a 32-bit phone. Debug and UI test builds keep every processor type.
 - Release builds are signed with the release key, kept outside the repository. Gradle reads a properties file named by `GRAYPIPE_SIGNING`, by default `~/.config/graypipe/release.properties`, with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, a local release falls back to the debug key; such a build cannot update an installed release.
 - Keep a backup of the key and its password outside the machine. Updates need the same key, and Android refuses an update signed by another one: switching keys means uninstalling, which drops subscriptions unless they were exported.
 - Debug builds install as a separate app, `io.github.artogai.graypipe.debug` named "GrayPipe debug", with their own data. Use them for checks on a phone that runs the release.

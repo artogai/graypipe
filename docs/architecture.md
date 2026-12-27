@@ -108,6 +108,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - System bars stay hidden in fullscreen, because the controls have a back arrow.
 
 **Engineering**
+- The release holds native code for `arm64-v8a` only and library texts in English only. Bundled SQLite takes over 1 MB per processor type, so this cut the APK from 8.8 to 4.7 MB (December 2026). Older 32-bit phones cannot install it. SQLite stays bundled: the version in Android differs between phones.
 - Diagnostics stay in release builds, logcat included.
 - Logs leave the phone only through **Export logs** in Settings, to a place the viewer picks. No silent copy in a shared folder. They hold no video or channel IDs, so a log cannot name the video that failed.
 - Job labels use the coroutine context instead of a logging library. SLF4J would need its own setup for the same few lines, and OpenTelemetry is built to send data to a server.

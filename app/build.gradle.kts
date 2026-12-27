@@ -49,6 +49,8 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Bundled SQLite is over 1 MB per processor type. The other builds keep all of them for the emulator.
+            ndk { abiFilters += "arm64-v8a" }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Without the release key, a local build falls back to the debug key and cannot update a released install.
             signingConfig = signingConfigs.getByName(if (signing.isEmpty) "debug" else "release")
@@ -68,6 +70,8 @@ android {
     buildFeatures {
         compose = true
     }
+    // The app is in English. Libraries bring their texts in about 80 languages.
+    androidResources { localeFilters += "en" }
 }
 
 composeCompiler {
