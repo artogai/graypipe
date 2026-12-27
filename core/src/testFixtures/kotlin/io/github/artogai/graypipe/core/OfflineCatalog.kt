@@ -87,7 +87,8 @@ class OfflineCatalog(
                 comment("a", "@pilot", stamp, listOf(CommentLink(stamp.indexOf("0:05"), stamp.indexOf("0:05") + 4,
                     CommentTarget.Watch(video, 5)))).copy(replies = "2 replies", repliesFrom = "replies:$id:0", pinned = true),
                 comment("b", "@navigator", "Clear skies"),
-            ), "comments:$id:1")
+                // The first page is longer than a screen, as on YouTube, so a wrong scroll position shows.
+            ) + (1..12).map { comment("d$it", "@crew", "Crew note $it") }, "comments:$id:1")
             "comments:1" -> CommentPage(listOf(comment("c", "@engineer", "Second page comment")), null)
             "replies:0" -> CommentPage(listOf(comment("a.1", "@tower", "First reply")), "replies:$id:1")
             else -> CommentPage(listOf(comment("a.2", "@ground", "Second reply")), null)

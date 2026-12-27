@@ -3,6 +3,7 @@ package io.github.artogai.graypipe
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -13,7 +14,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.activity.compose.BackHandler
@@ -59,12 +62,14 @@ internal fun WatchScreen(
     LaunchedEffect(motion, mini, motion.dragging, motion.releaseCount) {
         if (!motion.dragging) motion.settle(mini)
     }
-    val scroll = key(id) { rememberLazyListState() }
     var expanded by rememberSaveable(id.value) { mutableStateOf(false) }
-    var commentsTab by rememberSaveable(id.value) { mutableStateOf(false) }
     val first = state.watchInfo?.comments?.first
     val panel = remember(id, first) { first?.let(::CommentsPanel) }
     val live = (source as? Extraction.Hls)?.live == true || poster?.video?.live == true
+    // Kept here, because the page leaves the composition while minimized.
+    val scroll = key(id) {
+        WatchScroll(rememberLazyListState(), rememberPagerState { if (live) 1 else 2 }, rememberLazyListState(), rememberLazyListState())
+    }
     // Transient system bars must not resize the playback surface in fullscreen.
     val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
     val drag = with(motion) {
@@ -86,7 +91,7 @@ internal fun WatchScreen(
                         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9))
                         WatchDetails(id, title, author, poster?.video?.channel, state.watchInfo, state.infoLoaded, scroll,
                             expanded, { expanded = !expanded }, play, visit,
-                            WatchComments(!live, commentsTab, { commentsTab = it }, panel, comments) { player?.seekTo(it) })
+                            WatchComments(!live, panel, comments) { player?.seekTo(it) })
                     }
                 }
             }
@@ -107,33 +112,47 @@ internal fun WatchScreen(
     }
 }
 
+/** The page scrolls until the tabs reach the top. Below them, each tab has its own list. */
+internal class WatchScroll(
+    val page: LazyListState, val tabs: PagerState, val related: LazyListState, val comments: LazyListState,
+) {
+    // Scrolling up a list first moves the title away. Scrolling back reaches it after the list's own top.
+    val titleFirst = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+            if (available.y < 0) Offset(0f, -page.dispatchRawDelta(-available.y)) else Offset.Zero
+    }
+}
+
 internal class WatchComments(
     /** False for live broadcasts, which have chat instead of comments. */
     val available: Boolean,
-    val selected: Boolean, val select: (Boolean) -> Unit, val panel: CommentsPanel?, val api: CommentProvider,
+    val panel: CommentsPanel?, val api: CommentProvider,
     val seek: (Long) -> Unit,
 )
 
 @Composable
 private fun WatchDetails(
-    id: VideoId, title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: LazyListState,
+    id: VideoId, title: String?, author: String?, channel: Channel?, info: WatchInfo?, loaded: Boolean, scroll: WatchScroll,
     expanded: Boolean, toggle: () -> Unit, play: (VideoId) -> Unit, visit: (Channel) -> Unit, talk: WatchComments,
 ) {
     val entry = info?.comments
-    val showComments = talk.selected && talk.available
+    val pager = scroll.tabs
+    val showComments = talk.available && pager.currentPage == 1
+    // The pager composes the next page during a drag. Only the page it settles on may send requests.
+    val settled = talk.available && pager.settledPage == 1
     val panel = talk.panel
     val list = panel?.shown
     val scope = rememberCoroutineScope()
-    val endVisible by remember(scroll) {
-        derivedStateOf { scroll.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
+    val endVisible by remember(scroll.comments) {
+        derivedStateOf { scroll.comments.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 4 } }
     }
-    LaunchedEffect(showComments, list, list?.comments, list?.problem, endVisible) {
-        if (showComments && list != null && list.more && endVisible && list.problem == null) list.request(talk.api)
+    LaunchedEffect(settled, list, list?.comments, list?.problem, endVisible) {
+        if (settled && list != null && list.more && endVisible && list.problem == null) list.request(talk.api)
     }
     fun closeThread() {
         val panel = panel ?: return
         panel.thread = null
-        scope.launch { scroll.scrollToItem(panel.returnTo.first, panel.returnTo.second) }
+        scope.launch { scroll.comments.scrollToItem(panel.returnTo.first, panel.returnTo.second) }
     }
     BackHandler(showComments && panel?.thread != null, ::closeThread)
     val uri = LocalUriHandler.current
@@ -152,7 +171,7 @@ private fun WatchDetails(
     val upcoming = LocalSettings.current.upcoming
     val related = info?.related.orEmpty().filter { upcoming || !it.upcoming }
     VideoListWidth(true) { width ->
-        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = scroll.page) {
             item {
                 Column(Modifier.padding(horizontal = 14.dp)) {
                     Row(Modifier.fillMaxWidth().clickable(onClick = toggle).heightIn(min = 44.dp)
@@ -189,27 +208,34 @@ private fun WatchDetails(
                     HorizontalDivider(Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .12f))
                 }
             }
-            // Switching keeps the title and channel; a list scrolled past them starts at the tabs.
             item(key = "tabs") {
-                WatchTabs(talk.available, entry?.count, showComments) { comments ->
-                    talk.select(comments)
-                    if (scroll.firstVisibleItemIndex > 1) scope.launch { scroll.scrollToItem(1) }
-                }
-            }
-            if (showComments) commentItems(entry, loaded, panel, follow, open = { comment ->
-                comment.repliesFrom?.let { cursor ->
-                    panel?.returnTo = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
-                    panel?.let { it.thread = comment to it.replies(cursor) }
-                    scope.launch { scroll.scrollToItem(1) }
-                }
-            }, close = ::closeThread)
-            else items(related, key = { it.key }) { video ->
-                VideoRow(video, width, { play(video.id) }, visit)
-            }
-            if (!showComments && related.isEmpty()) item {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    if (!loaded) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(R.string.no_recommendations), color = Color.LightGray)
+                Column(Modifier.fillParentMaxHeight()) {
+                    WatchTabs(talk.available, entry?.count, showComments) { comments ->
+                        scope.launch { pager.animateScrollToPage(if (comments) 1 else 0) }
+                    }
+                    HorizontalPager(pager, Modifier.weight(1f).nestedScroll(scroll.titleFirst),
+                        verticalAlignment = Alignment.Top) { index ->
+                        val end = PaddingValues(bottom = 12.dp)
+                        if (index == 1) LazyColumn(Modifier.fillMaxSize(), scroll.comments, end) {
+                            commentItems(entry, loaded, panel, follow, open = { comment ->
+                                comment.repliesFrom?.let { cursor ->
+                                    panel?.returnTo = scroll.comments.firstVisibleItemIndex to scroll.comments.firstVisibleItemScrollOffset
+                                    panel?.let { it.thread = comment to it.replies(cursor) }
+                                    scope.launch { scroll.comments.scrollToItem(0) }
+                                }
+                            }, close = ::closeThread)
+                        } else LazyColumn(Modifier.fillMaxSize(), scroll.related, end) {
+                            items(related, key = { it.key }) { video ->
+                                VideoRow(video, width, { play(video.id) }, visit)
+                            }
+                            if (related.isEmpty()) item {
+                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                    if (!loaded) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                    else Text(stringResource(R.string.no_recommendations), color = Color.LightGray)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

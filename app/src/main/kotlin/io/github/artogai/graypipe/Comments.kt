@@ -1,5 +1,9 @@
 package io.github.artogai.graypipe
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -58,20 +62,26 @@ internal class CommentsPanel(first: String) {
     val shown get() = thread?.second ?: top
 }
 
-/** Recommended and Comments switch the list below the title and channel. */
+/** Recommended and Comments switch the list below the title and channel. The line slides as on channel tabs. */
 @Composable
 internal fun WatchTabs(available: Boolean, count: String?, comments: Boolean, select: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        WatchTab(stringResource(R.string.recommended), null, !comments) { select(false) }
-        if (available) WatchTab(stringResource(R.string.comments), count, comments) { select(true) }
+    val line = MaterialTheme.colorScheme.onSurface
+    val place by animateFloatAsState(if (comments) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec())
+    // Left edge and width of each tab. Only the choice is animated, so a late count does not move the line.
+    val tabs = remember { mutableStateListOf(Offset.Zero, Offset.Zero) }
+    fun Modifier.measured(index: Int) = onPlaced { tabs[index] = Offset(it.positionInParent().x, it.size.width.toFloat()) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).drawBehind {
+        val (left, width) = lerp(tabs[0], tabs[1], place)
+        drawRect(line, Offset(left, size.height - 2.dp.toPx()), Size(width, 2.dp.toPx()))
+    }) {
+        WatchTab(stringResource(R.string.recommended), null, !comments, Modifier.measured(0)) { select(false) }
+        if (available) WatchTab(stringResource(R.string.comments), count, comments, Modifier.measured(1)) { select(true) }
     }
 }
 
 @Composable
-private fun WatchTab(label: String, count: String?, selected: Boolean, click: () -> Unit) {
-    val line = MaterialTheme.colorScheme.onSurface
-    Row(Modifier.heightIn(min = 48.dp).clickable(onClick = click)
-        .drawBehind { if (selected) drawRect(line, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+private fun WatchTab(label: String, count: String?, selected: Boolean, modifier: Modifier, click: () -> Unit) {
+    Row(modifier.heightIn(min = 48.dp).clickable(onClick = click)
         .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = if (selected) Color.White else Color.LightGray, style = MaterialTheme.typography.titleSmall)
         if (count != null) Text(count, Modifier.padding(start = 6.dp), color = Color.LightGray,
@@ -108,7 +118,9 @@ internal fun LazyListScope.commentItems(
     items(list.comments, key = { "comment:" + it.id }) { comment ->
         CommentRow(comment, full = false, follow = follow, replies = if (thread == null) open else null)
     }
-    item(key = "comments-end") {
+    // The list keeps its place by the key of the first visible row. With one key for both, the spinner of an empty
+    // list would hold that place when the comments arrive above it, and the list would open at its end.
+    item(key = if (list.comments.isEmpty()) "comments-empty" else "comments-end") {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             val problem = list.problem
             when {

@@ -266,10 +266,34 @@ class PlayerUiTest {
         visible("Second reply")
         back()
         visible("Clear skies")
+        // Start inside the list, above the system buttons.
+        repeat(3) { ui.onRoot().performTouchInput { swipeUp(height * .85f, height * .45f) }; ui.waitForIdle() }
         visible("Second page comment")
         visible("Recommended").performClick()
         playVideo("Orbit lesson 2")
         playing("Orbit lesson 2")
+    }
+
+    @Test fun swipeSwitchesBetweenRecommendedAndComments() {
+        open()
+        visible("Orbit lesson 2").performTouchInput { swipeLeft() }
+        visible("2 replies").performClick()
+        visible("First reply").performTouchInput { swipeRight() }
+        visible("Orbit lesson 2")
+        assertFalse(ui.onNodeWithText("First reply").isDisplayed())
+        // An open thread waits on its tab, and the title above the tabs never moves.
+        visible("Orbit lesson 1")
+        ui.onNodeWithText("Orbit lesson 2").performTouchInput { swipeLeft() }
+        visible("First reply")
+        back()
+        // Another video starts at the top of its comments.
+        visible("Clear skies").performTouchInput { swipeUp(startY = centerY, endY = centerY - 1500) }
+        ui.waitUntil(10_000) { !ui.onNodeWithText("2 replies").isDisplayed() }
+        ui.onRoot().performTouchInput { swipeRight() }
+        playVideo("Orbit lesson 3")
+        playing("Orbit lesson 3")
+        visible("Orbit lesson 2").performTouchInput { swipeLeft() }
+        visible("2 replies")
     }
 
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
