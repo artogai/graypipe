@@ -1,6 +1,5 @@
 package io.github.artogai.graypipe.core
 
-import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -111,7 +110,6 @@ class SubscriptionRefresh(
     private val source: ChannelSource,
     private val clock: () -> Long = System::currentTimeMillis,
     private val parallelism: Int = 3,
-    private val waitBetweenBatches: suspend (Long) -> Unit = { delay(it) },
     private val log: (LogLevel, String) -> Unit = { level, line -> Diagnostics.log(level, "feed", line) },
 ) {
     private val gate = Mutex()
@@ -150,46 +148,43 @@ class SubscriptionRefresh(
             val lock = Mutex()
             var consecutive = 0
             var stop: SearchFailure? = null
-            for ((index, batch) in pending.withIndex().chunked(50).withIndex()) {
-                if (index > 0) waitBetweenBatches(Random.nextLong(6000L, 12001L))
-                val queue = batch.iterator()
-                coroutineScope {
-                    repeat(parallelism.coerceIn(1, 3).coerceAtMost(batch.size)) {
-                        launch {
-                            while (isActive) {
-                                val (number, sub) = lock.withLock {
-                                    if (stop != null || !queue.hasNext() || source.rateLimitUntil() > initialLimit) null
-                                    else queue.next()
-                                } ?: break
-                                // The number identifies the channel within this pass only.
-                                val outcome = withContext(LogLabel("$job ch=${number + 1}")) {
-                                    checkChannel(sub, seeds[sub.channel.id].orEmpty())
-                                }
-                                val failure = outcome as? SearchFailure
-                                lock.withLock {
-                                    pass.add(outcome)
-                                    val p = checkNotNull(progress.value)
-                                    progress.value = p.copy(done = p.done + 1,
-                                        errors = p.errors + if (failure == null) 0 else 1)
-                                    consecutive = if (failure == null) 0 else consecutive + 1
-                                    if (failure != null && (failure.problem == SearchProblem.RATE_LIMIT || consecutive >= 6)) {
-                                        stop = failure
-                                        if (source.rateLimitUntil() <= initialLimit) retryAfter = clock() + MINUTE
-                                    }
+            val queue = pending.withIndex().iterator()
+            coroutineScope {
+                repeat(parallelism.coerceIn(1, 3).coerceAtMost(pending.size)) {
+                    launch {
+                        while (isActive) {
+                            val (number, sub) = lock.withLock {
+                                if (stop != null || !queue.hasNext() || source.rateLimitUntil() > initialLimit) null
+                                else queue.next()
+                            } ?: break
+                            // The number identifies the channel within this pass only.
+                            val outcome = withContext(LogLabel("$job ch=${number + 1}")) {
+                                checkChannel(sub, seeds[sub.channel.id].orEmpty())
+                            }
+                            val failure = outcome as? SearchFailure
+                            lock.withLock {
+                                pass.add(outcome)
+                                val p = checkNotNull(progress.value)
+                                progress.value = p.copy(done = p.done + 1,
+                                    errors = p.errors + if (failure == null) 0 else 1)
+                                consecutive = if (failure == null) 0 else consecutive + 1
+                                if (failure != null && (failure.problem == SearchProblem.RATE_LIMIT || consecutive >= 6)) {
+                                    stop = failure
+                                    if (source.rateLimitUntil() <= initialLimit) retryAfter = clock() + MINUTE
                                 }
                             }
                         }
                     }
                 }
-                // Let in-flight responses reach storage before ending the pass.
-                if (source.rateLimitUntil() > initialLimit) {
-                    pass.stop = "RATE_LIMIT"
-                    throw SearchFailure(SearchProblem.RATE_LIMIT)
-                }
-                stop?.let {
-                    pass.stop = if (it.problem == SearchProblem.RATE_LIMIT) "RATE_LIMIT" else "FAILURES"
-                    throw it
-                }
+            }
+            // Let in-flight responses reach storage before ending the pass.
+            if (source.rateLimitUntil() > initialLimit) {
+                pass.stop = "RATE_LIMIT"
+                throw SearchFailure(SearchProblem.RATE_LIMIT)
+            }
+            stop?.let {
+                pass.stop = if (it.problem == SearchProblem.RATE_LIMIT) "RATE_LIMIT" else "FAILURES"
+                throw it
             }
         } catch (e: CancellationException) {
             summary?.stop = "CANCELLED"

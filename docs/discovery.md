@@ -41,7 +41,7 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 
 - Automatic runs check at most 100 due channels. A pull checks every eligible channel. Following or importing checks only the new channels, without the cap. Gestures during a run are ignored; an existing pass may finish while a video plays.
 - Order: new channels and checks overdue by a day first, then shorter intervals.
-- Up to three workers check batches of 50 channels with a random 6–12 second pause between batches. One channel can take several requests.
+- Up to three workers check the channels. One channel can take several requests. Only tab calls are held back, see [below](#atom-feeds-and-channel-tabs).
 - Six consecutive failures stop scheduling for a minute. Single errors keep the cached feed without a toast and back off per channel, even for manual checks.
 - On HTTP 429: stop scheduling, let in-flight responses finish and save them, including confirmed Atom data when browse is blocked. Rate limits do not count as channel failures.
 
@@ -64,11 +64,12 @@ Scheduled streams and premieres are hidden everywhere by default. With **Show up
 3. An entry found on a tab and not marked as upcoming enters the feed. From the Live tab the feed takes the title, the duration and the live state. Time and views stay from Atom, because the tab has a rounded age and a "Streamed" prefix. Later Atom reads update views but never the title. Atom has exact views and the tabs rounded ones, so the feed shows all of them rounded down, as YouTube does ([shortViews](../core/src/main/kotlin/io/github/artogai/graypipe/core/Subscriptions.kt)).
 4. An entry that is upcoming or on neither tab stays out, and an unconfirmed copy saved earlier is removed.
 
-- The Videos tab is also loaded on the initial sync, when Atom fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Tab calls are spaced 1.5–3 seconds apart across workers; Atom is not spaced. A suitable open channel page can replace the initial Videos tab request.
+- The Videos tab is also loaded on the initial sync, when Atom fails, and for reconciliation every six to eight days, spread by channel ID so an import does not browse all at once. Tab calls start 0.5–1 second apart across workers, with a pause of 6–12 seconds after every 50 of them. Atom is not held back: it is a small static file. A suitable open channel page can replace the initial Videos tab request.
 - While an announcement waits, each check of its channel loads both tabs. There is no cache for this: the check interval already limits it. The `liveTab=` count in the [pass log](development.md#logs) shows the cost.
 - When a tab fails, confirmed videos are saved, unconfirmed entries wait and the channel is retried with the failure backoff.
 - Atom lists explicit Shorts links, which are skipped. Entries past the feed retention are ignored.
 - **Pitfall:** Atom lists scheduled streams, premieres and finished streams like any upload, with the same fields. Views do not identify an announcement: visitors of its waiting page count, so it can have one or two. The Videos tab omits streams, including finished ones.
+- **Pitfall:** on many days Atom answers 503 for most channels from about 03:00 to 08:00 UTC (seen December 2026). It is not a rate limit: some channels always work, others fail even on a single request, and no 429 came with it. Every such channel then loads its Videos tab, so a pass takes much longer.
 - **Pitfall:** Atom feed headers now omit the `UC` prefix of the channel ID. Matching must tolerate it, or every feed is rejected and all channels fall back to the Videos tab with estimated dates.
 - Browse-only dates are estimated from English relative ages.
 - The feed is a rolling window of discovered uploads. It does not backfill old pages or reliably detect current broadcasts.

@@ -64,7 +64,7 @@ class StorageTest {
                 time += 2000L
                 if (++calls == 3) { entered.complete(Unit); awaitCancellation() }
                 ChannelUpdate(sub.channel, emptyList(), false)
-            }, { time }, parallelism = 1, waitBetweenBatches = {})
+            }, { time }, parallelism = 1)
             val job = launch { sync.refresh() }
             withTimeout(10000) { entered.await() }
             repeat(10) { sync.refresh(manual = true) }
@@ -171,18 +171,15 @@ class StorageTest {
             val channels = (1..200).map { Channel("id$it", "Name $it") }
             store.follow(channels)
             val calls = mutableListOf<String>()
-            val pauses = mutableListOf<Long>()
             var time = now
             val sync = SubscriptionRefresh(store, { sub, _, _ ->
                 calls.add(sub.channel.id)
                 ChannelUpdate(sub.channel, emptyList(), false)
-            }, { time }, waitBetweenBatches = { pauses.add(it) })
+            }, { time })
             sync.refresh()
             assertEquals(100, calls.size)
-            assertEquals(1, pauses.size)
             sync.refresh()
             assertEquals(200, calls.distinct().size)
-            assertEquals(2, pauses.size)
             val intervals = listOf(15L, 30L, 60L, 240L, 720L, 1440L)
             store.channels.first().forEachIndexed { index, sub ->
                 store.save(sub.copy(next = now + intervals[index % 6] * MINUTE), null)
@@ -197,16 +194,11 @@ class StorageTest {
             val imported = (1..200).map { Channel("new$it", "New $it") }
             store.follow(imported)
             calls.clear()
-            pauses.clear()
             sync.refresh(seeds = imported.associate { it.id to emptyList() })
             assertEquals(imported.map { it.id }.toSet(), calls.toSet())
-            assertEquals(3, pauses.size)
-            assertTrue(pauses.all { it in 6000L..12000L })
             calls.clear()
-            pauses.clear()
             sync.refresh(true)
             assertEquals(200, calls.distinct().size)
-            assertEquals(3, pauses.size)
         } finally { db.close() }
     }
 

@@ -1,5 +1,6 @@
 package io.github.artogai.graypipe.youtube
 
+import kotlin.random.Random
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.YouTubeLocale
@@ -43,11 +44,13 @@ internal class YouTubeFeed(
     // Atom feeds are static files. Browse is the API, so space its calls even across parallel checks.
     private val browseGate = kotlinx.coroutines.sync.Mutex()
     private var nextBrowse = 0L
+    private var browses = 0
 
     private suspend fun paceBrowse() = browseGate.withLock {
         val wait = nextBrowse - clock()
         if (wait > 0) pause(wait)
-        nextBrowse = clock() + kotlin.random.Random.nextLong(1500, 3001)
+        // NewPipe takes the same long pause after 50 channels, with no spacing between them.
+        nextBrowse = clock() + if (++browses % 50 == 0) Random.nextLong(6000, 12001) else Random.nextLong(500, 1001)
     }
     override fun rateLimitUntil() = policy.rateLimitUntil()
     fun close() = web.close()

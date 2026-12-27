@@ -227,7 +227,11 @@ class SubscriptionTest {
             source.load(Subscription(channel, 1), emptyList(), confirmed)
             assertEquals(2, routes.count { it == "/youtubei/v1/browse" })
             assertEquals(1, waits.size)
-            assertTrue(waits.all { it in 1500L..3000L }, "$waits")
+            // Only tab calls count, across channels and passes. Atom is never held back.
+            repeat(50) { source.load(Subscription(channel, 1), emptyList(), confirmed) }
+            assertEquals(52, routes.count { it == "/youtubei/v1/browse" })
+            assertEquals(listOf(49), waits.indices.filter { waits[it] in 6000L..12000L }, "A long pause after 50 calls: $waits")
+            assertTrue(waits.filterIndexed { i, _ -> i != 49 }.all { it in 500L..1000L }, "$waits")
         } finally {
             source.close()
             client.close()
