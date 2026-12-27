@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             watching && row -> "recommended"
             watching -> "comment"
             !row -> "link"
+            browser.playlist != null -> "playlist"
             browser.channel != null -> "channel"
             browser.searching -> "search"
             else -> "feed"

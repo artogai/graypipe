@@ -42,6 +42,7 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
         if (page == null && problem == null) Diagnostics.info("page", "$job open " + when (val feed = data.feed) {
             is Feed.Query -> "search filter=${feed.filter.name.lowercase()}"
             is Feed.Uploads -> "channel tab=${feed.tab?.name?.lowercase() ?: "first"}"
+            is Feed.Contents -> "playlist"
         })
         loading = scope.launch(LogLabel(job)) { fetch(api) }
     }
@@ -60,7 +61,10 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
 }
 
 @Composable
-internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true) {
+internal fun Results(
+    list: ResultList, api: SearchProvider, play: (VideoId) -> Unit, visit: ((Channel) -> Unit)?, active: Boolean = true,
+    open: (Playlist) -> Unit = {},
+) {
     val page = list.page
     val problem = list.problem
     val upcoming = LocalSettings.current.upcoming
@@ -76,10 +80,11 @@ internal fun Results(list: ResultList, api: SearchProvider, play: (VideoId) -> U
     VideoListWidth(visit != null) { previewWidth ->
         LazyColumn(state = list.scroll, contentPadding = PaddingValues(vertical = 8.dp)) {
             page?.correction?.let { item { Text(stringResource(R.string.corrected, it), Modifier.padding(16.dp)) } }
-            items(rows, key = { it.key }, contentType = { it is Channel }) { row ->
+            items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 when (row) {
                     is Channel -> ChannelRow(row) { visit?.invoke(row) }
                     is SearchVideo -> VideoRow(row, previewWidth, { play(row.id) }, visit)
+                    is Playlist -> PlaylistRow(row, previewWidth) { open(row) }
                 }
             }
             item {
@@ -162,16 +167,36 @@ internal fun VideoRow(video: SearchVideo, width: Dp?, open: () -> Unit, visit: (
 
 @Composable
 private fun VideoPreview(video: SearchVideo, modifier: Modifier, disk: Boolean) {
+    Preview(video.image, when {
+        video.live -> stringResource(R.string.live)
+        video.upcoming -> stringResource(R.string.upcoming)
+        else -> video.duration
+    }, modifier, disk, video.live)
+}
+
+@Composable
+private fun PlaylistRow(playlist: Playlist, width: Dp?, open: () -> Unit) {
+    val modifier = Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 12.dp, vertical = 7.dp)
+    val title = @Composable { place: Modifier ->
+        Text(playlist.title, place, style = MaterialTheme.typography.bodyMedium, lineHeight = 17.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+    if (width == null) Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Preview(playlist.image, playlist.detail, Modifier.fillMaxWidth())
+        title(Modifier)
+    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Preview(playlist.image, playlist.detail, Modifier.width(width))
+        title(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Preview(image: String?, label: String?, modifier: Modifier, disk: Boolean = false, live: Boolean = false) {
     Box(modifier.aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp))) {
-        Thumbnail(video.image, Modifier.matchParentSize(), disk)
-        val label = when {
-            video.live -> stringResource(R.string.live)
-            video.upcoming -> stringResource(R.string.upcoming)
-            else -> video.duration
-        }
+        Thumbnail(image, Modifier.matchParentSize(), disk)
         if (label != null) {
             Text(label, Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                .background(if (video.live) Color(0xFFBC142B) else Color.Black.copy(.84f), RoundedCornerShape(4.dp))
+                .background(if (live) Color(0xFFBC142B) else Color.Black.copy(.84f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 5.dp, vertical = 1.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
         }
     }

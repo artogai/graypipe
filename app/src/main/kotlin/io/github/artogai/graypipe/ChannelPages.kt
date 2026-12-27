@@ -23,7 +23,7 @@ internal class ChannelState(owner: Channel) {
 }
 
 @Composable
-internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (VideoId) -> Unit) {
+internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (VideoId) -> Unit, open: (Playlist) -> Unit) {
     val tabs = state.tabs
     val pager = state.pager
     val scope = rememberCoroutineScope()
@@ -42,6 +42,7 @@ internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (Video
                     ChannelTab.VIDEOS -> R.string.videos
                     ChannelTab.LIVE -> R.string.channel_live
                     ChannelTab.SHORTS -> R.string.shorts
+                    ChannelTab.PLAYLISTS -> R.string.playlists
                 }
                 Tab(
                     selected = index == pager.currentPage,
@@ -60,7 +61,7 @@ internal fun ChannelPages(state: ChannelState, api: SearchProvider, play: (Video
         val tab = state.tabs.getOrNull(index) ?: return@HorizontalPager
         key(tab) {
             val list = if (index == 0) state.initial else state.lists.getValue(tab)
-            Results(list, api, play, null, active = index == pager.settledPage)
+            Results(list, api, play, null, active = index == pager.settledPage, open)
         }
     }
 }

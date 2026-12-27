@@ -93,18 +93,68 @@ private fun JsonElement.channelTab(): ChannelTab? {
         "videos" -> ChannelTab.VIDEOS
         "streams" -> ChannelTab.LIVE
         "shorts" -> ChannelTab.SHORTS
+        "playlists" -> ChannelTab.PLAYLISTS
         else -> ChannelTab.entries.find { it.browseParams == endpoint.at("browseEndpoint", "params").str() }
     }
 }
 
-private fun shortVideo(row: JsonElement, owner: Channel): SearchVideo? {
+private fun shortVideo(row: JsonElement, owner: Channel?): SearchVideo? {
     val id = row.at("onTap", "innertubeCommand", "reelWatchEndpoint", "videoId").str()
         ?.takeIf(videoId::matches) ?: return null
     val metadata = row.at("overlayMetadata")
     val title = metadata.at("primaryText").text() ?: return null
     val image = row.at("thumbnailViewModel", "thumbnailViewModel", "image", "sources").image()
         ?: row.at("thumbnail", "sources").image()
-    return SearchVideo(VideoId(id), title, image, owner.title, owner, null, false, metadata.at("secondaryText").text())
+    return SearchVideo(VideoId(id), title, image, owner?.title, owner, null, false,
+        // A playlist keeps the views in another field than the Shorts tab.
+        metadata.at("secondaryText").text()
+            ?: metadata.at("secondRow", "metadataParts").list().firstOrNull().at("text").text())
+}
+
+private val playlistId = Regex("[0-9A-Za-z_-]{12,64}")
+private val playlistTypes = setOf("PLAYLIST", "COURSE", "PODCAST").map { "LOCKUP_CONTENT_TYPE_$it" }
+
+private fun playlist(row: JsonElement, owner: Channel?): Playlist? {
+    if (row.at("contentType").str() !in playlistTypes) return null
+    val id = row.at("contentId").str()?.takeIf(playlistId::matches) ?: return null
+    val thumb = row.at("contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel")
+    val count = thumb.at("overlays").list().firstNotNullOfOrNull {
+        it.at("thumbnailOverlayBadgeViewModel", "thumbnailBadges").list().firstOrNull().at("thumbnailBadgeViewModel", "text").str()
+    }
+    return Playlist(id, row.at("metadata", "lockupMetadataViewModel", "title").text() ?: return null,
+        thumb.at("image", "sources").image(), owner, count)
+}
+
+/** Playlists lie in one grid, or in shelves when the channel groups them. */
+private fun JsonElement?.playlistRows(): JsonArray? = list().flatMap { it.at("itemSectionRenderer", "contents").list() }
+    .flatMap { entry ->
+        val shelf = entry.at("shelfRenderer", "content")
+        (entry.at("gridRenderer", "items") ?: shelf.at("gridRenderer", "items") ?: shelf.at("horizontalListRenderer", "items")).list()
+    }.takeIf { it.isNotEmpty() }?.let(::JsonArray)
+
+private fun JsonElement.cursor(): String? {
+    val old = at("continuationItemRenderer", "continuationEndpoint")
+    return old.at("continuationCommand", "token").str()
+        ?: old.at("commandExecutorCommand", "commands").list().firstNotNullOfOrNull { it.at("continuationCommand", "token").str() }
+        ?: at("continuationItemViewModel", "continuationCommand", "innertubeCommand", "continuationCommand", "token").str()
+}
+
+internal fun parsePlaylist(body: String): SearchPage {
+    val root = Json.parseToJsonElement(body)
+    val sections = root.at("contents", "twoColumnBrowseResultsRenderer", "tabs").list()
+        .firstNotNullOfOrNull { it.at("tabRenderer", "content", "sectionListRenderer", "contents") }
+    // A short playlist also has a cursor beside its section. It leads to an empty response, so read only the one in the list.
+    val rows = sections?.list()?.flatMap { it.at("itemSectionRenderer", "contents").list() }?.flatMap { entry ->
+        (entry.at("richGridRenderer", "contents") ?: entry.at("playlistVideoListRenderer", "contents"))?.list() ?: listOf(entry)
+    } ?: root.at("onResponseReceivedActions").list().firstNotNullOfOrNull {
+        it.at("appendContinuationItemsAction", "continuationItems")
+    }?.list() ?: throw SearchFailure(SearchProblem.FORMAT)
+    val items = rows.map { it.at("richItemRenderer", "content") ?: it }.mapNotNull { row ->
+        row.at("lockupViewModel")?.let { lockup(it, null) }
+            ?: row.at("shortsLockupViewModel")?.let { shortVideo(it, null) }
+            ?: row.at("playlistVideoRenderer")?.let { video(it, null) }
+    }
+    return SearchPage(items.distinctBy { it.key }, rows.firstNotNullOfOrNull { it.cursor() })
 }
 
 internal fun parseSearch(body: String, feed: Feed): SearchPage {
@@ -117,7 +167,9 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
         known.isNotEmpty() || tabs.any { it.at("endpoint", "commandMetadata", "webCommandMetadata", "url").str() != null }
     }
     val target = uploads?.tab ?: available?.firstOrNull() ?: ChannelTab.VIDEOS
-    val grid = tabs.firstOrNull { it.channelTab() == target }?.at("content", "richGridRenderer", "contents")
+    val content = tabs.firstOrNull { it.channelTab() == target }?.at("content")
+    val grid = (if (target == ChannelTab.PLAYLISTS) content.at("sectionListRenderer", "contents").playlistRows()
+        else content.at("richGridRenderer", "contents"))
         ?: if (available == null) tabs.firstNotNullOfOrNull { it.at("content", "richGridRenderer", "contents") } else null
     // Only use a grid that belongs to the requested tab. Never seed subscriptions from Home or Live.
     if (uploads != null && available != null && grid == null &&
@@ -141,7 +193,7 @@ internal fun parseSearch(body: String, feed: Feed): SearchPage {
             row.at("showingResultsForRenderer","correctedQuery").text()?.let { correction = it }
             val item = row.at("videoRenderer")?.let { video(it, owner) }
                 ?: row.at("channelRenderer")?.let { channel(it) }
-                ?: row.at("lockupViewModel")?.let { lockup(it, owner) }
+                ?: row.at("lockupViewModel")?.let { if (target == ChannelTab.PLAYLISTS) playlist(it, owner) else lockup(it, owner) }
                 ?: if (uploads != null && target == ChannelTab.SHORTS) {
                     row.at("shortsLockupViewModel")?.let { shortVideo(it, uploads.channel) }
                         ?: row.at("reelItemRenderer")?.let { video(it, uploads.channel) }

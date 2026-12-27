@@ -9,12 +9,14 @@ interface SearchProvider {
 }
 
 enum class SearchFilter { ALL, VIDEOS, CHANNELS }
-enum class ChannelTab { VIDEOS, LIVE, SHORTS }
+enum class ChannelTab { VIDEOS, LIVE, SHORTS, PLAYLISTS }
 
 sealed interface Feed {
     data class Query(val text: String, val filter: SearchFilter = SearchFilter.ALL) : Feed
     // A null tab opens the first available section in ChannelTab order.
     data class Uploads(val channel: Channel, val tab: ChannelTab? = null) : Feed
+    /** The videos of a playlist in its own order. */
+    data class Contents(val playlist: Playlist) : Feed
 }
 
 sealed interface SearchItem {
@@ -36,6 +38,13 @@ data class SearchVideo(
     val upcoming: Boolean = false,
 ) : SearchItem {
     override val key get() = "video:${id.value}"
+}
+
+/** [detail] is YouTube's text for the number of videos. */
+data class Playlist(
+    val id: String, override val title: String, override val image: String?, val channel: Channel?, val detail: String?,
+) : SearchItem {
+    override val key get() = "playlist:$id"
 }
 
 /** Search language and country. Unset fields follow the device. */

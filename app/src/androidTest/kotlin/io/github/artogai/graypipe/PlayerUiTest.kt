@@ -385,6 +385,28 @@ class PlayerUiTest {
         assertEquals(videoRequests + listOf(ChannelTab.LIVE, ChannelTab.SHORTS), browseCalls.toList())
     }
 
+    @Test fun playlistOpensFromAChannelAndKeepsItsPlace() {
+        search()
+        ui.onAllNodesWithText("Orbit Lab").onFirst().performClick()
+        visible("Playlists").performClick()
+        visible("24 videos")
+        visible("Orbit course").performClick()
+        visible("Orbit Lab · 24 videos")
+        visible("Orbit lesson 24")
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("Orbit lesson 19"))
+        val before = visible("Orbit lesson 19").fetchSemanticsNode().boundsInRoot.top
+        playVideo("Orbit lesson 19")
+        playing("Orbit lesson 19")
+        back()
+        ui.waitUntil(5_000) { mini.isDisplayed() }
+        visible("Orbit Lab · 24 videos")
+        assertEquals(before, ui.onAllNodesWithText("Orbit lesson 19").fetchSemanticsNodes().minOf { it.boundsInRoot.top }, 1f)
+        back()
+        visible("Playlists").assertIsSelected()
+        visible("Orbit course")
+    }
+
     private fun openRadio() {
         ui.waitUntil(10_000) { ui.onNodeWithContentDescription("Search YouTube").isDisplayed() }
         ui.onNodeWithContentDescription("Search YouTube").performClick()
@@ -403,7 +425,7 @@ class PlayerUiTest {
             override suspend fun suggestions(query: String) = emptyList<String>()
             override suspend fun page(feed: Feed, continuation: String?): SearchPage = kotlinx.coroutines.awaitCancellation()
         }
-        ui.runOnUiThread { activity.setContent { ChannelPages(state, slow) {} } }
+        ui.runOnUiThread { activity.setContent { ChannelPages(state, slow, {}) {} } }
         until { state.pager.layoutInfo.visiblePagesInfo.isNotEmpty() }
         ui.runOnUiThread {
             state.initial.page = SearchPage(emptyList(), null, channelTabs = ChannelTab.entries)

@@ -19,6 +19,7 @@ internal val ChannelTab.browseParams: String get() = when (this) {
     ChannelTab.VIDEOS -> "EgZ2aWRlb3PyBgQKAjoA"
     ChannelTab.LIVE -> "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
     ChannelTab.SHORTS -> "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"
+    ChannelTab.PLAYLISTS -> "EglwbGF5bGlzdHPyBgQKAkIA"
 }
 
 internal class YouTubeSearch(
@@ -67,6 +68,7 @@ internal class YouTubeSearch(
             val asked = when (feed) {
                 is Feed.Query -> "search filter=${feed.filter.name.lowercase()}"
                 is Feed.Uploads -> "browse tab=${(feed.tab ?: ChannelTab.VIDEOS).name.lowercase()}"
+                is Feed.Contents -> "browse playlist"
             } + if (continuation != null) " more=true" else ""
             val page = logged(asked) { note ->
                 val response = when (feed) {
@@ -84,8 +86,13 @@ internal class YouTubeSearch(
                         params = (feed.tab ?: ChannelTab.VIDEOS).browseParams.takeIf { continuation == null },
                         continuation = continuation, setLogin = false,
                     )
+                    is Feed.Contents -> web.browse(
+                        client, browseId = ("VL" + feed.playlist.id).takeIf { continuation == null },
+                        continuation = continuation, setLogin = false,
+                    )
                 }
-                parseSearch(note.body(response), feed).also { note.found(it.items) }
+                val body = note.body(response)
+                (if (feed is Feed.Contents) parsePlaylist(body) else parseSearch(body, feed)).also { note.found(it.items) }
             }
             val first = page.channelTabs?.firstOrNull()
             // A Videos request may return only the menu and an unrelated Home shelf.

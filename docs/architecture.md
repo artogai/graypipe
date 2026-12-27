@@ -77,6 +77,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
 - Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
 - Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed keeps the title from the tab, although Atom has the original, so a video has one name in both lists. A renamed video changes in the feed when a tab is loaded next.
+- Tapping a playlist opens its list, as in NewPipe. The YouTube site starts the first video at once, which takes away the choice of where to begin.
 - No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache.
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 
@@ -117,6 +118,7 @@ Each is explained where it lives.
 - Velocity without batched touch samples reads quick flicks as slow ([playback](playback.md#player-ui-internals)).
 - The library may select segmented live formats as files; VisionOS HLS reads the player response itself ([playback](playback.md#source-selection)).
 - The thumbnail time badge can hold words such as "PREMIERE" ([discovery](discovery.md#search-and-channel-pages)).
+- A missing channel tab returns Home, and a short playlist has a continuation that leads nowhere ([discovery](discovery.md#search-and-channel-pages)).
 - Pager content must not use a tab list captured by an earlier composition ([discovery](discovery.md#search-and-channel-pages)).
 - A fixed `en`/`US` locale changes search relevance ([discovery](discovery.md#search-and-channel-pages)).
 

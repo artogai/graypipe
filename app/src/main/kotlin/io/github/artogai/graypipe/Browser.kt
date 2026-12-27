@@ -1,6 +1,7 @@
 package io.github.artogai.graypipe
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -25,6 +26,7 @@ internal class BrowserState {
     // A channel or a shared link opened from the player replaces Settings, which would otherwise cover it.
     fun visit(owner: Channel) {
         settings = false
+        playlist = null
         channel = ChannelState(owner)
     }
 
@@ -35,6 +37,8 @@ internal class BrowserState {
     var filter by mutableStateOf(SearchFilter.ALL)
     var results by mutableStateOf<ResultList?>(null)
     var channel by mutableStateOf<ChannelState?>(null)
+    /** Covers the channel it was opened from, which keeps its place. */
+    var playlist by mutableStateOf<ResultList?>(null)
     var rejected by mutableStateOf<String?>(null)
     var settings by mutableStateOf(false)
 
@@ -53,6 +57,7 @@ internal class BrowserState {
     fun receive(link: String) {
         if (YouTubeLink.find(link) == null) {
             settings = false
+            playlist = null
             channel = null
             results = null
             start(SearchFilter.ALL)
@@ -88,6 +93,7 @@ internal class BrowserState {
     fun back() {
         when {
             settings -> settings = false
+            playlist != null -> playlist = null
             channel != null -> channel = null
             editing && results != null -> {
                 restoreQuery()
@@ -110,14 +116,27 @@ internal fun Browser(state: BrowserState, api: SearchProvider, subscriptions: Su
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             val channel = state.channel
+            val playlist = state.playlist
             when {
                 state.settings -> SettingsScreen(LocalContext.current.graph.settings, subscriptions, state::back)
+                playlist != null -> {
+                    val about = (playlist.data.feed as Feed.Contents).playlist
+                    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Action(R.drawable.ic_back, R.string.back, state::back)
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(about.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(about.channel?.title, about.detail).joinToString(" · "), color = Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    key(playlist) { Results(playlist, api, play, state::visit) }
+                }
                 channel != null -> {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(R.drawable.ic_back, R.string.back, state::back)
                         ChannelHeader(channel.initial, subscriptions)
                     }
-                    key(channel) { ChannelPages(channel, api, play) }
+                    key(channel) { ChannelPages(channel, api, play) { state.playlist = ResultList(Feed.Contents(it)) } }
                 }
                 state.searching -> {
                     SearchBar(state, play)

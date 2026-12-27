@@ -39,7 +39,7 @@ class ChannelTabsTest {
     @Test fun ignoresHomeShelvesWhenNoVideoTabsExist() {
         val response = menu(tab("featured", """{"videoRenderer":{"videoId":"12345678901","title":{"simpleText":"Other"}}}"""), tab("playlists"))
         val page = parseSearch(response, uploads)
-        assertEquals(emptyList<ChannelTab>(), page.channelTabs)
+        assertEquals(listOf(ChannelTab.PLAYLISTS), page.channelTabs)
         assertTrue(page.items.isEmpty())
     }
 
