@@ -121,6 +121,17 @@ class PlayerUiTest {
         visible("Subscribe")
     }
 
+    @Test fun firstVideoIsPreparedOnlyWhileNoVideoIsOpen() {
+        visible("Subscriptions")
+        val before = LocalPlayback.prewarms.get()
+        ui.activityRule.scenario.recreate()
+        until { LocalPlayback.prewarms.get() == before + 1 }
+        open()
+        ui.activityRule.scenario.recreate()
+        visible("Recommended")
+        assertEquals(before + 1, LocalPlayback.prewarms.get())
+    }
+
     @Test fun keyboardLeavesTheChannelFilterVisible() {
         // A long list opens the sheet half way, where the keyboard used to cover the field.
         ui.runOnIdle {

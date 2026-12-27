@@ -106,6 +106,7 @@ class OfflineCatalog(
     }
     override suspend fun storyboard(videoId: VideoId): Storyboard? = null
     override suspend fun invalidateDetails(videoId: VideoId) = Unit
+    override suspend fun prewarm() = Unit
     override suspend fun discardIdleConnections() = Unit
     override fun pauseForRateLimit(retryAfter: String?) = Unit
 }

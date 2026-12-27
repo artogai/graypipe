@@ -79,6 +79,8 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed keeps the title from the tab, although Atom has the original, so a video has one name in both lists. A renamed video changes in the feed when a tab is loaded next.
 - Tapping a playlist opens its list, as in NewPipe. The YouTube site starts the first video at once, which takes away the choice of where to begin.
 - No baseline profile of our own. On a Galaxy S23 (2026-12-27, ten cold starts each) the first frame came after about 160 ms right after an install and about 125 ms once Android had compiled what is used often. The stored feed shows before the opening animation ends. A profile could win about 35 ms for the first days after an update.
+- The app loads the YouTube player code when it opens on the feed, not with the first video. InnerTubeX needs it once per launch: about a second on the phone before the first video, and about 1 MB. The price is that traffic in a launch without a video.
+- No caches for stream links, media or search results. Links expire, media would take hundreds of megabytes, and lists would be stale, while a lookup takes about 0.2 s and a list 0.3 to 0.6 s.
 - No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache.
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 

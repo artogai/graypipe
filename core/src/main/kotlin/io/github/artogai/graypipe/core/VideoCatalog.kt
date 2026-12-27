@@ -5,6 +5,8 @@ interface VideoCatalog : VideoExtractor, WatchInfoProvider, AudioTrackProvider, 
     val search: SearchProvider
     val comments: CommentProvider
     val subscriptions: ChannelSource
+    /** Loads ahead what the first video of a launch needs. Failures are not reported: that video loads it itself. */
+    suspend fun prewarm()
     suspend fun invalidateDetails(videoId: VideoId)
     suspend fun discardIdleConnections()
     fun pauseForRateLimit(retryAfter: String?)

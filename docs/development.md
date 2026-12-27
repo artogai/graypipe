@@ -138,6 +138,7 @@ W feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41
 
 - `http` has one line per API request: the request, status, failure, time, size and parsed items. `status=200 items=0` for a channel that has videos means the format changed. Atom (`rss`) and suggestions log only failures. Media and images are not logged here; the player reports its own failures.
 - **Pitfall:** the label does not reach requests that InnerTubeX makes itself, even through an HTTP client plugin. Wrap our own calls in `logged` ([ApiLog](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/ApiLog.kt)). Extraction inside the library shows only as the profile's outcome and the refusal reason.
+- `http prewarm` is the preparation for the first video, with its total time. InnerTubeX hides its failures, so the line does not prove that it worked; a first video that resolves in a few hundred milliseconds does.
 - A channel gets a `feed` line only when it has new entries, a problem or no Atom feed. `waiting` entries could not be checked because a tab failed; `unlisted` ones are on no tab.
 - A video logs where it was opened from, the first frame, recovery steps, every error and notice shown, and how it ended (`user`, `next`, `previous`, `anotherVideo`, `taskRemoved` or `service`).
 - Parser failures and unknown extraction errors log a warning, with a stack trace on the first occurrence of each kind. Storage failures log an error, because the viewer sees a message.

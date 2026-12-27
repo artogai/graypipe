@@ -20,11 +20,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.YouTubeLink
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Keeps search results, channel pages and scroll positions across activity recreation. */
 internal class BrowserModel : ViewModel() {
@@ -71,7 +73,11 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         pending = null
         if (state != null) service.restore(state)
         else shared?.let(YouTubeLink::find)?.let { if (it != video) service.select(it, "sharedLink") }
-        if (video == null) subscriptions.refresh()
+        if (video == null) {
+            subscriptions.refresh()
+            // A video that is already opening loads the same things itself.
+            lifecycleScope.launch { graph.catalog.prewarm() }
+        }
         systemBars()
     }
 

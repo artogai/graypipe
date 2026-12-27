@@ -127,6 +127,12 @@ class YouTubeExtractor internal constructor(
         }
     }
 
+    // The library keeps the player code and its settings, so later videos skip these requests. The lock
+    // makes a video opened meanwhile wait instead of loading them twice, so allow as long as a video gets.
+    override suspend fun prewarm() {
+        metadata(30_000) { logged("prewarm") { extractor.prewarm() } }
+    }
+
     override suspend fun watchInfo(videoId: VideoId) = metadata {
         logged("next watch") { note ->
             val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)

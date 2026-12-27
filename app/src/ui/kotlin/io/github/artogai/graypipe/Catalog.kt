@@ -26,6 +26,12 @@ internal object LocalPlayback : VideoCatalog by offline {
     /** Holds extraction until a test completes it. */
     @Volatile var extraction: CompletableDeferred<Unit>? = null
 
+    val prewarms = java.util.concurrent.atomic.AtomicInteger()
+
+    override suspend fun prewarm() {
+        prewarms.incrementAndGet()
+    }
+
     override suspend fun extract(videoId: VideoId, profile: ProfileId, maxHeight: Int): Extraction {
         extraction?.await()
         return offline.extract(videoId, profile, maxHeight)

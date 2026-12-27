@@ -63,9 +63,10 @@ Scheduled streams and premieres cannot play. Opening one shows "This stream hasn
 
 1. [YouTubeLink](../core/src/main/kotlin/io/github/artogai/graypipe/core/YouTubeLink.kt) turns a link into a video ID. The app passes it with the quality preference to the controller.
 2. The resolver is built with an ordered list of profiles. A profile describes a YouTube client and how it asks for media. Core treats its ID as opaque. Only `:youtube` maps it to an InnerTubeX profile.
-3. The extractor tries one profile and returns a source or a classified failure. The resolver owns retries across profiles. The adapter checks the video and profile the library actually used, so a silent library fallback cannot count as success for the requested profile.
-4. A source carries the video and profile IDs, the selected quality, known quality options, expiry and what is needed to read the media. An HLS manifest may provide qualities the extractor did not report. Changing quality on Direct needs a fresh extraction.
-5. The controller sees the player only through PlayerHandle: position, play intent, buffering, quality constraints, media replacement and release. Surfaces, decoders, buffering and the media session stay in Android.
+3. The first extraction of a launch also loads a watch page and the player code. `prewarm` does this ahead, in the background, when the app opens without a video. It takes the extraction lock, so a video opened meanwhile waits for it instead of loading the same twice. InnerTubeX keeps the result for three hours. A failure is ignored: the video then loads everything itself.
+4. The extractor tries one profile and returns a source or a classified failure. The resolver owns retries across profiles. The adapter checks the video and profile the library actually used, so a silent library fallback cannot count as success for the requested profile.
+5. A source carries the video and profile IDs, the selected quality, known quality options, expiry and what is needed to read the media. An HLS manifest may provide qualities the extractor did not report. Changing quality on Direct needs a fresh extraction.
+6. The controller sees the player only through PlayerHandle: position, play intent, buffering, quality constraints, media replacement and release. Surfaces, decoders, buffering and the media session stay in Android.
 
 ## Source selection
 

@@ -68,6 +68,7 @@ class PlaybackControllerTest {
         override suspend fun captions(videoId: VideoId): List<CaptionTrack>? = emptyList()
         override suspend fun storyboard(videoId: VideoId): Storyboard? = null
         override suspend fun invalidateDetails(videoId: VideoId) { invalidations++ }
+        override suspend fun prewarm() = Unit
         override suspend fun discardIdleConnections() { discards++ }
         override fun pauseForRateLimit(retryAfter: String?) { pauses += retryAfter }
     }
