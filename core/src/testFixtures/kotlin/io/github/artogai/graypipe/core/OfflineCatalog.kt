@@ -76,7 +76,7 @@ class OfflineCatalog(
     override suspend fun watchInfo(videoId: VideoId) = WatchInfo(
         listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, "Local flight notes",
         "100 views", "1 day ago", "100 views", "Jan 1, 2026", videos.filter { it.id != videoId }.take(4),
-        CommentsEntry("comments:${videoId.value}:0", "4"),
+        CommentsEntry("comments:${videoId.value}:0"),
     )
 
     // Two pages of comments and two pages of replies. The first comment links a timestamp.

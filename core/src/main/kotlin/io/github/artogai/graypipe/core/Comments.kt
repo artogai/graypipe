@@ -7,7 +7,6 @@ import kotlinx.coroutines.ensureActive
 data class CommentsEntry(
     /** Opaque cursor of the first page. Null when comments are off. */
     val first: String?,
-    val count: String? = null,
     /** YouTube's explanation when comments are off. */
     val message: String? = null,
 )

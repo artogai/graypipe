@@ -241,7 +241,7 @@ private fun WatchDetails(
             }
             item(key = "tabs") {
                 Column(Modifier.fillParentMaxHeight()) {
-                    WatchTabs(talk.available, entry?.count, showComments) { comments ->
+                    WatchTabs(talk.available, showComments) { comments ->
                         scope.launch { pager.animateScrollToPage(if (comments) 1 else 0) }
                     }
                     HorizontalPager(pager, Modifier.weight(1f).nestedScroll(scroll.titleFirst),

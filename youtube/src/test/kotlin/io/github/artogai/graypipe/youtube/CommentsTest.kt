@@ -7,18 +7,15 @@ class CommentsTest {
     private val id = VideoId("abcdefghijk")
     private val creator = "UCabcdefghijklmnopqrstuv"
 
-    private fun watch(section: String, panels: String = "") = """{"contents":{"twoColumnWatchNextResults":{
-        "results":{"results":{"contents":[$section]}}}},"engagementPanels":[$panels]}"""
+    private fun watch(section: String) = """{"contents":{"twoColumnWatchNextResults":{
+        "results":{"results":{"contents":[$section]}}}}}"""
 
-    @Test fun watchPageGivesTheFirstCursorAndCount() {
+    @Test fun watchPageGivesTheFirstCursor() {
         val info = parseWatchInfo(watch(
             """{"itemSectionRenderer":{"targetId":"comments-section","contents":[{"continuationItemRenderer":{
                 "continuationEndpoint":{"continuationCommand":{"token":"first"}}}}]}}""",
-            """{"engagementPanelSectionListRenderer":{"panelIdentifier":"engagement-panel-comments-section",
-                "header":{"engagementPanelTitleHeaderRenderer":{"title":{"runs":[{"text":"Comments"}]},
-                "contextualInfo":{"runs":[{"text":"21k"}]}}}}}""",
         ), id)
-        assertEquals(CommentsEntry("first", "21k"), info.comments)
+        assertEquals(CommentsEntry("first"), info.comments)
     }
 
     @Test fun turnedOffCommentsKeepYouTubesMessage() {

@@ -1,9 +1,8 @@
 package io.github.artogai.graypipe
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -22,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.artogai.graypipe.core.*
 import kotlinx.coroutines.*
@@ -62,30 +62,30 @@ internal class CommentsPanel(first: String) {
     val shown get() = thread?.second ?: top
 }
 
-/** Recommended and Comments switch the list below the title and channel. The line slides as on channel tabs. */
+/** Recommended and Comments switch the list below the title and channel. They look like the channel tabs. */
 @Composable
-internal fun WatchTabs(available: Boolean, count: String?, comments: Boolean, select: (Boolean) -> Unit) {
+internal fun WatchTabs(available: Boolean, comments: Boolean, select: (Boolean) -> Unit) {
     val line = MaterialTheme.colorScheme.onSurface
     val place by animateFloatAsState(if (comments) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec())
-    // Left edge and width of each tab. Only the choice is animated, so a late count does not move the line.
-    val tabs = remember { mutableStateListOf(Offset.Zero, Offset.Zero) }
-    fun Modifier.measured(index: Int) = onPlaced { tabs[index] = Offset(it.positionInParent().x, it.size.width.toFloat()) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).drawBehind {
-        val (left, width) = lerp(tabs[0], tabs[1], place)
+    // Label widths. The labels are centered in equal parts, so the line needs nothing else.
+    val widths = remember { mutableStateListOf(0f, 0f) }
+    fun Modifier.measured(index: Int) = onSizeChanged { widths[index] = it.width.toFloat() }
+    Row(Modifier.fillMaxWidth().drawBehind {
+        val width = lerp(widths[0], widths[1], place)
+        val center = size.width / (if (available) 2 else 1) * (place + .5f)
+        val left = (if (layoutDirection == LayoutDirection.Rtl) size.width - center else center) - width / 2
         drawRect(line, Offset(left, size.height - 2.dp.toPx()), Size(width, 2.dp.toPx()))
     }) {
-        WatchTab(stringResource(R.string.recommended), null, !comments, Modifier.measured(0)) { select(false) }
-        if (available) WatchTab(stringResource(R.string.comments), count, comments, Modifier.measured(1)) { select(true) }
+        WatchTab(stringResource(R.string.recommended), !comments, Modifier.weight(1f), Modifier.measured(0)) { select(false) }
+        if (available) WatchTab(stringResource(R.string.comments), comments, Modifier.weight(1f), Modifier.measured(1)) { select(true) }
     }
 }
 
 @Composable
-private fun WatchTab(label: String, count: String?, selected: Boolean, modifier: Modifier, click: () -> Unit) {
-    Row(modifier.heightIn(min = 48.dp).clickable(onClick = click)
-        .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = if (selected) Color.White else Color.LightGray, style = MaterialTheme.typography.titleSmall)
-        if (count != null) Text(count, Modifier.padding(start = 6.dp), color = Color.LightGray,
-            style = MaterialTheme.typography.bodySmall)
+private fun WatchTab(label: String, selected: Boolean, modifier: Modifier, text: Modifier, click: () -> Unit) {
+    Row(modifier.heightIn(min = 48.dp).clickable(onClick = click),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Text(label, text, color = if (selected) Color.White else Color.LightGray, style = MaterialTheme.typography.titleSmall)
     }
 }
 

@@ -238,25 +238,20 @@ internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
         secondary.at("attributedDescription").text() ?: secondary.at("description").text(),
         views.at("shortViewCount").text() ?: views.at("viewCount").text(),
         primary.at("relativeDateText").text() ?: primary.at("dateText").text(),
-        views.at("viewCount").text(), primary.at("dateText").text(), related, commentsEntry(root, rows))
+        views.at("viewCount").text(), primary.at("dateText").text(), related, commentsEntry(rows))
 }
 
 private fun JsonElement?.token() = at("continuationCommand", "token").str()
 
 // The watch column holds the first comment cursor, or YouTube's message when comments are off.
-// The count is in the comments panel header.
-private fun commentsEntry(root: JsonElement, rows: List<JsonElement>): CommentsEntry? {
+private fun commentsEntry(rows: List<JsonElement>): CommentsEntry? {
     val section = rows.firstNotNullOfOrNull { row ->
         row.at("itemSectionRenderer")?.takeIf { it.at("targetId").str() == "comments-section" }
     } ?: return null
     val contents = section.at("contents").list()
     val first = contents.firstNotNullOfOrNull { it.at("continuationItemRenderer", "continuationEndpoint").token() }
-    val count = root.at("engagementPanels").list()
-        .map { it.at("engagementPanelSectionListRenderer") }
-        .firstOrNull { it.at("panelIdentifier").str() == "engagement-panel-comments-section" }
-        .at("header", "engagementPanelTitleHeaderRenderer", "contextualInfo").text()
     val message = contents.firstNotNullOfOrNull { it.at("messageRenderer", "text").text() }
-    return CommentsEntry(first, count, message.takeIf { first == null })
+    return CommentsEntry(first, message.takeIf { first == null })
 }
 
 // Comment pages list view models whose data sits in entity mutations, keyed by the view model's keys.
