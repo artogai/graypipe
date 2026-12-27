@@ -331,6 +331,17 @@ class PlayerUiTest {
         assertEquals("Scroll ${pager.value()} of ${pager.maxValue()}", 0f, pager.value() % pager.maxValue(), .01f)
     }
 
+    @Test fun rotationKeepsTheEndOfTheComments() {
+        open()
+        visible("Comments").performClick()
+        visible("Clear skies")
+        repeat(6) { ui.onRoot().performTouchInput { swipeUp(height * .85f, height * .45f) }; ui.waitForIdle() }
+        val before = visible("Second page comment").fetchSemanticsNode().boundsInRoot
+        rotate(true)
+        rotate(false)
+        assertEquals(before, visible("Second page comment").fetchSemanticsNode().boundsInRoot)
+    }
+
     @Test fun channelTabsLoadOnDemandAndRememberScroll() {
         search()
         browseCalls.clear()

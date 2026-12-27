@@ -127,6 +127,21 @@ internal class WatchScroll(
     }
 }
 
+/**
+ * A list at its end stays there when the page gets shorter. After fullscreen the system bars slide in: the page is
+ * taller for a moment, the list fills it, and its last rows would then end up below the edge.
+ */
+@Composable
+private fun KeepEnd(list: LazyListState) = LaunchedEffect(list) {
+    var height = list.layoutInfo.viewportSize.height
+    var atEnd = !list.canScrollForward
+    snapshotFlow { list.layoutInfo.viewportSize.height to list.canScrollForward }.collect { (now, more) ->
+        if (atEnd && more && now < height) list.dispatchRawDelta((height - now).toFloat())
+        height = now
+        atEnd = !list.canScrollForward
+    }
+}
+
 internal class WatchComments(
     /** False for live broadcasts, which have chat instead of comments. */
     val available: Boolean,
@@ -221,6 +236,7 @@ private fun WatchDetails(
                     }
                     HorizontalPager(pager, Modifier.weight(1f).nestedScroll(scroll.titleFirst),
                         verticalAlignment = Alignment.Top) { index ->
+                        KeepEnd(if (index == 1) scroll.comments else scroll.related)
                         val end = PaddingValues(bottom = 12.dp)
                         if (index == 1) LazyColumn(Modifier.fillMaxSize(), scroll.comments, end) {
                             commentItems(entry, loaded, panel, follow, open = { comment ->
