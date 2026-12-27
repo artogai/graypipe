@@ -119,6 +119,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 
 Each is explained where it lives.
 
+- A browser may hand a YouTube link back to GrayPipe at a redirect ([playback](playback.md#behavior)).
 - Atom feeds list scheduled streams like uploads, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-channel-tabs)).
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
 - A video opened while the app is hidden never renders a first frame ([playback](playback.md#background-playback)).
