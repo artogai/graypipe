@@ -42,7 +42,7 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 **Why:** public playlists are the main way to watch a series in order, and their links currently go to the browser.
 
 **Scope:**
-- Next step: playlist links (claim `/playlist` and `list=` links) and a Playlists filter in search next to All, Videos and Channels. Keep the ranking of All unchanged.
+- Playlist links: claim `/playlist` and `list=` links.
 - Autoplay to the next item only within an explicit playlist queue, as a setting; stop at the end of the queue.
 
 **Done when:** a playlist opens from each entry point, plays items in order and survives minimize and rotation; offline catalog and UI tests cover it.
@@ -183,6 +183,23 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
+### Kotlin-only core, for multiplatform later
+
+**Status:** idea
+
+**Why:** `:core` has no Android code, but it still uses a few Java classes. Without them it could become a Kotlin Multiplatform module, and the same rules could serve another platform.
+
+**Scope:**
+- Replace Java classes in `:core` with Kotlin ones. They are in three of its 20 files: `Diagnostics` (files, time, locks), `SegmentInput` and `SegmentTrack` (streams, I/O exceptions). The rest, including the playback rules, is free of them.
+- Writing log files can move out of `:core` instead of being replaced.
+- `:youtube` is a separate, larger step: OkHttp, `java.time`, and InnerTubeX itself.
+
+**Open:** which platform it is for, and whether InnerTubeX runs there.
+
+**Done when:** `:core` builds without `java.*` and its tests pass.
+
+---
+
 ### Links in the video description
 
 **Status:** ready
@@ -216,3 +233,15 @@ Not decided. Today a video stops at the end.
 **Scope:** capture a lockup of a scheduled and an airing premiere with `:youtube:diagnose`, then add fixtures.
 
 **Done when:** the case has a fixture and a test, fixed or ruled out.
+
+---
+
+### Finding playlists
+
+**Status:** idea
+
+**Why:** playlists can only be found through their channel. Searching for them is rarely needed, so this waits.
+
+**Scope:** undecided between two forms, or neither:
+- a Playlists filter in search next to All, Videos and Channels, with the ranking of All unchanged;
+- a search field in the Playlists tab of a channel, for channels with many playlists.

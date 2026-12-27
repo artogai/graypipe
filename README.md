@@ -27,7 +27,7 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 
 - Nightly checks against YouTube in CI
 - Downloads
-- Playlist links and search
+- Playlist links and autoplay
 - Cast
 - Automatic fix pull requests when a check or the phone reports a problem
 
