@@ -76,6 +76,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Original audio by default, independent of the phone language: automatic dubbing in other clients was unwanted. The device-language dub is an opt-in setting.
 - Scheduled streams and premieres are hidden by default and never appear in the subscription feed.
 - Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
+- Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed takes the same titles from the tab, although Atom has the originals, so a video has one name in both lists.
 - No in-app cache clearing: Android's **Clear cache** already empties the thumbnail cache.
 - Settings stay few and simple. Rejected for now: mobile-data quality, default speed, seek step, caption defaults, a background-playback switch.
 
