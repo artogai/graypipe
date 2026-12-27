@@ -1,6 +1,9 @@
 package io.github.artogai.graypipe
 
-import android.text.format.DateUtils
+import android.icu.text.DateFormat
+import android.icu.text.DisplayContext
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -19,13 +22,17 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import io.github.artogai.graypipe.core.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun RowScope.ChannelHeader(list: ResultList, model: SubscriptionModel) {
     // The page can name a channel that a link opened.
     val page = list.page
-    val owner = remember(page) { (list.data.feed as Feed.Uploads).channel }
+    val owner = remember(list, page) { (list.data.feed as Feed.Uploads).channel }
     val subscriptions by model.channels.collectAsStateWithLifecycle()
     val following = subscriptions?.any { it.id == owner.id } == true
     var confirm by remember { mutableStateOf(false) }
@@ -204,12 +211,46 @@ private fun FeedRows(rows: List<SearchVideo>, state: BrowserState, progress: Ref
     ) { Text(stringResource(R.string.new_uploads, count)) }
 }
 
+/**
+ * Writes an age as DateUtils does, which knows only the language of the phone. The feed follows the language
+ * chosen for YouTube, like its titles.
+ */
+internal class AgeText(private val now: Long, locale: Locale) {
+    private val language = ULocale.forLocale(locale)
+    private val relative = RelativeDateTimeFormatter.getInstance(language, null, RelativeDateTimeFormatter.Style.LONG,
+        DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE)
+    private val zone = ZoneId.systemDefault()
+    private val today = date(now)
+    private fun date(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+
+    fun of(time: Long): String {
+        val minutes = ((now - time) / MINUTE).coerceAtLeast(0)
+        fun ago(count: Long, unit: RelativeDateTimeFormatter.RelativeUnit) =
+            relative.format(count.toDouble(), RelativeDateTimeFormatter.Direction.LAST, unit)
+        if (minutes < 60) return ago(minutes, RelativeDateTimeFormatter.RelativeUnit.MINUTES)
+        if (minutes < 24 * 60) return ago(minutes / 60, RelativeDateTimeFormatter.RelativeUnit.HOURS)
+        val day = date(time)
+        val days = ChronoUnit.DAYS.between(day, today)
+        if (minutes < 7 * 24 * 60) return if (days == 1L)
+            relative.format(RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
+            else ago(days, RelativeDateTimeFormatter.RelativeUnit.DAYS)
+        return DateFormat.getInstanceForSkeleton("yMMMd", language).format(java.util.Date(time))
+    }
+}
+
 /** Feed rows with their age, formatted when the feed changes rather than during composition. */
-internal fun feedRows(rows: List<Publication>, now: Long) = rows.map { item ->
+internal fun feedRows(rows: List<Publication>, now: Long, russian: Boolean): List<SearchVideo> {
+    val device = Locale.getDefault()
+    val ages = AgeText(now, if (russian) Locale.forLanguageTag("ru") else device.takeIf { it.language == "en" } ?: Locale.ENGLISH)
+    return rows.map { feedRow(it, ages, russian) }
+}
+
+private fun feedRow(item: Publication, ages: AgeText, russian: Boolean): SearchVideo {
     val video = item.video
-    val age = DateUtils.getRelativeTimeSpanString(item.published, now, DateUtils.MINUTE_IN_MILLIS).toString()
-    video.copy(detail = listOfNotNull(video.detail?.substringBefore(" · ")?.takeIf { "views" in it }?.let(::shortViews), age)
-        .joinToString(" · "))
+    val age = ages.of(item.published)
+    // The names of several authors can come before the views.
+    val views = video.detail?.split(" · ")?.lastOrNull { "views" in it || "просмотр" in it }
+    return video.copy(detail = listOfNotNull(views?.let { shortViews(it, russian) }, age).joinToString(" · "))
 }
 
 @Composable

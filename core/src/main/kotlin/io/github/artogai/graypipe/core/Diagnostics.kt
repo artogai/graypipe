@@ -38,16 +38,16 @@ object Diagnostics {
     }
 }
 
-private val query = Regex("""(https?://[^\s?#"'<>]+)([?#])[^\s"'<>]*""")
+private val link = Regex("""(https?://[^\s/?#"'<>]+)[/?#][^\s"'<>]*""")
 
 // The JSON parser quotes the response in its message, which can hold titles and IDs.
 private val quoted = Regex("""JSON input:[\s\S]*?(?=\n\s*(?:at |Caused by:|\.\.\. \d)|$)""")
 
 /**
- * Keep scheme, host and path of links. Queries and fragments may hold signatures or positions.
+ * Keep scheme and host of links. The rest may hold signatures or positions, on HLS also the path.
  * Drop quoted responses.
  */
-fun sanitize(text: String) = quoted.replace(query.replace(text) { "${it.groupValues[1]}${it.groupValues[2]}…" }, "JSON input: …")
+fun sanitize(text: String) = quoted.replace(link.replace(text) { "${it.groupValues[1]}/…" }, "JSON input: …")
 
 /**
  * Labels every line one job writes, such as "job=fk3x9a ch=37". It travels with the coroutine through

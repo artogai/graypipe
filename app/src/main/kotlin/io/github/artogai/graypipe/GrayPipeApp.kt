@@ -47,7 +47,8 @@ internal class AppGraph(app: Application) {
     val subscriptions by lazy {
         val database = Room.databaseBuilder<SubscriptionDatabase>(app, "subscriptions.db")
             .setDriver(BundledSQLiteDriver()).build()
-        SubscriptionModel(RoomSubscriptions(database), catalog.subscriptions, avatars, app)
+        SubscriptionModel(RoomSubscriptions(database), catalog.subscriptions, avatars, app,
+            settings.current.map { it.region }.distinctUntilChanged())
     }
 }
 
@@ -58,6 +59,7 @@ internal class SubscriptionModel(
     source: ChannelSource,
     private val avatars: AvatarStore,
     private val app: Application,
+    region: Flow<SearchRegion>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sync = SubscriptionRefresh(store, source)
@@ -65,7 +67,7 @@ internal class SubscriptionModel(
     val channels = store.channels.map { rows -> rows.map { it.channel } }.distinctUntilChanged()
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
     // Format rows off the main thread. The feed re-enters composition when a minimize drag starts.
-    val videos = store.videos.conflate().map { feedRows(it, System.currentTimeMillis()) }.flowOn(Dispatchers.Default)
+    val videos = store.videos.conflate().combine(region) { rows, chosen -> feedRows(rows, System.currentTimeMillis(), chosen.russian) }.flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000), null)
     val message = MutableStateFlow<Int?>(null)
     private var worker: Job? = null

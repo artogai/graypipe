@@ -56,6 +56,27 @@ class DescriptionTest {
             https://www.youtube.com/shorts/abcdefghij2; https://www.youtube.com/@Space! https://www.youtube.com/@orbit"""))
     }
 
+    // The blank characters are no spaces, so the viewer would see only the first address.
+    @Test
+    fun leavesDisguisedAddressesAsText() {
+        assertEquals(emptyList(), links("https://bank.example${"\u2800".repeat(20)}@other.example/x https://user:pw@other.example " +
+            "https://bank.example\u3164\u3164.other.example https://!!!!"))
+        assertEquals(listOf("https://пример.рф/путь"), links("https://пример.рф/путь").map { it.first })
+    }
+
+    // Returning to a video within half an hour asks for no new response, and the translation came back.
+    @Test
+    fun aRefusedVideoKeepsTheDescriptionOfTheOneBefore() {
+        val other = VideoId("abcdefghij2")
+        val answers = PlayerAnswers()
+        answers.put(id, """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"${id.value}","shortDescription":"Орбита"}}""")
+        answers.put(other, """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"For members"}}""")
+        assertEquals("Орбита", answers[id]?.description?.text)
+        assertEquals("For members", answers[other]?.refusal)
+        answers.put(other, null)
+        assertNull(answers[other])
+    }
+
     // Many names in a description belong to other sites. YouTube marks its own.
     @Test
     fun linksOnlyMentionsThatYouTubeKnows() {

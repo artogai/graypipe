@@ -234,10 +234,15 @@ internal fun parseWatchInfo(body: String, id: VideoId): WatchInfo {
     val primary = rows.firstNotNullOfOrNull { it.at("videoPrimaryInfoRenderer") }
     val secondary = rows.firstNotNullOfOrNull { it.at("videoSecondaryInfoRenderer") }
     val owner = secondary.at("owner", "videoOwnerRenderer")
-    val name = owner.at("title").text()
-    val creator = owner.at("navigationEndpoint", "browseEndpoint", "browseId").str()
+    // A video of several channels has a dialog that lists them in place of the owner. The first one leads.
+    val lead = owner.at("navigationEndpoint", "showDialogCommand", "panelLoadingStrategy", "inlineContent", "dialogViewModel",
+        "customContent", "listViewModel", "listItems").list().firstOrNull().at("listItemViewModel")
+    val name = owner.at("title").text() ?: lead.at("title").text()
+    val creator = (owner.at("navigationEndpoint", "browseEndpoint") ?: lead.at("title", "commandRuns").list().firstOrNull()
+        .at("onTap", "innertubeCommand", "browseEndpoint")).at("browseId").str()
     val channel = if (creator != null && channelId.matches(creator) && name != null)
-        Channel(creator, name, owner.at("thumbnail", "thumbnails").image()) else null
+        Channel(creator, name, owner.at("thumbnail", "thumbnails").image()
+            ?: lead.at("leadingAccessory", "avatarViewModel", "image", "sources").image()) else null
     val views = primary.at("viewCount", "videoViewCountRenderer")
     val related = watch.at("secondaryResults", "secondaryResults", "results").list()
         .flatMap { it.at("itemSectionRenderer", "contents")?.list() ?: listOf(it) }

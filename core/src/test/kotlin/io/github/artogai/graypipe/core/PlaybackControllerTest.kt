@@ -278,6 +278,22 @@ class PlaybackControllerTest {
         assertEquals(3, queue.requests)
     }
 
+    // Such a tail used to load the whole playlist while the video started.
+    @Test
+    fun manyLockedVideosDoNotLoadTheWholePlaylist() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val locked = (10..59).map { row("members12$it").copy(members = true) }
+        val playback = controller()
+        val queue = queue(*(listOf(first) + locked + second).toTypedArray())
+        playback.select(first.id, "playlist", first, queue)
+        watching(playback)
+        assertTrue(queue.requests <= 7, "${queue.requests}")
+        assertNull(playback.state.value.next)
+        // Each tap looks a few pages further, until it finds the video.
+        repeat(5) { if (playback.state.value.video == first.id) { playback.next(); watching(playback) } }
+        assertEquals(second.id, playback.state.value.video)
+    }
+
     @Test
     fun playlistGoesOnWhenAVideoEnds() = test {
         catalog.extractor = { profile, _ -> direct(profile) }

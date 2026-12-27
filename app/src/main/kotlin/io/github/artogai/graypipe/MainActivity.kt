@@ -212,8 +212,11 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             minimize()
         }
         if (YouTubeLink.isChannelId(channel)) return show(channel)
+        // Do not cover a page that the viewer opened, or left, in the meantime.
+        val place = browser.place
         resolving = lifecycleScope.launch {
             val id = try { graph.catalog.search.channelId(channel) } catch (_: SearchFailure) { null }
+            if (browser.place != place) return@launch
             if (id != null) show(id)
             else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) openInBrowser(YouTubeLink.channelUrl(channel))
         }

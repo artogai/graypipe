@@ -224,10 +224,14 @@ private fun WatchDetails(
                             Text(name, Modifier.padding(start = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelLarge)
                         }
-                        if (!expanded && detail.isNotEmpty()) Text(if (name != null) "  ·  $detail" else detail,
-                            modifier = Modifier.widthIn(max = 208.dp),
-                            color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall)
+                        if (!expanded && detail.isNotEmpty()) {
+                            // Apart from the text, so its second line starts below the first.
+                            if (name != null) Text("·", Modifier.padding(horizontal = 6.dp), color = Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall)
+                            // Two lines fit the height of the row, so the page does not shift.
+                            Text(detail, Modifier.widthIn(max = 196.dp), color = Color.LightGray, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (expanded) {
                         if (detail.isNotBlank()) Text(detail, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)

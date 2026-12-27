@@ -33,6 +33,7 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
     var page by mutableStateOf<SearchPage?>(null)
     var problem by mutableStateOf<SearchProblem?>(null)
     var manual by mutableStateOf(false)
+    private var barren = 0
     // A page request outlives scrolling away, tab changes and leaving composition, so a response
     // that is already on its way is never thrown away and requested again. It ends with the list.
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() +
@@ -49,12 +50,20 @@ internal class ResultList(feed: Feed, private val job: String = LogLabel.job('p'
         return scope.launch(LogLabel(job)) { fetch(api) }.also { loading = it }
     }
 
+    fun more() {
+        barren = 0
+        manual = false
+    }
+
     private suspend fun fetch(api: SearchProvider) {
         try {
-            val previous = page?.items?.size ?: 0
+            val previous = page?.items.orEmpty()
             data.load(api)
             page = data.page
-            manual = page?.items?.size == previous
+            val items = page?.items.orEmpty()
+            // Hidden videos leave the end of the list in view, which would load a long playlist to its end.
+            barren = if (items.drop(previous.size).any { (it as? SearchVideo)?.locked != true }) 0 else barren + 1
+            manual = items.size == previous.size || barren >= 5
         } catch (e: SearchFailure) {
             Diagnostics.error("page", "$job shown=error problem=${e.problem}")
             problem = e.problem
@@ -138,7 +147,7 @@ internal fun Results(
                             }))
                             TextButton(onClick = { list.problem = null; list.manual = false }) { Text(stringResource(R.string.retry)) }
                         }
-                        more && list.manual -> TextButton(onClick = { list.manual = false }) { Text(stringResource(R.string.load_more)) }
+                        more && list.manual -> TextButton(onClick = list::more) { Text(stringResource(R.string.load_more)) }
                         more -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         hidden > 0 -> Text(pluralStringResource(R.plurals.members_hidden, hidden, hidden), color = Color.LightGray)
                         rows.isEmpty() -> Text(stringResource(R.string.no_results))
@@ -174,9 +183,9 @@ internal fun ChannelRow(channel: Channel, disk: Boolean = false, open: () -> Uni
 }
 
 @Composable
-private fun Detail(text: String, modifier: Modifier = Modifier) {
+private fun Detail(text: String, modifier: Modifier = Modifier, lines: Int = 1) {
     Text(text, modifier, color = Color(0xFFB6B6BC), style = MaterialTheme.typography.bodySmall,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
 /** The row a video was opened from. The watch page shows it until extraction finishes. */
@@ -256,7 +265,8 @@ private fun VideoInfo(video: SearchVideo, visit: ((Channel) -> Unit)?, modifier:
         if (channel != null && visit != null) {
             Detail(channel.title, Modifier.clickable { visit(channel) }.padding(top = 3.dp))
         } else if (visit != null) video.author?.let { Detail(it, Modifier.padding(top = 3.dp)) }
-        video.detail?.let { Detail(it) }
+        // Views and age take a second line in languages with longer words.
+        video.detail?.let { Detail(it, lines = 2) }
     }
 }
 

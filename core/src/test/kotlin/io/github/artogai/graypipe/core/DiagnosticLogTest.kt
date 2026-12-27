@@ -10,11 +10,13 @@ import org.junit.jupiter.api.io.TempDir
 class DiagnosticLogTest {
     @TempDir lateinit var folder: File
 
-    // Signed media links carry tokens in the query. Paths and hosts stay useful for diagnosis.
+    // Signed media links carry tokens in the query, HLS links also in the path. Hosts stay useful for diagnosis.
     @Test
-    fun dropsQueriesAndFragmentsFromLinks() {
-        val line = sanitize("HTTP 403 for https://rr1.googlevideo.com/videoplayback?sig=SECRET&ip=1.2.3.4 then http://x.test/a#t=1")
-        assertEquals("HTTP 403 for https://rr1.googlevideo.com/videoplayback?… then http://x.test/a#…", line)
+    fun keepsOnlyTheHostOfLinks() {
+        val line = sanitize("HTTP 403 for https://rr1.googlevideo.com/videoplayback?sig=SECRET&ip=1.2.3.4 then http://x.test/a#t=1, " +
+            "https://manifest.googlevideo.com/api/manifest/hls/ip/1.2.3.4/id/abc/sig/SECRET/file.m3u8 or https://x.test")
+        assertEquals("HTTP 403 for https://rr1.googlevideo.com/… then http://x.test/… " +
+            "https://manifest.googlevideo.com/… or https://x.test", line)
     }
 
     @Test

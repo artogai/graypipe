@@ -39,8 +39,9 @@ internal class YouTubeFeed(
     private val clock: () -> Long = System::currentTimeMillis,
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val timeout: Long = 8_000,
+    private val region: () -> SearchRegion = { SearchRegion() },
 ) : ChannelSource {
-    private val web = InnerTube(http).apply { locale = YouTubeLocale("US", "en") }
+    private val web = InnerTube(http)
     // Atom feeds are static files. Browse is the API, so space its calls even across parallel checks.
     private val browseGate = kotlinx.coroutines.sync.Mutex()
     private var nextBrowse = 0L
@@ -79,6 +80,8 @@ internal class YouTubeFeed(
     private suspend fun browse(channel: Channel, tab: ChannelTab): Pair<Channel, List<SearchVideo>> {
         paceBrowse()
         return fetch {
+            // The language of the channel page, so a video has one title in both.
+            web.locale = YouTubeLocale("US", if (region().russian) "ru" else "en")
             logged("browse tab=${tab.name.lowercase()}") { note ->
                 val body = note.body(web.browse(YouTubeClient.WEB, browseId = channel.id, params = tab.browseParams))
                 val owner = channelMetadata(body, channel)
@@ -173,17 +176,21 @@ internal class YouTubeFeed(
         }
 }
 
-private val relativeTime = Regex("""(\d+) (second|minute|hour|day|week|month|year)s? ago""")
+private val relativeTime = Regex("""(\d+)\s(second|minute|hour|day|week|month|year)s? ago|""" +
+    """(\d+)[\s\u00a0](секунд|минут|час|день|дн|недел|месяц|год|лет)[а-я]*[\s\u00a0]назад""")
 private val units = mapOf("second" to 1000L, "minute" to MINUTE, "hour" to 60 * MINUTE, "day" to DAY,
-    "week" to 7 * DAY, "month" to 30 * DAY, "year" to 365 * DAY)
+    "week" to 7 * DAY, "month" to 30 * DAY, "year" to 365 * DAY,
+    "секунд" to 1000L, "минут" to MINUTE, "час" to 60 * MINUTE, "день" to DAY, "дн" to DAY,
+    "недел" to 7 * DAY, "месяц" to 30 * DAY, "год" to 365 * DAY, "лет" to 365 * DAY)
 
 // Browse has rounded ages. Preserve order within ties and let Atom timestamps supersede estimates.
 internal fun datedUploads(rows: List<SearchVideo>, now: Long) = rows.mapIndexedNotNull { index, video ->
-    val age = relativeTime.find(video.detail.orEmpty())?.destructured
+    // Only the groups of the language that matched are filled.
+    val age = relativeTime.find(video.detail.orEmpty())?.groupValues?.drop(1)?.filter { it.isNotEmpty() }
     val time = if (age == null) {
         if (!video.live) return@mapIndexedNotNull null
         now
-    } else now - age.component1().toLong().coerceAtMost(100_000) * units.getValue(age.component2())
+    } else now - age[0].toLong().coerceAtMost(100_000) * units.getValue(age[1])
     Publication(video, time - index, exact = false)
 }
 

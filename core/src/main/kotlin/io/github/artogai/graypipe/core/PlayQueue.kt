@@ -15,9 +15,12 @@ interface PlayQueue {
 data class QueuePlace(
     val queue: PlayQueue, val number: Int, val size: Int, val more: Boolean,
     val previous: SearchVideo?, val next: SearchVideo?,
-    /** Few loaded videos are left, so the next page is needed soon. */
-    val short: Boolean,
-)
+    /** How many loaded videos after this one can play. */
+    val ahead: Int,
+) {
+    /** Few are left, so the next page is needed soon. */
+    val short get() = more && ahead < 3
+}
 
 internal fun PlayQueue.place(id: VideoId): QueuePlace? {
     val page = pages.value ?: return null
@@ -25,5 +28,5 @@ internal fun PlayQueue.place(id: VideoId): QueuePlace? {
     val index = videos.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return null
     val after = videos.drop(index + 1).filter { !it.locked }
     return QueuePlace(this, index + 1, videos.size, page.next != null,
-        videos.take(index).lastOrNull { !it.locked }, after.firstOrNull(), page.next != null && after.size < 3)
+        videos.take(index).lastOrNull { !it.locked }, after.firstOrNull(), after.size)
 }

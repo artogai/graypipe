@@ -76,9 +76,11 @@ class YouTubeExtractor internal constructor(
     private val discovery = lazy { YouTubeSearch(searchHttp.value, searchPolicy, region) }
     override val search: SearchProvider get() = discovery.value
     override val comments: CommentProvider get() = discovery.value
-    private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy) }
+    private val feeds = lazy { YouTubeFeed(feedHttp.value, feedPolicy, region = region) }
     override val subscriptions: ChannelSource get() = feeds.value
     private val tube = InnerTube(http)
+    // The watch page follows the chosen language. Requests for playback keep the default one.
+    private val pages = InnerTube(http)
     private val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
     private val cipher = YouTubeCipherService(http, config)
     private val extractor = InnerTubeExtractor(YtConfigParserImpl(http, tube, config, cipherService = cipher), cipher, tube)
@@ -133,19 +135,19 @@ class YouTubeExtractor internal constructor(
         metadata(30_000) { logged("prewarm") { extractor.prewarm() } }
     }
 
-    /** What the last player response says beside the streams. It costs no request of its own. */
-    private class Answer(val video: VideoId, val description: Description?, val refusal: String?)
-    @Volatile private var answer: Answer? = null
+    private val answers = PlayerAnswers()
 
-    override fun refusal(videoId: VideoId) = answer?.takeIf { it.video == videoId }?.refusal
+    override fun refusal(videoId: VideoId) = answers[videoId]?.refusal
 
     override suspend fun watchInfo(videoId: VideoId) = metadata {
         logged("next watch") { note ->
-            val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
+            pages.visitorData = tube.visitorData
+            pages.locale = tube.locale.copy(hl = region().hl)
+            val response = pages.next(YouTubeClient.WEB, videoId = videoId.value)
             note.status = response.status.value
             if (response.status.value == 200) parseWatchInfo(note.body(response), videoId) else null
         }
-    }?.let { info -> info.original(answer?.takeIf { it.video == videoId }?.description, videoId) }
+    }?.let { info -> info.original(answers[videoId]?.description, videoId) }
 
     // Reuse the session's visitor. A fresh identity for every video costs a request and looks
     // like many new visitors from one address. Refresh it only for a bot check.
@@ -166,7 +168,7 @@ class YouTubeExtractor internal constructor(
                 Diagnostics.info("extract", labelled("visitor refresh after sign-in request"))
                 continue
             }
-            answer = body?.let { runCatching { Answer(videoId, parseDescription(it, videoId), parseRefusal(it)) }.getOrNull() }
+            answers.put(videoId, body)
             return body
         }
         return null
@@ -232,6 +234,7 @@ class YouTubeExtractor internal constructor(
                 cipher.dispose()
             } finally {
                 tube.close()
+                pages.close()
                 http.close()
             }
         }

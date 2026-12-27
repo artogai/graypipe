@@ -2,6 +2,25 @@ package io.github.artogai.graypipe.youtube
 
 import io.github.artogai.graypipe.core.*
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/**
+ * What the last player responses say beside the streams, so it costs no request of its own. Several are kept, because
+ * a refused video or a broadcast does not replace the cached details of the video before it, which then needs no new response.
+ */
+internal class PlayerAnswers {
+    class Answer(val description: Description?, val refusal: String?)
+    private val kept = object : LinkedHashMap<VideoId, Answer>() {
+        override fun removeEldestEntry(eldest: Map.Entry<VideoId, Answer>) = size > 8
+    }
+
+    @Synchronized operator fun get(id: VideoId) = kept[id]
+
+    @Synchronized fun put(id: VideoId, body: String?) {
+        kept.remove(id)
+        body?.let { runCatching { Answer(parseDescription(it, id), parseRefusal(it)) }.getOrNull() }?.let { kept[id] = it }
+    }
+}
 
 /** The text as the author wrote it. The watch page has it translated, a player response does not. */
 internal data class Description(val text: String, val seconds: Int)
@@ -30,6 +49,9 @@ internal fun WatchInfo.original(original: Description?, video: VideoId): WatchIn
         val (address, hours, minutes, onlyMinutes, seconds, name) = match.destructured
         if (address.isNotEmpty()) {
             val url = address.withoutPunctuation()
+            // "https://bank.example" followed by blank characters and "@other.example" opens the other site.
+            val parsed = url.toHttpUrlOrNull()
+            if (parsed == null || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return@mapNotNull null
             return@mapNotNull TextLink(match.range.first, match.range.first + url.length, target(url, channels))
         }
         if (name.isNotEmpty()) {

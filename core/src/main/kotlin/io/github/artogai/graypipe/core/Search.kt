@@ -1,5 +1,6 @@
 package io.github.artogai.graypipe.core
 
+import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +64,10 @@ data class Playlist(
 }
 
 /** Search language and country. Unset fields follow the device. */
-data class SearchRegion(val language: String? = null, val country: String? = null)
+data class SearchRegion(val language: String? = null, val country: String? = null) {
+    /** The feed reads ages and writes views in Russian or English. Other languages get it in English. */
+    val russian get() = (language ?: Locale.getDefault().language) == "ru"
+}
 
 data class SearchPage(
     val items: List<SearchItem>, val next: String?, val correction: String? = null,

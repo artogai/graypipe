@@ -23,6 +23,9 @@ internal val ChannelTab.browseParams: String get() = when (this) {
     ChannelTab.PLAYLISTS -> "EglwbGF5bGlzdHPyBgQKAkIA"
 }
 
+/** The chosen language, or the one of the device at this moment. */
+internal val SearchRegion.hl get() = language ?: Locale.getDefault().language.ifBlank { "en" }
+
 internal class YouTubeSearch(
     private val http: HttpClient,
     private val policy: ApiPolicy,
@@ -33,7 +36,7 @@ internal class YouTubeSearch(
     // Read the device locale on each request, so an unset choice follows system changes.
     private fun locale() = Locale.getDefault().let { device ->
         val chosen = region()
-        YouTubeLocale(chosen.country ?: device.country.ifBlank { "US" }, chosen.language ?: device.language.ifBlank { "en" })
+        YouTubeLocale(chosen.country ?: device.country.ifBlank { "US" }, chosen.hl)
     }
 
     fun close() = web.close()

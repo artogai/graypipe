@@ -25,7 +25,7 @@ Videos that only paying members of a channel can play are hidden everywhere by d
 
 ### Search region
 
-**Language** and **Country** in Settings affect search, suggestions and channel pages. **Device** (default) reads the phone locale on every request, so a later change of the phone language applies without visiting Settings. The choices are the values the YouTube picker accepts (the same lists as NewPipeExtractor).
+**Language** and **Country** in Settings affect search, suggestions, channel pages and comments. The language also applies to the views, date and recommendations of the open video, and to the subscription feed when it is Russian. The title and description of the open video stay as the author wrote them. **Device** (default) reads the phone locale on every request, so a later change of the phone language applies without visiting Settings. The choices are the values the YouTube picker accepts (the same lists as NewPipeExtractor).
 
 ## Search and channel pages
 
@@ -84,7 +84,7 @@ Videos that only paying members of a channel can play are hidden everywhere by d
 - **Pitfall:** Atom lists scheduled streams, premieres and finished streams like any upload, with the same fields. Views do not identify an announcement: visitors of its waiting page count, so it can have one or two. The Videos tab omits streams, including finished ones.
 - **Pitfall:** on many days Atom answers 503 for most channels from about 03:00 to 08:00 UTC (seen December 2026). It is not a rate limit: some channels always work, others fail even on a single request, and no 429 came with it. Every such channel then loads its Videos tab, so a pass takes much longer.
 - **Pitfall:** Atom feed headers now omit the `UC` prefix of the channel ID. Matching must tolerate it, or every feed is rejected and all channels fall back to the Videos tab with estimated dates.
-- Browse-only dates are estimated from English relative ages.
+- Browse-only dates are estimated from relative ages in English or Russian ([datedUploads](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/YouTubeFeed.kt)). Tabs are requested in Russian when the chosen or device language is Russian, otherwise in English. The feed writes view counts and ages in the same language, with [AgeText](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) in place of DateUtils, which knows only the language of the phone. After a language change, saved titles follow when the tab of their channel is loaded next.
 - The feed is a rolling window of discovered uploads. It does not backfill old pages or reliably detect current broadcasts.
 
 ## Storage
@@ -95,7 +95,7 @@ Videos that only paying members of a channel can play are hidden everywhere by d
 - Removing a channel cascades to its subscription and videos. A collaboration listed by several subscribed channels keeps a row per channel; the feed shows it once and prefers an exact Atom time.
 - Retention is 180 days. The first available thumbnail URL stays stable across Atom and browse updates to avoid image reloads.
 - Keep the versioned Room schema and write migrations for changes. Version 1 was rewritten once while only one phone had data; do not do that again once others use the app.
-- [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) observes the database, keeps stable keys during refresh, formats rows on a background dispatcher and stops collecting while hidden.
+- [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) observes the database, keeps stable keys during refresh, formats rows on a background dispatcher and stops collecting while hidden. Views and age wrap to a second line where a language needs it; the title gives up a line, so rows keep their height.
 - Feed thumbnails use a 150 MiB Coil disk cache, separate from memory-only search images. Android's **Clear cache** empties it. Avatars are private WebP files, refreshed weekly and removed on unsubscribe. An avatar URL refused with an HTTP error is not retried for a day.
 - Settings are SharedPreferences (`shared_prefs/settings.xml`). Unknown stored values are ignored on read and fall back to defaults. An unset search language or country means Device.
 - Android backup is disabled. Exported files are the user's backup.

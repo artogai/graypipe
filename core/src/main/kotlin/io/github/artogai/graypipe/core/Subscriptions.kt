@@ -37,19 +37,31 @@ data class Publication(
     val video: SearchVideo, val published: Long, val exact: Boolean = true, val fromTab: Boolean = true,
 )
 
-private val exactViews = Regex("""^(\d{4,}) views""")
+private val exactViews = Regex("""^(\d+) views""")
 
-/** Writes an exact count from Atom as YouTube's lists do: "385123 views" becomes "385K views", always rounded down. */
-fun shortViews(detail: String) = exactViews.replace(detail) { match ->
+/**
+ * Writes an exact count from Atom as YouTube's lists do: "385123 views" becomes "385K views" or
+ * "385 тыс. просмотров", always rounded down.
+ */
+fun shortViews(detail: String, russian: Boolean = false) = exactViews.replace(detail) { match ->
     val count = match.groupValues[1].toLongOrNull() ?: return@replace match.value
     val (unit, mark) = when {
-        count >= 1_000_000_000 -> 1_000_000_000L to "B"
-        count >= 1_000_000 -> 1_000_000L to "M"
-        else -> 1_000L to "K"
+        count >= 1_000_000_000 -> 1_000_000_000L to if (russian) " млрд" else "B"
+        count >= 1_000_000 -> 1_000_000L to if (russian) " млн" else "M"
+        count >= 1_000 -> 1_000L to if (russian) " тыс." else "K"
+        else -> 1L to ""
     }
     val whole = count / unit
     val tenth = count % unit * 10 / unit
-    (if (whole < 10 && tenth > 0) "$whole.$tenth" else "$whole") + "$mark views"
+    val number = if (whole < 10 && tenth > 0) "$whole${if (russian) ',' else '.'}$tenth" else "$whole"
+    val word = when {
+        !russian -> "views"
+        unit > 1 || count % 100 in 11..14 -> "просмотров"
+        count % 10 == 1L -> "просмотр"
+        count % 10 in 2..4 -> "просмотра"
+        else -> "просмотров"
+    }
+    "$number$mark $word"
 }
 
 /** Whether the Atom feed contributed. Only diagnostics read it. */

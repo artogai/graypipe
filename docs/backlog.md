@@ -63,22 +63,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ## Small things
 
-### Feed in the viewer's language, Russian first
-
-**Status:** planned
-
-**Why:** the feed always asks for channel tabs in English, while a channel page opens in the language from Settings or the phone. YouTube translates titles into the request language, so with a Russian phone the feed can show an English title where the channel page shows a Russian one.
-
-**Scope:**
-- The feed requests channel tabs in the same language as the channel page, so both show the same title.
-- Read ages ("3 days ago") in Russian. The feed dates videos missing from Atom by this text, and today only English is understood.
-- Show Russian view counts too. The feed now keeps only text with the word "views" and shortens Atom counts in English.
-- Languages we cannot read stay on English requests, as now.
-
-**Done when:** with Russian selected, a video has one title in the feed and on its channel page, and videos missing from Atom still get a date, with offline fixtures for both languages.
-
----
-
 ### Direct HTTP 403
 
 **Status:** waiting (logs)

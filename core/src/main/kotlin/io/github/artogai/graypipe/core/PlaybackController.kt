@@ -126,6 +126,8 @@ private const val RESTART_AFTER_MS = 3_000
 
 /** How far to look for the video of a link in its playlist. A page has up to 100 videos. */
 private const val LINK_PAGES = 5
+/** Pages in a row without a video that can play. A playlist may hold hundreds of videos for members. */
+private const val BARREN_PAGES = 5
 
 /** Survives activity recreation. Holds no signed links. */
 data class PlaybackSnapshot(
@@ -200,7 +202,8 @@ class PlaybackController(
     private var position = 0L
     private var play = true
     // The video is known to be vertical, from its list, its link or its first stream.
-    private var upright = false
+    var upright = false
+        private set
     private var startAt: ProfileId? = null
     private var refreshed: ProfileId? = null
     private var budget = RecoveryBudget()
@@ -266,7 +269,11 @@ class PlaybackController(
             // A tap replaces a waiting autoplay, which gives up when the viewer watches the end again.
             advance?.cancel()
             advance = scope.launch {
-                queue.request().join()
+                for (page in 1..BARREN_PAGES) {
+                    val loaded = queue.pages.value
+                    queue.request().join()
+                    if (current.next != null || !current.hasNext || queue.pages.value === loaded) break
+                }
                 // The viewer may be watching the end again by now.
                 val rewatched = origin == "autoplay" && current.player?.expectsProgress == true
                 if (current.next != null && !rewatched) moveOn(origin)
@@ -352,9 +359,14 @@ class PlaybackController(
                 if (queue.pages.value === loaded) break
             }
             // A page without new videos changes nothing here, so it cannot start a chain of requests.
+            var ahead = -1
+            var barren = 0
             queue.pages.mapNotNull { queue.place(id) }.distinctUntilChanged().collect {
                 show(it)
-                if (!it.short) return@collect
+                barren = if (it.ahead > ahead) 0 else barren + 1
+                ahead = it.ahead
+                // Next goes on from here when the viewer asks for it.
+                if (!it.short || barren >= BARREN_PAGES) return@collect
                 // The page arrives from within its own request. Let that end, or it blocks the next one.
                 yield()
                 queue.request()

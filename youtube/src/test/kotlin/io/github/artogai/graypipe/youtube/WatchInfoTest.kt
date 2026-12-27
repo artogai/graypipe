@@ -108,4 +108,36 @@ class WatchInfoTest {
         assertTrue(info.related.isEmpty())
         assertNull(info.channel)
     }
+
+    // A video of several channels has a dialog that lists them in place of the owner.
+    @Test
+    fun collaborationBelongsToItsFirstChannel() {
+        fun row(name: String, id: String) = """{"listItemViewModel":{"title":{"content":"$name","commandRuns":[{"onTap":
+            {"innertubeCommand":{"browseEndpoint":{"browseId":"$id"}}}}]},"leadingAccessory":{"avatarViewModel":
+            {"image":{"sources":[{"url":"https://yt3.ggpht.com/$name","width":88}]}}}}}"""
+        val info = parseWatchInfo("""{"contents":{"twoColumnWatchNextResults":{"results":{"results":{"contents":[
+            {"videoSecondaryInfoRenderer":{"owner":{"videoOwnerRenderer":{"attributedTitle":{"content":"Orbit and Comet"},
+            "navigationEndpoint":{"showDialogCommand":{"panelLoadingStrategy":{"inlineContent":{"dialogViewModel":{"customContent":
+            {"listViewModel":{"listItems":[${row("Orbit", "UC1234567890123456789012")},${row("Comet", "UC2234567890123456789012")}]}}}}}}}
+            }}}}]}}}}}""", VideoId("abcdefghijk"))
+        assertEquals(Channel("UC1234567890123456789012", "Orbit", "https://yt3.ggpht.com/Orbit"), info.channel)
+    }
+
+    // The app only shows these texts, so any language works. Lengths and marks must not depend on it.
+    @Test
+    fun readsTheWatchPageInRussian() {
+        val info = parseWatchInfo("""{"contents":{"twoColumnWatchNextResults":{"results":{"results":{"contents":[
+            {"videoPrimaryInfoRenderer":{"viewCount":{"videoViewCountRenderer":{"viewCount":{"simpleText":"66\u00a0402 просмотра"}}},
+            "relativeDateText":{"simpleText":"12 часов назад"},"dateText":{"simpleText":"27 дек. 2026 г."}}}]}},
+            "secondaryResults":{"secondaryResults":{"results":[{"lockupViewModel":{"contentId":"12345678901",
+            "contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Полёт"},
+            "metadata":{"contentMetadataViewModel":{"metadataRows":[{"metadataParts":[{"text":{"content":"Орбита"}}]},
+            {"metadataParts":[{"text":{"content":"38 тыс."}},{"text":{"content":"5 ч назад"}}]}]}}}},
+            "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
+            {"thumbnailBadgeViewModel":{"text":"12:34","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}]}}]}}}}]}}}}}""", VideoId("abcdefghijk"))
+        assertEquals(listOf("66\u00a0402 просмотра", "12 часов назад", "27 дек. 2026 г."), listOf(info.views, info.date, info.fullDate))
+        val row = info.related.single()
+        assertEquals(listOf("Полёт", "Орбита", "12:34", "38 тыс. · 5 ч назад"), listOf(row.title, row.author, row.duration, row.detail))
+        assertFalse(row.upcoming)
+    }
 }

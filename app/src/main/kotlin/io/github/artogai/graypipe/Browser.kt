@@ -47,6 +47,8 @@ internal class BrowserState {
     var playlist by mutableStateOf<PlaylistPage?>(null)
     // A channel opened from a playlist covers it and the channel below. Back brings both back.
     private val covered = mutableListOf<Pair<PlaylistPage, ChannelState?>>()
+    /** Changes with every page that opens or closes. */
+    val place get() = listOf(channel, playlist, results, searching, editing, settings)
     val home get() = !searching && channel == null && playlist == null
     var rejected by mutableStateOf<String?>(null)
     var settings by mutableStateOf(false)

@@ -156,7 +156,7 @@ W feed job=f3k9x2 done ok=178 partial=1 failed=0 … videosTab=9 liveTab=3 ms=41
 - A video logs where it was opened from, the first frame, recovery steps, every error and notice shown, and how it ended (`user`, `next`, `previous`, `anotherVideo`, `taskRemoved` or `service`).
 - Parser failures and unknown extraction errors log a warning, with a stack trace on the first occurrence of each kind. Storage failures log an error, because the viewer sees a message.
 - An uncaught exception is written synchronously before the process ends. On Android 11+ the next start records why earlier processes ended (crash, ANR, low memory, user stop).
-- Every line passes a filter that removes URL queries and fragments. Never log signed URLs, cookies, tokens, request headers, video or channel IDs, titles or search text. Sanitize fixtures and reports.
+- Every line passes a filter that leaves only scheme and host of links. HLS links hold signatures in the path too. Never log signed URLs, cookies, tokens, request headers, video or channel IDs, titles or search text. Sanitize fixtures and reports.
 
 ## Investigating a live failure
 

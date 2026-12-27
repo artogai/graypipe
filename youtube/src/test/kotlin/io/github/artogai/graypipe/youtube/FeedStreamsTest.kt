@@ -48,16 +48,19 @@ class FeedStreamsTest {
         val durations get() = update.videos.associate { it.video.id.value to it.video.duration }
     }
 
+    private val asked = mutableListOf<String>()
+
     /**
      * One check of a channel whose [confirmed] videos are in the feed. Without them it is the first check.
      * A null page makes its tab fail.
      */
     private fun check(vararg entries: String, confirmed: Set<String> = emptySet(),
-        videos: String? = videosTab, live: String? = liveTab): Pass = runBlocking {
+        videos: String? = videosTab, live: String? = liveTab, region: SearchRegion = SearchRegion("en")): Pass = runBlocking {
         val atom = """<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015"
             xmlns:media="http://search.yahoo.com/mrss/"><yt:channelId>${channel.id}</yt:channelId>
             <author><name>Example</name></author>${entries.joinToString("")}</feed>"""
         val requests = mutableListOf<String>()
+        asked.clear()
         val client = HttpClient(OkHttp) {
             engine {
                 config {
@@ -71,6 +74,7 @@ class FeedStreamsTest {
                             else -> error("Unexpected request ${request.url.encodedPath}")
                         }
                         requests += name
+                        Regex("\"hl\":\"([^\"]+)").find(body)?.let { asked += it.groupValues[1] }
                         Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                             .code(if (page == null) 500 else 200).message("").body(page.orEmpty().toResponseBody()).build()
                     }
@@ -78,7 +82,7 @@ class FeedStreamsTest {
             }
             install(ContentNegotiation) { json() }
         }
-        val source = YouTubeFeed(client, ApiPolicy(), { now }, {})
+        val source = YouTubeFeed(client, ApiPolicy(), { now }, {}, region = { region })
         try {
             val reconciled = if (confirmed.isEmpty()) 0 else now
             Pass(source.load(Subscription(channel, 1, reconciled = reconciled), emptyList(),
@@ -175,6 +179,19 @@ class FeedStreamsTest {
         assertEquals(emptyList(), open.update.withdrawn)
         // Without an entry in Atom, the weekly reconciliation finds it.
         assertEquals("10:00", check(upload, videos = tab("videos", early, normal)).durations["members0001"])
+    }
+
+    @Test
+    fun asksForTabsInTheLanguageOfTheChannelPage() {
+        val videos = tab("videos", card("upload00001", "35:52", "58 тыс. просмотров", "15 часов назад"),
+            card("older000001", "10:00", "13 тыс. просмотров", "3 дня назад"))
+        val live = tab("streams", card("streamed001", "1:07:28", "51 тыс. просмотров", "Трансляция закончилась 5 дней назад"))
+        val pass = check(upload, stream, videos = videos, live = live, region = SearchRegion("ru"))
+        assertEquals(listOf("ru", "ru"), asked)
+        assertEquals(setOf("upload00001", "streamed001", "older000001"), pass.durations.keys)
+        // Ages in other languages are not understood.
+        check(upload, region = SearchRegion("de"))
+        assertEquals(listOf("en"), asked)
     }
 
     @Test

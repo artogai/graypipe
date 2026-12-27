@@ -16,6 +16,15 @@ class SubscriptionTest {
     private val channel = Channel("UCabcdefghijklmnopqrstuv", "Planes, trains and \"cars\"")
     private val confirmed = setOf(VideoId("abcdefghijk"))
 
+    // Such a name would stay in the database and stall the list of channels each time.
+    @Test
+    fun importShortensEndlessNames() {
+        val name = "x".repeat(1_000_000)
+        val csv = SubscriptionFiles.decode("Channel ID,Channel URL,Channel title\n${channel.id},,$name")
+        val json = SubscriptionFiles.decode(SubscriptionFiles.encode(listOf(channel.copy(title = name))))
+        assertEquals(listOf(200, 200), (csv + json).map { it.title.length })
+    }
+
     @Test
     fun importsOnlyYoutubeAndRoundTripsEscapedNames() {
         val csv = "Channel ID,Channel URL,Channel title\n" +
@@ -116,6 +125,22 @@ class SubscriptionTest {
             source.close()
             client.close()
         }
+    }
+
+    // As YouTube wrote them in December 2026.
+    @Test
+    fun readsAgesInRussian() {
+        val now = Instant.parse("2026-12-28T00:00:00Z").toEpochMilli()
+        fun days(age: String) = datedUploads(listOf(SearchVideo(VideoId("12345678901"), "", null, null, null, null, false, age)), now)
+            .singleOrNull()?.let { (now - it.published) / DAY.toDouble() }
+        for ((age, days) in listOf("13 тыс. просмотров · 1 день назад" to 1, "261 тыс. просмотров · 3 дня назад" to 3,
+            "153 тыс. просмотров · 5 дней назад" to 5, "104 тыс. просмотров · 2 недели назад" to 14, "1 неделю назад" to 7,
+            "150 тыс. просмотров · Трансляция закончилась 1 месяц назад" to 30, "8 месяцев назад" to 240, "1 год назад" to 365,
+            "2 года назад" to 730, "6 лет назад" to 2190, "3\u00a0дня\u00a0назад" to 3))
+            assertEquals(days.toDouble(), days(age), age)
+        assertEquals(0.5, days("12 часов назад"))
+        assertEquals(1 / 24.0, days("60 минут назад")!!, 1e-9)
+        assertNull(days("Планируемая дата публикации: 28.01.2027, 04:00"))
     }
 
     // A rejected feed used to look like a network error, which hid a format change on every channel.

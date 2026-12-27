@@ -159,7 +159,8 @@ internal class PlayerControls(
         // Media3 also calls this when the button is set to the state it should show.
         view.setFullscreenButtonClickListener { pressed ->
             if (pressed == full) return@setFullscreenButtonClickListener
-            onFullscreen(player.videoSize.run { height > width })
+            // Before the first frame only the list, the link or the source may know the shape.
+            onFullscreen(player.videoSize.run { if (height > 0) height > width else playback.upright })
             // The window may ignore the request. The button follows the layout, not the tap.
             view.setFullscreenButtonState(full)
         }

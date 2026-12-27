@@ -43,14 +43,14 @@ One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPi
 - [Browser](../app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps search, channel pages and settings in activity memory and handles Back. [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) is the feed. [Results](../app/src/main/kotlin/io/github/artogai/graypipe/Results.kt) and [ChannelPages](../app/src/main/kotlin/io/github/artogai/graypipe/ChannelPages.kt) are the lists.
 - [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) owns ExoPlayer and the MediaSession; [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) owns the rules. See [playback](playback.md).
 - [FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
-- [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. A new setting keeps the behavior from before it existed, except autoplay in playlists: a playlist is opened to be played in order, so it is on.
+- [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. A new setting keeps the behavior from before it existed, except autoplay in playlists, which is on because a playlist is opened to be played in order, and members-only videos, which are hidden because they cannot play.
 
 | Setting | Default | Read by |
 | --- | --- | --- |
 | Auto quality limit | 1080p | PlaybackController, per video |
 | Audio language | Original | PlaybackController, per video |
 | Autoplay in playlists | On | PlaybackController, when a video ends |
-| Search language, country | Device | YouTubeSearch, per request |
+| Search language, country | Device | YouTubeSearch, per request; language also in the watch page and, for Russian, YouTubeFeed |
 | Show upcoming streams | Off | Lists in the UI |
 | Show members-only videos | Off | Lists in the UI |
 
@@ -80,7 +80,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Videos for members are hidden by default and never appear in the subscription feed, because GrayPipe has no sign-in and cannot play them. The feed drops them instead of saving a mark, which would grow stale when a video opens.
 - A video that its author makes private or deletes later stays in the subscription feed until it expires, and opening it shows the error screen. Lists carry no mark for this; the video would only be missing from them. Absence from Atom proves nothing: 3 of 88 ordinary videos on eight channels were not in it (December 2026). A questionable idea, not built: drop a video that Atom listed before and omits now while it still lists older ones. It needs no extra requests, but an incomplete Atom response would silently hide good videos, and it is unverified that Atom drops a private one at all.
 - Atom only signals a change; a new video enters the feed once the Videos or Live tab lists it. Guessing from Atom views let announcements through, and Atom has no field that marks them.
-- Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed keeps the title from the tab, although Atom has the original, so a video has one name in both lists. A renamed video changes in the feed when a tab is loaded next.
+- Channel pages show the titles YouTube returns, so some are translated into the request language. The WEB API has no switch for originals. Asking again in a rarely translated language returns them, but doubles the requests and is a workaround. The feed keeps the title from the tab, although Atom has the original, so a video has one name in both lists. For the same reason the feed asks for tabs in the language of the channel page, but only in Russian: other languages get the feed in English, because it must read the ages. A renamed video changes in the feed when a tab is loaded next.
 - Descriptions show the original text, as in Grayjay, also in a language the viewer does not read. The translation from YouTube breaks times, and the chapters beside it are not translated.
 - Tapping a playlist opens its list, as in NewPipe. The YouTube site starts the first video at once, which takes away the choice of where to begin.
 - No baseline profile of our own. On a Galaxy S23 (2026-12-27, ten cold starts each) the first frame came after about 160 ms right after an install and about 125 ms once Android had compiled what is used often. The stored feed shows before the opening animation ends. A profile could win about 35 ms for the first days after an update.
@@ -106,7 +106,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - Next skips videos already played since the player opened, as NewPipe does. Recommendations often point back at each other, and next would bounce between two videos. After previous, next returns to the video that was left.
 - In a playlist, next and previous follow its order only. It ends with its last video: going on with recommendations would leave the playlist unnoticed.
 - A playlist opens at the current video without marking its row. The row comes first on the screen and the mini-player shows its title, so a highlight would add little.
-- The place in a playlist counts the loaded videos. YouTube's own count is a translated text and includes videos the list does not show.
+- The place in a playlist counts the loaded videos. It includes hidden ones, such as videos for members, so the number can skip. YouTube's own count is a translated text.
 - Previous restarts the video or opens the one played before, by Media3's 3-second default. System controls behave this way in other media apps.
 - System bars stay hidden in fullscreen, because the controls have a back arrow.
 

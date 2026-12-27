@@ -20,6 +20,15 @@ class SearchResultsTest {
     }
 
     @Test
+    fun shortensViewsInRussian() {
+        for ((exact, short) in listOf("0" to "0 просмотров", "1" to "1 просмотр", "3" to "3 просмотра", "12" to "12 просмотров",
+            "121" to "121 просмотр", "1000" to "1 тыс. просмотров", "1290" to "1,2 тыс. просмотров",
+            "385123" to "385 тыс. просмотров", "8463000" to "8,4 млн просмотров", "2000000000" to "2 млрд просмотров"))
+            assertEquals(short, shortViews("$exact views", russian = true))
+        assertEquals("13 тыс. просмотров", shortViews("13 тыс. просмотров", russian = true))
+    }
+
+    @Test
     fun retriesKeepTheCursorAndRepeatedTokensStop() = runBlocking {
         val a = Channel("a","one")
         val b = Channel("b","two")
