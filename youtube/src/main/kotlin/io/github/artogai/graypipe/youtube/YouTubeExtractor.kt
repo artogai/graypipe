@@ -133,13 +133,16 @@ class YouTubeExtractor internal constructor(
         metadata(30_000) { logged("prewarm") { extractor.prewarm() } }
     }
 
+    // Of the last player response. A description costs no request of its own.
+    @Volatile private var description: Pair<VideoId, Description?>? = null
+
     override suspend fun watchInfo(videoId: VideoId) = metadata {
         logged("next watch") { note ->
             val response = tube.next(YouTubeClient.WEB, videoId = videoId.value)
             note.status = response.status.value
             if (response.status.value == 200) parseWatchInfo(note.body(response), videoId) else null
         }
-    }
+    }?.let { info -> info.original(description?.takeIf { it.first == videoId }?.second, videoId) }
 
     // Reuse the session's visitor. A fresh identity for every video costs a request and looks
     // like many new visitors from one address. Refresh it only for a bot check.
@@ -160,6 +163,7 @@ class YouTubeExtractor internal constructor(
                 Diagnostics.info("extract", labelled("visitor refresh after sign-in request"))
                 continue
             }
+            description = videoId to body?.let { runCatching { parseDescription(it, videoId) }.getOrNull() }
             return body
         }
         return null

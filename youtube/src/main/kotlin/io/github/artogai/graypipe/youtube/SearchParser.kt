@@ -4,10 +4,10 @@ import io.github.artogai.graypipe.core.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-private fun JsonElement?.at(vararg keys: String) =
+internal fun JsonElement?.at(vararg keys: String) =
     keys.fold(this) { e, key -> (e as? JsonObject)?.get(key) }
 private fun JsonElement?.list() = (this as? JsonArray).orEmpty()
-private fun JsonElement?.str() = (this as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+internal fun JsonElement?.str() = (this as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 private fun JsonElement?.text() = at("simpleText").str() ?: at("content").str()
     ?: at("runs").list().joinToString("") { it.at("text").str().orEmpty() }.takeIf { it.isNotBlank() }
 
