@@ -80,6 +80,9 @@ internal class PlayerControls(
     onFullscreen: () -> Unit,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** A finger is on the seek bar. */
+    var seeking = false
+        private set
     private var audioMenu: Job? = null
     private val source get() = checkNotNull(playback.source)
     private val live get() = (source as? Extraction.Hls)?.live == true || player.isCurrentMediaItemLive
@@ -171,11 +174,13 @@ internal class PlayerControls(
         }
         (view.findViewById<View>(MediaR.id.exo_progress) as TimeBar).addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(bar: TimeBar, position: Long) {
+                seeking = true
                 footer.scrubbing(true)
                 scrub(position)
             }
             override fun onScrubMove(bar: TimeBar, position: Long) = scrub(position)
             override fun onScrubStop(bar: TimeBar, position: Long, canceled: Boolean) {
+                seeking = false
                 footer.scrubbing(false)
                 if (preview.isInitialized()) preview.value.hide()
                 if (player.playWhenReady) view.hideController()

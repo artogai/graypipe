@@ -72,8 +72,10 @@ internal fun WatchScreen(
     }
     // Transient system bars must not resize the playback surface in fullscreen.
     val insets = if (full) WindowInsets.displayCutout else WindowInsets.safeDrawing
+    // Only the drag reads it, so it needs no recomposition.
+    val active = remember { arrayOfNulls<PlayerControls>(1) }
     val drag = with(motion) {
-        Modifier.playerDrags(!landscape && page) { if (it) minimize() else expand() }
+        Modifier.playerDrags(!landscape && page, { active[0]?.seeking == true }) { if (it) minimize() else expand() }
     }
     val viewport = with(motion) { Modifier.videoViewport(full) }
     val sheet = with(motion) { Modifier.slidingPage() }
@@ -96,7 +98,8 @@ internal fun WatchScreen(
                 }
             }
             PlaybackScreen(player, state.failure, state.waitingForNetwork, state.chapters, state.height, state.next != null,
-                viewport, mini || moving, poster, controls, close, playback::retry)
+                viewport, mini || moving, poster,
+                { view, exo -> controls(view, exo).also { active[0] = it } }, close, playback::retry)
             // The opaque bar covers the video at the top of the lowered page instead of dimming it.
             if (mini || moving) Box(Modifier.fillMaxSize().then(bar)) {
                 Box(Modifier.fillMaxSize()

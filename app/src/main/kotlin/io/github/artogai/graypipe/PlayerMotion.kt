@@ -43,7 +43,7 @@ internal class PlayerMotion(initialMini: Boolean) {
     }
 
     // Track in stationary parent coordinates so resizing the video cannot feed back into the drag.
-    fun Modifier.playerDrags(enabled: Boolean, commit: (Boolean) -> Unit) = pointerInput(this@PlayerMotion, enabled) {
+    fun Modifier.playerDrags(enabled: Boolean, seeking: () -> Boolean, commit: (Boolean) -> Unit) = pointerInput(this@PlayerMotion, enabled) {
         if (!enabled) return@pointerInput
         val slop = viewConfiguration.touchSlop
         val bar = miniHeight.toPx()
@@ -65,6 +65,8 @@ internal class PlayerMotion(initialMini: Boolean) {
                     val delta = change.position - down.position
                     tracker.addPointerInputChange(change)
                     if (!dragging) {
+                        // The seek bar takes the finger on touch. Taking it back for a downward drift would cancel the seek.
+                        if (seeking()) break
                         if (!change.pressed && abs(delta.y) <= slop) break
                         // Fingers often drift sideways first. Leave only clearly horizontal moves, such as scrubbing.
                         if (abs(delta.x) > slop && abs(delta.x) > 2 * abs(delta.y)) break

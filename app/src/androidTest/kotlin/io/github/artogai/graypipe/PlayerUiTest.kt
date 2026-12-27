@@ -202,6 +202,25 @@ class PlayerUiTest {
         ui.waitUntil(5_000) { mini.isDisplayed() }
     }
 
+    @Test fun seekBarKeepsAFingerThatDriftsDown() {
+        val player = open()
+        val bar = Rect()
+        ui.runOnUiThread {
+            player.seekTo(1_000)
+            view!!.showController()
+            view!!.findViewById<View>(MediaR.id.exo_progress).getGlobalVisibleRect(bar)
+        }
+        val origin = ui.onRoot().fetchSemanticsNode().positionInWindow
+        ui.onRoot().performTouchInput {
+            down(Offset(bar.left + bar.width() * .2f, bar.exactCenterY()) - origin)
+            repeat(4) { moveBy(Offset(3.dp.toPx(), 4.dp.toPx()), 16) }
+            repeat(10) { moveBy(Offset(12.dp.toPx(), 0f), 16) }
+            up()
+        }
+        until { player.currentPosition > 9_000 }
+        settledExpanded()
+    }
+
     @Test fun minimizeAndExpandRetainSession() {
         val player = open()
         onView(withId(R.id.mute)).perform(click())
