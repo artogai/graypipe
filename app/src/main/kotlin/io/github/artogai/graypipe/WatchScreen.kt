@@ -184,8 +184,10 @@ private fun WatchDetails(
     val follow: (TextTarget) -> Unit = { target ->
         when (target) {
             is TextTarget.Watch -> when {
-                target.video == id -> talk.seek((target.seconds ?: 0) * 1000L)
+                target.video == id && target.seconds != null -> talk.seek(checkNotNull(target.seconds) * 1000L)
                 target.playlist != null -> openLink(LinkTarget(target.video, target.playlist))
+                // A link to the video that already plays.
+                target.video == id -> {}
                 else -> play(target.video)
             }
             is TextTarget.Web -> YouTubeLink.parse(target.url)?.let(openLink) ?: runCatching { uri.openUri(target.url) }

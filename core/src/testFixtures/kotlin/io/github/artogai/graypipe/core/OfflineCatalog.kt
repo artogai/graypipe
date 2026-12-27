@@ -1,7 +1,7 @@
 package io.github.artogai.graypipe.core
 
-/** The description of every video. It links its start and the playlist. */
-const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course."
+/** The description of every video. It links its start, the playlist, and itself within the playlist. */
+const val FLIGHT_NOTES = "Local flight notes. From 0:00, or as a part of the course. Start here."
 
 /** Deterministic cross-screen data. The caller supplies transport and media, never this fixture. */
 class OfflineCatalog(
@@ -81,8 +81,9 @@ class OfflineCatalog(
         listOf(Chapter(0, "Launch"), Chapter(10_000, "Orbit")), playable.first { it.id == videoId }.channel, FLIGHT_NOTES,
         "100 views", "1 day ago", "100 views", "Jan 1, 2026", videos.filter { it.id != videoId }.take(4),
         CommentsEntry("comments:${videoId.value}:0"),
-        listOf(link("0:00", TextTarget.Watch(videoId, null)), link("the course",
-            TextTarget.Web("https://www.youtube.com/playlist?list=${playlists.first().id}"))),
+        listOf(link("0:00", TextTarget.Watch(videoId, 0)), link("the course",
+            TextTarget.Web("https://www.youtube.com/playlist?list=${playlists.first().id}")),
+            link("Start here", TextTarget.Watch(videoId, null, playlists.first().id))),
     )
 
     private fun link(part: String, target: TextTarget) = FLIGHT_NOTES.indexOf(part).let { TextLink(it, it + part.length, target) }

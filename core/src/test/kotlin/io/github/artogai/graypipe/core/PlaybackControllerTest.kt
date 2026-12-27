@@ -336,6 +336,21 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun nextWorksWhileAutoplayWaitsForThePage() = test {
+        catalog.extractor = { profile, _ -> direct(profile) }
+        val playback = controller()
+        val queue = queue(first, second, third)
+        queue.offline = true
+        playback.select(second.id, "playlist", second, queue)
+        watching(playback)
+        queue.offline = false
+        players.last().events.ended()
+        players.last().expectsProgress = true
+        playback.next()
+        assertEquals(third.id, watching(playback))
+    }
+
+    @Test
     fun videoOfALinkOpenedOfflineStillJoinsItsPlaylist() = test {
         catalog.extractor = { profile, _ -> direct(profile) }
         val playback = controller()
@@ -748,6 +763,86 @@ class PlaybackControllerTest {
             assertEquals(listOf(a to 1920, a to 1080), catalog.extractions)
             playback.close()
         }
+    }
+
+    /** An extractor for a video of one shape: the best of [sizes] within the height it is asked for. */
+    private fun shape(vararg sizes: Pair<Int, Int>): suspend (ProfileId, Int) -> Extraction = { profile, maxHeight ->
+        val (width, height) = sizes.last { it.second <= maxHeight }
+        Extraction.Direct(video, profile, "video$height", "audio", emptyMap(), height, sizes.map { it.second }, null, width = width)
+    }
+
+    // 2560x1072 is below 1080 lines, yet YouTube calls it 1440p.
+    @Test
+    fun autoLimitsTheNamedQualityOfAWidescreenVideo() = test {
+        catalog.extractor = shape(1280 to 536, 1920 to 804, 2560 to 1072, 3840 to 1608)
+        for ((limit, height, requests) in listOf(
+            Triple(720, 536, listOf(720)), Triple(1080, 804, listOf(1080, 804)), Triple(1440, 1072, listOf(1440)),
+            Triple(Int.MAX_VALUE, 1608, listOf(Int.MAX_VALUE)),
+        )) {
+            catalog.extractions.clear()
+            preferences = PlaybackPreferences(autoHeight = limit)
+            val playback = controller()
+            playback.select(video)
+            advanceUntilIdle()
+            assertEquals(height, (playback.source as Extraction.Direct).height, "limit $limit")
+            assertEquals(requests.map { a to it }, catalog.extractions, "limit $limit")
+            playback.close()
+        }
+    }
+
+    @Test
+    fun returningToAutoLeavesAManualQualityThatHappensToMatchTheLimit() = test {
+        val cases = listOf(
+            // 2:3, where the 720p rendition is 1080 high.
+            Triple(shape(480 to 720, 720 to 1080, 1080 to 1620), false, 1080 to 1620),
+            // 3:4, where the 1440p rendition is as high as a 9:16 one in 1080p.
+            Triple(shape(720 to 960, 1080 to 1440, 1440 to 1920), true, 1920 to 1440),
+        )
+        for ((extractor, short, heights) in cases) {
+            catalog.extractor = extractor
+            val playback = controller()
+            playback.select(video, short = short)
+            advanceUntilIdle()
+            assertEquals(heights.second, (playback.source as Extraction.Direct).height)
+            playback.quality(heights.first)
+            advanceUntilIdle()
+            assertEquals(heights.first, (playback.source as Extraction.Direct).height)
+            playback.quality(null)
+            advanceUntilIdle()
+            assertEquals(heights.second, (playback.source as Extraction.Direct).height)
+            playback.close()
+        }
+    }
+
+    @Test
+    fun reloadingAVerticalVideoNeedsOneRequest() = test {
+        catalog.extractor = ::vertical
+        val playback = controller()
+        playback.select(video)
+        advanceUntilIdle()
+        catalog.extractions.clear()
+        playback.retry()
+        advanceUntilIdle()
+        assertEquals(1920, (playback.source as Extraction.Direct).height)
+        assertEquals(listOf(a to 1920), catalog.extractions)
+        // The next video may have any shape.
+        catalog.extractions.clear()
+        playback.select(first.id, row = first)
+        advanceUntilIdle()
+        assertEquals(a to 1080, catalog.extractions.first())
+    }
+
+    @Test
+    fun betterStreamThatTakesTheRestOfTheTimeDoesNotLoseTheFirst() = test {
+        catalog.extractor = { profile, height ->
+            delay(if (height == 1920) 6_000 else 31_000)
+            vertical(profile, height)
+        }
+        val playback = controller()
+        playback.select(video)
+        advanceUntilIdle()
+        assertNull(playback.state.value.failure)
+        assertEquals(854, (playback.source as Extraction.Direct).height)
     }
 
     @Test

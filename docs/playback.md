@@ -20,7 +20,7 @@ How a video goes from a link to the screen, how it recovers and how the player b
 - Top comments in YouTube's order. No sort choice and no writing, since there is no sign-in.
 - Each comment shows the avatar, the name (highlighted for the creator), the time, up to four lines of text (tap to expand), likes, a gray heart from the creator, "Pinned" and a gray replies button.
 - "N replies" opens the thread in the Comments tab: the full parent comment on top, then flat replies. YouTube has only one reply level. The back arrow or Back returns to the comments at the same scroll position.
-- Links in the text, here and in the description: a timestamp seeks the current video, a link to another video plays it, a playlist opens as [from outside](discovery.md#behavior), a channel mention or avatar opens the channel, and web links open in the browser. YouTube's redirect is removed, so the browser goes straight to the destination.
+- Links in the text, here and in the description: a timestamp seeks the current video, a link to another video plays it, a playlist opens as [from outside](discovery.md#behavior), a link that puts the current video into a playlist joins it without restarting, a channel mention or avatar opens the channel, and web links open in the browser. YouTube's redirect is removed, so the browser goes straight to the destination.
 - Pages load while scrolling. A failed page shows the reason and Retry.
 
 ### Controls and gestures
@@ -75,7 +75,7 @@ Scheduled streams and premieres cannot play. Opening one shows "This stream hasn
 
 Default order: VisionOS Direct, VisionOS HLS, iOS Producer HLS, Samsung TV Direct, iOS combined MP4, VisionOS SABR.
 
-- **VisionOS Direct** gives separate audio and video tracks. Auto takes the best height up to the limit.
+- **VisionOS Direct** gives separate audio and video tracks. Auto takes the best quality up to the limit.
 - **VisionOS HLS** — [VisionManifest](../youtube/src/main/kotlin/io/github/artogai/graypipe/youtube/VisionManifest.kt) reads the VisionOS player response directly, because the library can select segmented live formats as plain files. It validates playability, the video ID and the HTTPS manifest host, and requests the manifest afresh during recovery so cached metadata cannot return a stale link.
 - **Samsung TV Direct** is slow to resolve, so it stays late.
 - **iOS combined MP4** accepts only an HTTPS Googlevideo MP4 with itag 18: both tracks, typically 360p, no other resolutions.
@@ -141,7 +141,9 @@ Auto prefers qualities up to the setting (1080p by default). The menu also lists
 - Direct quality changes resolve a replacement in the background while the current video plays. Keep the last frame, position, speed and play intent during buffering.
 - **Pitfall:** stop the previous decoder before swapping media sources on the same player, or stale frames show after a resolution change.
 - HLS quality changes use Media3 track constraints, without a new extraction.
-- **Pitfall:** InnerTubeX limits the frame height, the long side of a vertical video, so its first answer to Auto is about 480p. When a better height fits the limit by its short side, the controller extracts once more. If that takes over five seconds or fails, the first stream plays. Videos from the Shorts tab and `/shorts/` links are known to be vertical, so the first request already asks for the long side, 1920 for 1080p. If such a video turns out to be horizontal or square and exceeds the limit, the second extraction brings it back. On HLS the player limits the width instead, once the tracks are known.
+- **Pitfall:** InnerTubeX limits the frame height, not the named quality. Its first answer to Auto is about 480p for a vertical video, and 2560×1072, named 1440p, for a widescreen one under a limit of 1080p. When another height suits the limit better, the controller extracts once more. If that fails, or takes over five seconds or half of the time left for the load, the first stream plays.
+- Shorts from the Shorts tab, playlists and `/shorts/` links are known to be vertical, so the first request already asks for the long side, 1920 for 1080p. Reloads of any vertical video do the same. If a video of such a link turns out to be horizontal or square and exceeds the limit, the second extraction brings it back.
+- On HLS the player limits both sides of the frame, or only the width once the tracks show a vertical video.
 
 ## Audio tracks
 

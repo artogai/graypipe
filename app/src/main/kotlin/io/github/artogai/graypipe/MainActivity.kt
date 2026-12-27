@@ -204,7 +204,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         if (id == null) unlock()
         if (playback != null) shared = null
         val returningHome = !mini && id == null && video != null && browser.home
-        val resume = mini && id != null && id == video
+        // The video of the page goes on when a link puts it into a playlist.
+        val resume = id != null && id == video && (mini || queue != null && playback?.playback?.state?.value?.failure == null)
         mini = false
         tall = false
         val row = OpenedRow.last?.video?.takeIf { it.id == id }

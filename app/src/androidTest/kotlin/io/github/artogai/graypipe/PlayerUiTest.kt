@@ -306,13 +306,20 @@ class PlayerUiTest {
     @Test fun linksInTheDescriptionSeekAndOpenPlaylists() {
         val player = open()
         ui.onNodeWithText("Orbit lesson 1").performClick()
-        // At 0:00 YouTube sends no time.
+        // The video of the page goes on when a link puts it into a playlist.
+        visible(FLIGHT_NOTES).performFirstLinkClick { it.start > 50 }
+        visible("24 / 24")
+        ui.runOnIdle {
+            assertSame(player, view!!.player)
+            assertEquals(5_000L, player.currentPosition)
+        }
         visible(FLIGHT_NOTES).performFirstLinkClick()
         until { player.currentPosition < 1_000 }
         visible(FLIGHT_NOTES).performFirstLinkClick { it.start > 30 }
         ui.waitUntil(5_000) { mini.isDisplayed() }
         visible("Orbit course")
-        visible("Orbit lesson 24")
+        // The list opens at the video that plays, its last one.
+        visible("Orbit lesson 2")
     }
 
     @Test fun commentsTabSwitchesTheListWithRepliesAndTimestamps() {

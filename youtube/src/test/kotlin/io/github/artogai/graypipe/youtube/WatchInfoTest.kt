@@ -24,7 +24,7 @@ class WatchInfoTest {
             {"videoSecondaryInfoRenderer":{"attributedDescription":{"content":"$text","commandRuns":$runs}}}]}}}}}""", id)
         assertEquals(text, info.description)
         assertEquals(listOf(
-            "0:00" to TextTarget.Watch(id, null), "1:07" to TextTarget.Watch(id, 67),
+            "0:00" to TextTarget.Watch(id, 0), "1:07" to TextTarget.Watch(id, 67),
             "Part 2" to TextTarget.Watch(VideoId("abcdefghij2"), 0),
             "@space" to TextTarget.Author(Channel("UCabcdefghijklmnopqrstuv", "@space")),
             "example.org" to TextTarget.Web("https://example.org/a"),

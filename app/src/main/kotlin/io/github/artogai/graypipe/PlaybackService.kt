@@ -270,7 +270,11 @@ class PlaybackService : MediaSessionService() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .setPreferredAudioLanguages()
                 .setMinVideoSize(0, height ?: 0)
-                .setMaxVideoSize(if (upright) autoHeight else Int.MAX_VALUE, if (upright) Int.MAX_VALUE else height ?: autoHeight)
+                .setMaxVideoSize(
+                    // A widescreen video is lower than its quality says, so Auto limits both sides.
+                    if (upright) autoHeight else if (height == null) longSide(autoHeight) else Int.MAX_VALUE,
+                    if (upright) Int.MAX_VALUE else height ?: autoHeight,
+                )
                 .build()
         }
 

@@ -308,10 +308,13 @@ private fun JsonElement?.links(text: String) = at("commandRuns").list().mapNotNu
     textTarget(run.at("onTap", "innertubeCommand"), text.substring(start, end))?.let { TextLink(start, end, it) }
 }
 
+private val timestamp = Regex("""\W*\d+(:\d\d)+\W*""")
+
 private fun textTarget(command: JsonElement?, label: String): TextTarget? {
     command.at("watchEndpoint")?.let { watch ->
         val id = watch.at("videoId").str()?.takeIf(videoId::matches) ?: return null
-        return TextTarget.Watch(VideoId(id), watch.at("startTimeSeconds").str()?.toIntOrNull(),
+        // YouTube leaves the time out at 0:00, as in a link without a time.
+        return TextTarget.Watch(VideoId(id), watch.at("startTimeSeconds").str()?.toIntOrNull() ?: 0.takeIf { timestamp.matches(label) },
             YouTubeLink.playlist(watch.at("playlistId").str()))
     }
     val page = command.at("browseEndpoint", "browseId").str()

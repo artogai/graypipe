@@ -198,7 +198,8 @@ class PlaybackController(
     private var tracks = emptyList<AudioTrack>()
     private var position = 0L
     private var play = true
-    private var short = false
+    // The video is known to be vertical, from its list, its link or its first stream.
+    private var upright = false
     private var startAt: ProfileId? = null
     private var refreshed: ProfileId? = null
     private var budget = RecoveryBudget()
@@ -248,7 +249,7 @@ class PlaybackController(
         val page = state.page
         if (page == null && state.failure != null) return emptyList()
         return listOfNotNull(state.row ?: page?.let {
-            SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null, short = short)
+            SearchVideo(video, it.title.orEmpty(), null, it.author, state.watchInfo?.channel, null, live = false, detail = null, short = upright)
         }).map { Watched(it, state.place?.queue) }
     }
 
@@ -259,8 +260,11 @@ class PlaybackController(
         val queue = current.place?.queue
         val next = current.next
         if (next == null) {
+            if (queue == null || !current.hasNext || origin == "autoplay" && advance?.isActive == true) return
             // The next page of the playlist is on its way or failed before. Load it and go on.
-            if (queue != null && current.hasNext && advance?.isActive != true) advance = scope.launch {
+            // A tap replaces a waiting autoplay, which gives up when the viewer watches the end again.
+            advance?.cancel()
+            advance = scope.launch {
                 queue.request().join()
                 // The viewer may be watching the end again by now.
                 val rewatched = origin == "autoplay" && current.player?.expectsProgress == true
@@ -319,7 +323,7 @@ class PlaybackController(
         }
         position = 0L
         play = true
-        this.short = short
+        upright = short
         startAt = null
         refreshed = null
         budget = RecoveryBudget()
@@ -451,6 +455,7 @@ class PlaybackController(
                 fail(PlaybackFailure(PlaybackFailure.Kind.NETWORK))
                 return@launch
             }
+            val began = elapsed()
             val limit = when {
                 retryProfile != null -> 8_000L
                 current.page != null -> 15_000L
@@ -468,7 +473,10 @@ class PlaybackController(
                     stage = "resolve"
                     trace("stage=resolve")
                     val resolved = resolver().resolve(id, current.height ?: requestedAuto(), startAt)
-                        .let { if (current.height == null) fitAuto(it) else it }
+                        .let {
+                            // Leave time for the audio lookup, and keep the first stream when the better one is slow.
+                            if (current.height == null) fitAuto(it, (limit - (elapsed() - began)) / 2) else it
+                        }
                     if (resolved is Extraction.Source) {
                         val live = resolved is Extraction.Hls && resolved.live
                         if (live) selectedAudioId = null
@@ -522,14 +530,16 @@ class PlaybackController(
         }
     }
 
-    /** The height to ask for in Auto. Shorts are known to be vertical, so they need no second extraction. */
-    private fun requestedAuto() = preferences().autoHeight.let { if (short) uprightHeight(it) else it }
+    /** The height to ask for in Auto. A video known to be vertical needs no second extraction. */
+    private fun requestedAuto() = preferences().autoHeight.let { if (upright) longSide(it) else it }
 
     /** One more extraction, only when the first height does not suit the shape of the video. */
-    private suspend fun fitAuto(first: Extraction): Extraction {
-        val height = (first as? Extraction.Source)?.betterWithin(preferences().autoHeight) ?: return first
-        val better = withTimeoutOrNull(5_000) { catalog.extract(first.videoId, first.profile, height) }
-        trace("stage=vertical outcome=${(better as? Failure)?.name ?: if (better == null) "timeout" else "OK"}")
+    private suspend fun fitAuto(first: Extraction, timeLeft: Long = 5_000): Extraction {
+        if (first !is Extraction.Source) return first
+        first.upright?.let { upright = it }
+        val height = first.betterWithin(preferences().autoHeight) ?: return first
+        val better = withTimeoutOrNull(minOf(timeLeft, 5_000)) { catalog.extract(first.videoId, first.profile, height) }
+        trace("stage=shape outcome=${(better as? Failure)?.name ?: if (better == null) "timeout" else "OK"}")
         return better as? Extraction.Source ?: first
     }
 
@@ -717,7 +727,9 @@ class PlaybackController(
         switching?.cancel()
         if (request == current.height) return
         val fixed = original.fixedHeight
-        if (fixed == null || fixed == (request ?: requestedAuto())) {
+        val suits = fixed == (request ?: requestedAuto()) &&
+            (request != null || original.betterWithin(preferences().autoHeight) == null)
+        if (fixed == null || suits) {
             publish { copy(height = request) }
             handle.constrain(request, preferences().autoHeight)
             return

@@ -13,7 +13,7 @@ data class CommentsEntry(
 
 /** Where a link in a comment or a description leads. */
 sealed interface TextTarget {
-    /** A video, maybe within a playlist. Seconds are set for timestamps, except for 0:00. */
+    /** A video, maybe within a playlist. Seconds are set for timestamps. */
     data class Watch(val video: VideoId, val seconds: Int?, val playlist: String? = null) : TextTarget
     data class Web(val url: String) : TextTarget
     data class Author(val channel: Channel) : TextTarget
