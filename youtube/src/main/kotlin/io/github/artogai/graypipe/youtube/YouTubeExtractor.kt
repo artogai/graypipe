@@ -27,8 +27,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 class YouTubeExtractor internal constructor(
     private val networkGuard: okhttp3.Interceptor?,
     private val region: () -> SearchRegion = { SearchRegion() },
+    /** Whether the device can write AV1 into a file. */
+    private val av1: Boolean = true,
 ) : VideoCatalog {
-    constructor(region: () -> SearchRegion = { SearchRegion() }) : this(null, region)
+    constructor(region: () -> SearchRegion = { SearchRegion() }, av1: Boolean = true) : this(null, region, av1)
 
     internal enum class Delivery { DIRECT, VISION_MANIFEST, HLS, COMBINED, SABR }
 
@@ -174,7 +176,7 @@ class YouTubeExtractor internal constructor(
         return null
     }
 
-    private fun parseDetails(body: String, id: VideoId) = parsePlayerDetails(body, id, { url ->
+    private fun parseDetails(body: String, id: VideoId) = parsePlayerDetails(body, id, av1, { url ->
         loadCaptions(url).also { if (it == null) details.invalidate(id) }
     }, ::loadSheet)
 
@@ -203,6 +205,15 @@ class YouTubeExtractor internal constructor(
     }
 
     override suspend fun storyboard(videoId: VideoId) = details.get(videoId)?.storyboard
+
+    override suspend fun downloads(videoId: VideoId, fresh: Boolean): DownloadOptions? {
+        if (fresh) details.invalidate(videoId)
+        return details.get(videoId)?.downloads
+    }
+
+    // Media servers have their own limits, so this stays out of the extraction lock and the API call budget.
+    override suspend fun read(file: MediaFile, from: Long, length: Int) =
+        withContext(Dispatchers.IO) { readRange(images.value, file, from, length) }
 
     private suspend fun loadSheet(url: String) = fetchImage(images.value, url)
 

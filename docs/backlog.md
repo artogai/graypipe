@@ -6,21 +6,6 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ## Features
 
-### Downloads
-
-**Status:** planned
-
-**Why:** watching or listening without a connection.
-
-**Scope:**
-- Download a single video, or only its sound.
-- Choose the quality for each download.
-- Save to a separate folder that other apps can open.
-
-**Open:** file format, resuming after a lost connection, how progress is shown. A screen for downloaded videos is a separate idea, [downloaded videos in the app](#downloaded-videos-in-the-app).
-
----
-
 ### Cast
 
 **Status:** planned
@@ -153,9 +138,9 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ### Downloaded videos in the app
 
-**Status:** idea, after [Downloads](#downloads)
+**Status:** idea
 
-**Why:** find and play downloaded videos without leaving GrayPipe. The first version leaves this to other apps.
+**Why:** find and play downloaded videos without leaving GrayPipe. [Downloads](downloads.md) leave this to other apps.
 
 **Scope:** a screen that lists the files, plays them in our player and deletes them.
 

@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.coil.network)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
+    implementation(libs.media3.inspector)
     implementation(libs.media3.ui)
     implementation(libs.media3.session)
     androidTestImplementation(platform(libs.compose.bom))

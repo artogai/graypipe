@@ -21,6 +21,8 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         AppDiagnostics.install(this)
+        // A download does not outlive the process, but its unfinished tracks do.
+        downloadParts.deleteRecursively()
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
@@ -44,6 +46,7 @@ internal class AppGraph(app: Application) {
     // Demotions apply across videos for the lifetime of the process.
     val profileHistory = ProfileHistory()
     val avatars = AvatarStore(app)
+    val downloads by lazy { Downloads(app, catalog, network) }
     val subscriptions by lazy {
         val database = Room.databaseBuilder<SubscriptionDatabase>(app, "subscriptions.db")
             .setDriver(BundledSQLiteDriver()).build()

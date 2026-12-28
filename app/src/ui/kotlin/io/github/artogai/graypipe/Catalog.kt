@@ -11,14 +11,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object Flavor {
     @Suppress("UNUSED_PARAMETER")
     fun catalog(region: () -> SearchRegion): VideoCatalog = LocalPlayback
-    @Suppress("UNUSED_PARAMETER")
-    fun network(context: Context): NetworkMonitor = NetworkMonitor.AlwaysOnline
+    fun network(context: Context): NetworkMonitor {
+        media = { context.assets.open("player.mp4").use { it.readBytes() } }
+        return NetworkMonitor.AlwaysOnline
+    }
 }
+
+private lateinit var media: () -> ByteArray
 
 internal val browseCalls = java.util.concurrent.CopyOnWriteArrayList<ChannelTab>()
 
 // Fail one media open, then let the test inspect the page before the replacement is ready.
-private val offline = OfflineCatalog("asset:///player.mp4", shortUrl = "asset:///vertical.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) })
+private val offline = OfflineCatalog("asset:///player.mp4", shortUrl = "asset:///vertical.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) },
+    track = { media() })
 
 internal object LocalPlayback : VideoCatalog by offline {
     val forbidden = AtomicBoolean()

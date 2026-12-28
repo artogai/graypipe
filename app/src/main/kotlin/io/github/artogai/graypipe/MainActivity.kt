@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private var mini by mutableStateOf(false)
     /** Fullscreen without turning the phone, for a vertical video. */
     private var tall by mutableStateOf(false)
+    /** The video whose download options are open. */
+    private var downloading by mutableStateOf<VideoId?>(null)
     private val model: BrowserModel by viewModels()
     private val browser get() = model.browser
     private val subscriptions get() = graph.subscriptions
@@ -129,10 +131,14 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                         minimize = ::minimize, expand = ::expand,
                         close = ::closeVideo,
                     ) { view, player ->
-                        PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::fullscreen, ::leaveTall).also {
+                        PlayerControls(view, window, player, service.playback, graph.catalog, ::back, ::minimize, ::fullscreen, ::leaveTall,
+                            if (canDownload) { id -> downloading = id } else null).also {
                             val surface = java.lang.ref.WeakReference(view)
                             service.detachView = { surface.get()?.player = null }
                         }
+                    }
+                    downloading?.let { id ->
+                        DownloadDialog(id, graph.catalog, { title, option -> graph.downloads.add(id, title, option) }) { downloading = null }
                     }
                 }
             }

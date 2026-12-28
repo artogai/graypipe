@@ -11,7 +11,8 @@ import io.github.artogai.graypipe.youtube.YouTubeExtractor
 
 /** Dependencies that differ between the online app and the offline UI test build. */
 internal object Flavor {
-    fun catalog(region: () -> SearchRegion): VideoCatalog = YouTubeExtractor(region)
+    fun catalog(region: () -> SearchRegion): VideoCatalog =
+        YouTubeExtractor(region, av1 = android.os.Build.VERSION.SDK_INT >= 34)
     fun network(context: Context): NetworkMonitor =
         AndroidNetwork(checkNotNull(context.getSystemService(ConnectivityManager::class.java)))
 }

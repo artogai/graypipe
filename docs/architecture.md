@@ -7,6 +7,7 @@ Start here. This document and the ones it links describe how GrayPipe works and 
 | [architecture.md](architecture.md) | Goals, modules, runtime map, YouTube requests, settled decisions |
 | [playback.md](playback.md) | Player behavior, source selection, recovery, background, quality, audio, details, player UI |
 | [discovery.md](discovery.md) | Search, links, channel pages, subscription refresh, Atom feeds, storage, import and export |
+| [downloads.md](downloads.md) | What can be downloaded, formats, recovery, where files go |
 | [development.md](development.md) | Build, install, tests, live checks, the video diagnostic, logs |
 | [backlog.md](backlog.md) | Planned work as cards |
 
@@ -43,11 +44,12 @@ One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPi
 - [Browser](../app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps search, channel pages and settings in activity memory and handles Back. [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) is the feed. [Results](../app/src/main/kotlin/io/github/artogai/graypipe/Results.kt) and [ChannelPages](../app/src/main/kotlin/io/github/artogai/graypipe/ChannelPages.kt) are the lists.
 - [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) owns ExoPlayer and the MediaSession; [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) owns the rules. See [playback](playback.md).
 - [FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
+- [Downloads](../app/src/main/kotlin/io/github/artogai/graypipe/Downloads.kt) saves videos for other apps, with its own foreground service. See [downloads](downloads.md).
 - [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. A new setting keeps the behavior from before it existed, except autoplay in playlists, which is on because a playlist is opened to be played in order, and members-only videos, which are hidden because they cannot play.
 
 | Setting | Default | Read by |
 | --- | --- | --- |
-| Auto quality limit | 1080p | PlaybackController, per video |
+| Auto quality limit | 1080p | PlaybackController, per video; the choice made in advance for a download |
 | Audio language | Original | PlaybackController, per video |
 | Autoplay in playlists | On | PlaybackController, when a video ends |
 | Search language, country | Device | YouTubeSearch, per request; language also in the watch page and, for Russian, YouTubeFeed |
@@ -98,6 +100,8 @@ Decided already, with the reason. Change one only with new evidence, and update 
 - SABR stays last. YouTube can demand verification after playback starts.
 - Media3 with custom Compose controls. Both reference clients use the ExoPlayer family; mpv or VLC would add native integration without a clear gain.
 - Video is disabled while hidden only for progressive sources; HLS and SABR keep it (see [playback](playback.md#background-playback)).
+- Downloads use Android's `MediaMuxer` instead of the Media3 muxer or FFmpeg. It joins every format YouTube offers and is already in the system. Only the reader comes from Media3, a module of 40 KB, because it is three times as fast.
+- Downloads prefer H.264 up to 1080p, although AV1 is about half the size at high frame rates. The files are for other apps and devices, and not all of them play AV1.
 - Visitor data is not persisted. It would save one request per cold start but tie all viewing to one long-lived visitor identity.
 
 **Interface**
@@ -125,6 +129,7 @@ Each is explained where it lives.
 
 - A browser may hand a YouTube link back to GrayPipe at a redirect ([playback](playback.md#behavior)).
 - Atom feeds list scheduled streams like uploads, and their headers omit the `UC` prefix ([discovery](discovery.md#atom-feeds-and-channel-tabs)).
+- The sound of a downloaded track can start before zero ([downloads](downloads.md#how-it-works)).
 - HLS downloads video even with the track disabled ([playback](playback.md#background-playback)).
 - A video opened while the app is hidden never renders a first frame ([playback](playback.md#background-playback)).
 - Nothing keeps the phone awake between two videos except the service ([playback](playback.md#background-playback)).

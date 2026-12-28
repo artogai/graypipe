@@ -13,11 +13,13 @@ internal class PlayerDetails(
     val audio: List<AudioTrack>,
     val captions: List<CaptionTrack>?,
     val storyboard: Storyboard?,
+    val downloads: DownloadOptions? = null,
 )
 
 internal fun parsePlayerDetails(
     body: String,
     id: VideoId,
+    av1: Boolean,
     captions: suspend (String) -> List<Caption>?,
     sheet: suspend (String) -> ByteArray?,
 ): PlayerDetails? {
@@ -30,6 +32,7 @@ internal fun parsePlayerDetails(
         audio = optional { parseAudioTracks(root, id) }.orEmpty(),
         captions = optional { parseCaptionTracks(root, id, captions) },
         storyboard = optional { parseStoryboard(root, id, sheet) },
+        downloads = optional { parseDownloads(root, id, av1) },
     )
 }
 

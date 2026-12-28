@@ -21,11 +21,11 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 - **Background audio** with the screen off, media notification and headset controls, including next and previous. While the app is hidden, regular videos download only audio.
 - **Live broadcasts** with rewind and a jump back to live.
 - **Recovery**: six YouTube client profiles in a fixed order (direct files, HLS, a combined MP4, experimental SABR). A failed stream is refreshed or replaced by the next profile, and a profile that keeps failing moves to the end for a while.
+- **Downloads**: save a video in a chosen quality, or only its sound, to `Download/GrayPipe`. Needs Android 10 or later.
 - **Settings**: Auto quality limit, original or device-language audio, autoplay in playlists, search language and country, upcoming streams and members-only videos.
 
 ## Planned
 
-- Downloads
 - Cast
 - Nightly checks against YouTube in CI
 - Automatic fix pull requests when a check or the phone reports a problem
@@ -49,6 +49,7 @@ To build from source, use JDK 25 and the Android SDK. A local build is signed wi
 - [Architecture](docs/architecture.md) — goals, modules, decisions and where everything lives
 - [Playback](docs/playback.md) — how videos play and recover
 - [Search, channels and subscriptions](docs/discovery.md)
+- [Downloads](docs/downloads.md)
 - [Development](docs/development.md) — building, testing, logs
 - [Backlog](docs/backlog.md)
 

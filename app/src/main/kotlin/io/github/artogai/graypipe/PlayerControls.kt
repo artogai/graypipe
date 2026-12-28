@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import io.github.artogai.graypipe.core.VideoId
 import io.github.artogai.graypipe.core.YouTubeLink
 import android.view.Window
 import android.view.View
@@ -86,6 +87,8 @@ internal class PlayerControls(
     onMinimize: () -> Unit,
     onFullscreen: (vertical: Boolean) -> Unit,
     private val onHorizontal: () -> Unit,
+    /** Null where Android cannot save files for other apps. */
+    onDownload: ((VideoId) -> Unit)?,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** A finger is on the seek bar. */
@@ -122,11 +125,15 @@ internal class PlayerControls(
             if (full) onBack() else onMinimize()
         }
         view.findViewById<View>(R.id.more).setOnClickListener {
-            val options = mutableListOf(context.getString(R.string.audio_tracks))
-            if (chapters.isNotEmpty()) options += context.getString(R.string.chapters)
-            menu.show(R.string.more, options, -1) { index ->
-                if (index == 0) showAudio() else showChapters()
+            val options = buildList<Pair<Int, () -> Unit>> {
+                add(R.string.audio_tracks to ::showAudio)
+                if (chapters.isNotEmpty()) add(R.string.chapters to ::showChapters)
+                if (onDownload != null) add(R.string.download to {
+                    menu.dismiss()
+                    onDownload(source.videoId)
+                })
             }
+            menu.show(R.string.more, options.map { context.getString(it.first) }, -1) { options[it].second() }
         }
         next.setOnClickListener { playback.next() }
         view.findViewById<View>(R.id.previous_video).setOnClickListener { playback.previous() }

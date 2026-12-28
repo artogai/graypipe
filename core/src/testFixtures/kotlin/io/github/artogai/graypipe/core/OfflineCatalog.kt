@@ -11,6 +11,8 @@ val HIDDEN_VIDEO = VideoId("orbithide01")
 class OfflineCatalog(
     private val mediaUrl: String, private val now: Long = System.currentTimeMillis(),
     private val shortUrl: String = mediaUrl, private val onBrowse: (Feed.Uploads) -> Unit = {},
+    /** The bytes of every downloaded track. */
+    private val track: () -> ByteArray = { ByteArray(1000) },
 ) : VideoCatalog, SearchProvider {
     val channel = Channel("UC0000000000000000000000", "Orbit Lab")
     val radio = Channel("UC0000000000000000000001", "Radio Lab")
@@ -128,6 +130,15 @@ class OfflineCatalog(
         AudioTrack(language, language, mediaUrl, null, emptyMap(), kotlin.time.Instant.DISTANT_FUTURE)
     }
     override suspend fun storyboard(videoId: VideoId): Storyboard? = null
+    override suspend fun downloads(videoId: VideoId, fresh: Boolean): DownloadOptions {
+        val sound = MediaFile(140, mediaUrl, track().size.toLong())
+        val picture = MediaFile(136, mediaUrl, track().size.toLong())
+        return DownloadOptions(playable.first { it.id == videoId }.title,
+            listOf(1080, 720, 360).map { DownloadOption(FileType.MP4, picture, sound, it, 128) },
+            listOf(DownloadOption(FileType.M4A, null, sound, null, 128), DownloadOption(FileType.OGG, null, sound, null, 137)))
+    }
+    override suspend fun read(file: MediaFile, from: Long, length: Int) =
+        track().copyOfRange(from.toInt(), from.toInt() + length)
     override suspend fun invalidateDetails(videoId: VideoId) = Unit
     override suspend fun prewarm() = Unit
     override suspend fun discardIdleConnections() = Unit

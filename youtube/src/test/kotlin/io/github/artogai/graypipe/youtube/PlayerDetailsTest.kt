@@ -72,10 +72,10 @@ class PlayerDetailsTest {
                 "spec":"https://i.ytimg.com/sb/demo|48#27#100#10#10#0#default#sample"
             }}
         }"""
-        val details = assertNotNull(parsePlayerDetails(body, id, { error("text") }, { error("sheet") }))
+        val details = assertNotNull(parsePlayerDetails(body, id, true, { error("text") }, { error("sheet") }))
         assertTrue(details.audio.isEmpty())
         assertEquals("en", details.captions?.single()?.label)
         assertNotNull(details.storyboard?.overview)
-        assertNull(parsePlayerDetails(body, other, { null }, { null }))
+        assertNull(parsePlayerDetails(body, other, true, { null }, { null }))
     }
 }

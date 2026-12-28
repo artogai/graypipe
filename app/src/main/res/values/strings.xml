@@ -58,4 +58,17 @@
     <string name="description">Video description</string>
     <string name="recommended">Recommended</string>
     <string name="no_recommendations">No recommendations available</string>
+    <string name="download">Download</string>
+    <string name="downloads">Downloads</string>
+    <string name="download_video">Video</string>
+    <string name="download_audio">Audio</string>
+    <string name="download_unavailable">Couldn’t get the files of this video.</string>
+    <string name="download_started">Download started</string>
+    <string name="download_saving">Saving %1$d%%</string>
+    <string name="download_waiting">%1$d waiting</string>
+    <string name="download_saved">Saved to Download/GrayPipe</string>
+    <string name="download_connection">Download failed. Check your connection and try again.</string>
+    <string name="download_refused">Download failed. YouTube refused the file.</string>
+    <string name="download_space">Not enough free space for this download.</string>
+    <string name="download_failed">Download failed</string>
 </resources>

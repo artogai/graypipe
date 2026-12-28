@@ -69,6 +69,8 @@ class PlaybackControllerTest {
         }
         override suspend fun captions(videoId: VideoId): List<CaptionTrack>? = emptyList()
         override suspend fun storyboard(videoId: VideoId): Storyboard? = null
+        override suspend fun downloads(videoId: VideoId, fresh: Boolean): DownloadOptions? = null
+        override suspend fun read(file: MediaFile, from: Long, length: Int) = ByteArray(length)
         override suspend fun invalidateDetails(videoId: VideoId) { invalidations++ }
         override suspend fun prewarm() = Unit
         override suspend fun discardIdleConnections() { discards++ }
