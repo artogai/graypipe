@@ -80,13 +80,7 @@ internal class SubscriptionModel(
     init {
         scope.launch {
             progress.map { it != null }.distinctUntilChanged().collect { active ->
-                if (active && foreground) {
-                    try {
-                        app.startForegroundService(android.content.Intent(app, FeedService::class.java))
-                    } catch (_: IllegalStateException) {
-                        // Android may restrict service starts if the activity just lost visibility.
-                    }
-                }
+                if (active && foreground) FeedJob.schedule(app)
             }
         }
     }
@@ -104,8 +98,9 @@ internal class SubscriptionModel(
         foreground = false
     }
 
-    fun cancelRefresh() {
-        worker?.cancel()
+    /** A refresh that the viewer can see goes on. */
+    fun stopHiddenRefresh() {
+        if (!foreground) worker?.cancel()
     }
 
     fun refresh(manual: Boolean = false) {

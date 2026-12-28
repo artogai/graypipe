@@ -31,6 +31,13 @@ internal object LocalPlayback : VideoCatalog by offline {
     /** Holds extraction until a test completes it. */
     @Volatile var extraction: CompletableDeferred<Unit>? = null
 
+    /** Holds every channel check of a feed refresh until a test completes it. */
+    @Volatile var feed: CompletableDeferred<Unit>? = null
+    override val subscriptions = ChannelSource { subscription, seed, confirmed ->
+        feed?.await()
+        offline.subscriptions.load(subscription, seed, confirmed)
+    }
+
     val prewarms = java.util.concurrent.atomic.AtomicInteger()
 
     override suspend fun prewarm() {

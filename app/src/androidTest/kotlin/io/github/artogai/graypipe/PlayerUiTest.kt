@@ -146,6 +146,46 @@ class PlayerUiTest {
         visible("Subscribe")
     }
 
+    /** Starts a refresh that waits for [end], hides the app and expects that the job ends too. */
+    private fun refreshHidden(end: (kotlinx.coroutines.CompletableDeferred<Unit>) -> Unit) {
+        val feed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        LocalPlayback.feed = feed
+        val jobs = activity.getSystemService(android.app.job.JobScheduler::class.java)
+        val model = activity.graph.subscriptions
+        val channel = OfflineCatalog("").channel
+        fun wait(what: String, condition: () -> Boolean) {
+            val limit = SystemClock.uptimeMillis() + 8_000
+            while (!condition()) {
+                assertTrue(what, SystemClock.uptimeMillis() < limit)
+                SystemClock.sleep(50)
+            }
+        }
+        fun runs() = "io.github.artogai.graypipe.FeedJob" in shell("dumpsys activity services ${activity.packageName}")
+        until { activity.playback != null }
+        try {
+            ui.runOnUiThread { model.follow(listOf(channel)) }
+            wait("The job starts with the refresh") { runs() }
+            ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            SystemClock.sleep(300)
+            assertTrue("Hiding the app changes nothing", runs() && model.progress.value != null)
+            end(feed)
+            wait("The refresh ends") { model.progress.value == null }
+            wait("The job ends") { !runs() && jobs.getPendingJob(FeedJob.ID) == null }
+        } finally {
+            feed.complete(Unit)
+            LocalPlayback.feed = null
+            ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            ui.runOnUiThread { model.unfollow(channel.id) }
+        }
+    }
+
+    private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    @Test fun refreshFinishesWithTheAppHidden() = refreshHidden { it.complete(Unit) }
+
+    @Test fun androidCanStopAHiddenRefresh() = refreshHidden { shell("cmd jobscheduler stop ${activity.packageName}") }
+
     @Test fun firstVideoIsPreparedOnlyWhileNoVideoIsOpen() {
         visible("Subscriptions")
         val before = LocalPlayback.prewarms.get()

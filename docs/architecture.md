@@ -43,7 +43,7 @@ One process. [AppGraph](../app/src/main/kotlin/io/github/artogai/graypipe/GrayPi
 - [MainActivity](../app/src/main/kotlin/io/github/artogai/graypipe/MainActivity.kt) shows the feed, binds to the playback service and provides settings to the UI through `LocalSettings`.
 - [Browser](../app/src/main/kotlin/io/github/artogai/graypipe/Browser.kt) keeps search, channel pages and settings in activity memory and handles Back. [Home](../app/src/main/kotlin/io/github/artogai/graypipe/Home.kt) is the feed. [Results](../app/src/main/kotlin/io/github/artogai/graypipe/Results.kt) and [ChannelPages](../app/src/main/kotlin/io/github/artogai/graypipe/ChannelPages.kt) are the lists.
 - [PlaybackService](../app/src/main/kotlin/io/github/artogai/graypipe/PlaybackService.kt) owns ExoPlayer and the MediaSession; [PlaybackController](../core/src/main/kotlin/io/github/artogai/graypipe/core/PlaybackController.kt) owns the rules. See [playback](playback.md).
-- [FeedService](../app/src/main/kotlin/io/github/artogai/graypipe/FeedService.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
+- [FeedJob](../app/src/main/kotlin/io/github/artogai/graypipe/FeedJob.kt) keeps a subscription refresh alive while minimized. See [discovery](discovery.md).
 - [Downloads](../app/src/main/kotlin/io/github/artogai/graypipe/Downloads.kt) saves videos for other apps, with its own foreground service. See [downloads](downloads.md).
 - [Settings](../app/src/main/kotlin/io/github/artogai/graypipe/Settings.kt) stores viewer choices in SharedPreferences and exposes them as a StateFlow. Playback reads them when each video starts, search on every request. A new setting keeps the behavior from before it existed, except autoplay in playlists, which is on because a playlist is opened to be played in order, and members-only videos, which are hidden because they cannot play.
 
@@ -117,6 +117,7 @@ Decided already, with the reason. Change one only with new evidence, and update 
 
 **Engineering**
 - The release holds native code for `arm64-v8a` only and library texts in English only. Bundled SQLite takes over 1 MB per processor type, so this cut the APK from 8.8 to 4.7 MB (December 2026). Older 32-bit phones cannot install it. SQLite stays bundled: the version in Android differs between phones.
+- A feed refresh uses a job, a download a foreground service. Nobody waits for the feed, so a notification would only distract, and an interrupted refresh continues at the next start. A download was asked for, takes long and needs progress and Cancel.
 - Diagnostics stay in release builds, logcat included.
 - Logs leave the phone only through **Export logs** in Settings, to a place the viewer picks. No silent copy in a shared folder. They hold no video or channel IDs, so a log cannot name the video that failed.
 - Job labels use the coroutine context instead of a logging library. SLF4J would need its own setup for the same few lines, and OpenTelemetry is built to send data to a server.

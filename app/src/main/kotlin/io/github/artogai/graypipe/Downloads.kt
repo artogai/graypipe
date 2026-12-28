@@ -37,6 +37,8 @@ internal class Downloads(private val app: Application, source: DownloadProvider,
     val state = queue.state
 
     init {
+        // Earlier versions showed a notification while the feed refreshed.
+        notifications.deleteNotificationChannel("feed")
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, app.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
         scope.launch { queue.results.collect(::tell) }
