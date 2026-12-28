@@ -18,18 +18,17 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ### CI and nightly checks
 
-**Status:** planned
+**Status:** started. The build and the nightly live checks run, see [CI](development.md#ci).
 
-**Why:** YouTube changes without notice. A breakage should be found before it shows up on the phone. It comes after the other features: the app is in daily use, so breakages show up soon anyway, and there is little data on them yet.
+**Why:** YouTube changes without notice. A breakage should be found before it shows up on the phone.
 
 **Scope:**
-- JVM tests on every push.
-- Live checks against YouTube every night on several videos: formats, media reads at startup and at later positions, search, channels, Atom. They keep the request budget and stop on HTTP 429.
+- Check more videos and later positions, within the request budget.
 - A failure report tells a runner network or IP restriction apart from a real extractor regression.
 - A signed release build from CI with one button, published where the phone can get it.
 - Fixes are made by hand or with an assistant in a regular session. Automation is a later card, [automatic fixes](#automatic-fixes).
 
-**Open:** where the runner lives and how YouTube treats its IP; where releases are published and how the phone gets them.
+**Open:** how YouTube treats the runner's IP; whether the signing key may live in CI.
 
 **Done when:** a nightly failure is visible the next morning with enough detail to start a fix, and a release is one button away.
 

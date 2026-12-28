@@ -44,7 +44,11 @@ tasks.register<Test>("liveTest") {
     systemProperty("graypipe.live", "true")
     providers.gradleProperty("broadcastId").orNull?.let { systemProperty("graypipe.broadcast", it) }
     outputs.upToDateWhen { false }
-    testLogging.showStandardStreams = true
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStackTraces = false
+    }
 }
 
 // Explicit network diagnostic. Never wired to test, check or the Android artifact.

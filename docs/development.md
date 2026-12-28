@@ -127,6 +127,21 @@ python3 -m pip install av==19.1.0
 - It stops at the first playable source. `-Pprofile=visionos-direct`, `visionos-hls`, `ios-producer-hls`, `samsung-direct`, `ios-combined` or `visionos-sabr` isolates one. `-Pprofile=all` requires every profile to pass; some videos work only on a subset.
 - It tests sources one by one and does not simulate Media3 recovery. Android decoding, sync and lifecycle need device checks. Each profile can use a lot of bandwidth.
 
+## CI
+
+[ci.yml](../.github/workflows/ci.yml) runs on GitHub Actions, which is free for a public repository.
+
+| Job | When | What it does |
+| --- | --- | --- |
+| `build` | Push to `main` with more than Markdown changes, every night, by hand | JVM tests and a debug APK on a new machine |
+| `youtube` | Every night, by hand | [Live checks](#live-checks) against YouTube |
+
+- GitHub sends an email when a run fails. Start one by hand with the **Run workflow** button or `gh workflow run ci.yml`.
+- `build` uses no cache on purpose. It finds missing checksums and libraries that disappeared from their repository.
+- The logs are public. The `youtube` job removes links from its output, because network errors may quote signed URLs. Keep that filter.
+- UI tests and release builds stay local: the runner has no graphics card, and the signing key does not leave the developer's machine.
+- GitHub turns off the nightly run after 60 days without activity in the repository.
+
 ## Logs
 
 [Diagnostics](../core/src/main/kotlin/io/github/artogai/graypipe/core/Diagnostics.kt) is a process-wide sink, kept in release builds too. Android mirrors each line to logcat with the tag `GrayPipe` plus the area (`GrayPipePlayback`, `GrayPipeFeed`, …) and to private daily files, written on a background thread. Files are kept for 30 days and 20 MB together; the oldest go first. Logcat on a busy phone keeps only minutes, so the files are the record for problems noticed later.
