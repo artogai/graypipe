@@ -27,6 +27,7 @@ import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
@@ -34,6 +35,8 @@ private const val CHANNEL = "downloads"
 private const val PROGRESS = 1003
 /** How much earlier than its stated length a track may end, in microseconds. A still picture can last for seconds. */
 private const val TAIL = 10_000_000L
+/** Every update of the notification creates a new Cancel button, and a tap on the old one is lost. */
+private val REFRESH = 3.seconds
 
 /** Runs downloads and tells how they ended. [DownloadService] keeps the process alive meanwhile. */
 internal class Downloads(private val app: Application, source: DownloadProvider, network: NetworkMonitor) {
@@ -43,8 +46,6 @@ internal class Downloads(private val app: Application, source: DownloadProvider,
     val state = queue.state
 
     init {
-        // Earlier versions showed a notification while the feed refreshed.
-        notifications.deleteNotificationChannel("feed")
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, app.getString(R.string.downloads), NotificationManager.IMPORTANCE_LOW))
         scope.launch { queue.results.collect(::tell) }
@@ -94,30 +95,35 @@ class DownloadService : Service() {
             .apply { setReferenceCounted(false) }
     }
 
+    private var updates: Job? = null
+    /** The newest start. Android ignores a stop for an older one, so a download added meanwhile goes on. */
+    private var latest = 0
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latest = startId
         if (intent?.action == CANCEL) downloads.cancel(intent.getIntExtra(ID, 0))
-        startForeground(PROGRESS, notification(downloads.state.value))
-        scope.coroutineContext.cancelChildren()
-        scope.launch {
-            launch {
-                downloads.state.collect {
-                    show(it)
-                    // Android drops updates that come too often, and the last one would be missing.
-                    delay(500)
-                }
+        // Android publishes this one with a delay. After Cancel it could hide the next download.
+        else startForeground(PROGRESS, notification(downloads.state.value))
+        if (updates?.isActive != true) updates = scope.launch {
+            while (true) {
+                val shown = downloads.state.value ?: break
+                show(shown)
+                // Percent and speed can wait, a new state cannot.
+                withTimeoutOrNull(REFRESH) { downloads.state.first { it?.step() != shown.step() } }
+                downloads.state.first { it != shown }
             }
-            downloads.state.first { it == null }
-            stopSelf(startId)
+            stopSelf(latest)
         }
         return START_NOT_STICKY
     }
 
+    private fun DownloadProgress.step() = listOf(id, waiting, saving, stall)
+
     // The queue bounds each wait, and onDestroy releases the lock.
     @SuppressLint("WakelockTimeout")
-    private fun show(progress: DownloadProgress?) {
-        if (progress == null) return
+    private fun show(progress: DownloadProgress) {
         if (progress.stall == Stall.OFFLINE) awake.release() else awake.acquire()
         getSystemService(NotificationManager::class.java).notify(PROGRESS, notification(progress))
     }
@@ -129,6 +135,7 @@ class DownloadService : Service() {
             Intent(this, DownloadService::class.java).setAction(CANCEL).putExtra(ID, id), PendingIntent.FLAG_IMMUTABLE)
         val text = when {
             progress == null -> null
+            progress.stall == Stall.REFUSED -> getString(R.string.waiting_youtube)
             progress.stall != null -> getString(R.string.waiting_network)
             progress.saving -> getString(R.string.download_saving, progress.percent)
             else -> listOfNotNull("${progress.percent}%", progress.speed?.let { "${size(it)}/s" }).joinToString(" · ")
@@ -218,10 +225,14 @@ private class PublicFolder(private val app: Application) : DownloadStore {
             checkNotNull(files.openFileDescriptor(target, "rw")).use {
                 join(app, it.fileDescriptor, type, listOfNotNull(video?.to("video/"), audio to "audio/"), progress)
             }
+            // After this line the file is saved, also when Cancel comes a moment later.
+            currentCoroutineContext().ensureActive()
             files.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Throwable) {
+            // Deleting the file gives its space back, so look before.
+            val full = e !is CancellationException && folder.usableSpace < FULL_STORAGE
             files.delete(target, null, null)
-            throw e
+            throw if (full) DownloadFailure(DownloadProblem.SPACE, e) else e
         }
         return target.toString()
     }
@@ -277,7 +288,7 @@ private suspend fun join(
             if (percent > shown) progress(percent.also { shown = it })
         }
         // The reader takes any error for the end of the track. Half a video must not look like a saved one.
-        formats.zip(ends.asIterable()) { format, end ->
+        for ((format, end) in formats.zip(ends.asIterable())) {
             if (format.containsKey(MediaFormat.KEY_DURATION) && end < format.getLong(MediaFormat.KEY_DURATION) - TAIL)
                 throw IOException("A track ended early")
         }

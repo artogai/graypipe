@@ -60,6 +60,45 @@ class DownloadUiTest {
         ui.waitUntil(5_000) { ui.onAllNodesWithText("360p").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun android.view.View.lists(): List<android.widget.ListView> = when (this) {
+        is android.widget.ListView -> listOf(this)
+        is android.view.ViewGroup -> (0 until childCount).flatMap { getChildAt(it).lists() }
+        else -> emptyList()
+    }
+
+    private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    // On a screen 360 dp wide, three rows were a few pixels higher than the space below the button.
+    @Test fun shortMenuDoesNotScroll() {
+        val before = shell("wm density").lines().last { "density" in it }.substringAfter(": ").trim()
+        try {
+            shell("wm density ${app.resources.displayMetrics.widthPixels * 160 / 360}")
+            ui.waitUntil(8_000) {
+                runCatching { ui.runOnUiThread<Boolean> {
+                    ui.activity.resources.configuration.screenWidthDp == 360 && ui.activity.findViewById<android.view.View>(R.id.more) != null
+                } }.getOrDefault(false)
+            }
+            checkShortMenu()
+        } finally {
+            shell("wm density $before")
+        }
+    }
+
+    private fun checkShortMenu() {
+        // Chapters arrive a moment after the video.
+        ui.waitUntil(5_000) {
+            ui.runOnUiThread { ui.activity.findViewById<android.view.View>(R.id.more).performClick() }
+            ui.runOnUiThread<Boolean> { ui.activity.window.decorView.lists().singleOrNull()?.count == 3 }
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val list = ui.activity.window.decorView.lists().single()
+            assertEquals(list.count, list.childCount)
+            assertFalse(list.canScrollVertically(1) || list.canScrollVertically(-1))
+        }
+    }
+
     private fun saved(name: String): MediaMetadataRetriever {
         ui.waitUntil(12_000) { files().any { it.first == name } }
         ui.waitUntil(12_000) { app.graph.downloads.state.value == null }
@@ -116,6 +155,39 @@ class DownloadUiTest {
         }
         ui.waitUntil(12_000) { files().isNotEmpty() && app.graph.downloads.state.value == null }
         assertEquals(1, files().size)
+    }
+
+    // The notification is updated rarely, because an update during a tap loses the tap.
+    @Test fun cancelShowsTheNextDownloadAtOnce() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        fun shown() = manager.activeNotifications.firstOrNull { it.tag == null && it.notification.group == "progress" }?.notification
+        fun title() = shown()?.extras?.getString(Notification.EXTRA_TITLE)
+        fun wait(time: Long, condition: () -> Boolean) {
+            val limit = SystemClock.uptimeMillis() + time
+            while (!condition()) {
+                assertTrue("Shows ${title()}", SystemClock.uptimeMillis() < limit)
+                SystemClock.sleep(20)
+            }
+        }
+        val video = OfflineCatalog("").videos.first()
+        LocalPlayback.download = kotlinx.coroutines.CompletableDeferred()
+        try {
+            val option = kotlinx.coroutines.runBlocking { LocalPlayback.downloads(video.id) }!!.videos.first()
+            ui.runOnUiThread { listOf("First", "Second").forEach { app.graph.downloads.add(video.id, it, option) } }
+            wait(5_000) { title() == "First" }
+            val cancel = shown()!!.actions.single().actionIntent
+            cancel.send()
+            wait(1_500) { title() == "Second" }
+            // A second tap that was meant for the first download.
+            cancel.send()
+            SystemClock.sleep(300)
+            assertEquals("Second", app.graph.downloads.state.value?.title)
+            shown()!!.actions.single().actionIntent.send()
+            wait(1_500) { app.graph.downloads.state.value == null && shown() == null }
+        } finally {
+            LocalPlayback.download?.complete(Unit)
+            LocalPlayback.download = null
+        }
     }
 
     @Test fun eachNotificationOpensItsOwnFileAfterARestart() {

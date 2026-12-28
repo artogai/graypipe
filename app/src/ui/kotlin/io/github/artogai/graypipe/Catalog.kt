@@ -40,6 +40,14 @@ internal object LocalPlayback : VideoCatalog by offline {
         offline.subscriptions.load(subscription, seed, confirmed)
     }
 
+    /** Holds every download until a test completes it. */
+    @Volatile var download: CompletableDeferred<Unit>? = null
+
+    override suspend fun read(file: MediaFile, from: Long, length: Int): ByteArray {
+        download?.await()
+        return offline.read(file, from, length)
+    }
+
     val prewarms = java.util.concurrent.atomic.AtomicInteger()
 
     override suspend fun prewarm() {

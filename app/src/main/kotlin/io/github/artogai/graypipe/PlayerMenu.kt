@@ -85,6 +85,9 @@ internal class PlayerMenu(private val parent: PlayerView) {
         })
         val heading = title == R.string.audio_tracks || title == R.string.chapters || title == R.string.captions
         val headingHeight = if (heading) dp(40) else 0
+        // Slightly lower rows are better than a list that scrolls by a few pixels.
+        val fitting = (room(anchor(title)) - headingHeight) / options.size.coerceAtLeast(1)
+        val rowHeight = if (fitting >= dp(40)) minOf(fitting, dp(48)) else dp(48)
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             if (heading) addView(TextView(context).apply {
@@ -104,7 +107,7 @@ internal class PlayerMenu(private val parent: PlayerView) {
                 override fun getItemId(position: Int) = position.toLong()
                 override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
                     val row = recycled as? TextView ?: TextView(context).apply {
-                        layoutParams = AbsListView.LayoutParams(-1, dp(48))
+                        layoutParams = AbsListView.LayoutParams(-1, rowHeight)
                         gravity = Gravity.CENTER_VERTICAL
                         textSize = 16f
                         maxLines = 1
@@ -125,9 +128,12 @@ internal class PlayerMenu(private val parent: PlayerView) {
             }
         }
         panel.addView(list, -1, -1)
-        present(anchor(title), panel, width, headingHeight + dp(48) * options.size)
-        if (selected > 0) list.setSelectionFromTop(selected, dp(48))
+        present(anchor(title), panel, width, headingHeight + rowHeight * options.size)
+        if (selected > 0) list.setSelectionFromTop(selected, rowHeight)
     }
+
+    /** The largest height of a menu below [button]. */
+    private fun room(button: View) = minOf(dp(420), parent.height - bounds(button).bottom - dp(5) - dp(8))
 
     private fun present(button: View, panel: View, desiredWidth: Int, desiredHeight: Int) {
         if (!parent.isAttachedToWindow) return
@@ -135,7 +141,7 @@ internal class PlayerMenu(private val parent: PlayerView) {
         val margin = dp(8)
         val width = minOf(desiredWidth, parent.width - 2 * margin)
         val top = rect.bottom + dp(5)
-        val height = minOf(desiredHeight, dp(420), parent.height - top - margin)
+        val height = minOf(desiredHeight, room(button))
         if (width <= 0 || height < dp(48)) return dismiss()
         val left = (rect.centerX() - width / 2).coerceIn(margin, parent.width - width - margin)
         generation++

@@ -1,6 +1,7 @@
 package io.github.artogai.graypipe
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import okio.Path.Companion.toOkioPath
 import androidx.room3.Room
@@ -25,7 +26,11 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
         // A download does not outlive the process, but its unfinished files do.
         downloadParts.deleteRecursively()
         val start = System.currentTimeMillis() / 1000
-        thread { clearHalfJoined(before = start) }
+        thread {
+            // Version 0.1.0 showed a notification while the feed refreshed.
+            getSystemService(NotificationManager::class.java).deleteNotificationChannel("feed")
+            clearHalfJoined(before = start)
+        }
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)

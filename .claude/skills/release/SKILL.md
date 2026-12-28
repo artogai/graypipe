@@ -62,7 +62,7 @@ Check the signature. It must be the release key, not the debug key:
 
 Expected certificate SHA-256: `121cc69de17aba25b44d661b8946f56a80ec302c8241cfee5f0b40ca0ba5d77f`. On a mismatch, stop: the build fell back to the debug key and cannot update installed releases.
 
-Copy the APK to the scratchpad as `graypipe-<version>.apk`.
+Copy the APK to the scratchpad as `graypipe-<version>.apk`. Pack `app/build/outputs/mapping/release/mapping.txt` of the same build as `mapping-<version>.zip` next to it. It is needed to read crash reports from the minified release.
 
 ## 4. Write the notes
 
@@ -73,7 +73,7 @@ Read `git log --no-merges <previous tag>..HEAD` (the whole history for the first
 - Merge related commits. Leave out docs, tests, refactoring and build changes unless they change what users get.
 - For the first release, summarize the app's main features instead of listing commits.
 - No video IDs, titles, URLs of videos, or anything personal.
-- End with one install line: "Install `graypipe-<version>.apk`. It updates earlier releases and keeps your data."
+- End with one install line: "Install `graypipe-<version>.apk`. It updates earlier releases and keeps your data. It needs a 64-bit ARM phone, like almost all current ones."
 
 ## 5. Review, then publish
 
@@ -89,7 +89,7 @@ Ask once whether to publish. The user may change the version or the notes. A cha
 git add app/build.gradle.kts && git commit -m "Release <version>"
 git tag -a v<version> -m "GrayPipe <version>"
 git push origin main v<version>
-gh release create v<version> "<scratchpad>/graypipe-<version>.apk" --title "GrayPipe <version>" --notes-file "<scratchpad>/notes.md"
+gh release create v<version> "<scratchpad>/graypipe-<version>.apk" "<scratchpad>/mapping-<version>.zip" --title "GrayPipe <version>" --notes-file "<scratchpad>/notes.md"
 ```
 
 Report the release URL that `gh` prints. If the push or `gh` fails after the tag was created locally, report the exact state (tag created, pushed or not) and do not delete or move the tag without asking.

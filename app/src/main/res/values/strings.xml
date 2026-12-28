@@ -48,6 +48,7 @@
     <string name="live">LIVE</string>
     <string name="go_live">Return to live playback</string>
     <string name="decoder_failure">This device could not decode the video.</string>
+    <string name="waiting_youtube">Waiting for YouTube…</string>
     <string name="waiting_network">Waiting for a connection…</string>
     <string name="session_rejected">YouTube requires additional verification for this playback session.</string>
     <string name="minimize">Minimize video</string>

@@ -55,4 +55,4 @@ To build from source, use JDK 25 and the Android SDK. A local build is signed wi
 
 ## License
 
-GrayPipe is free software under the [GNU General Public License v3.0](LICENSE) or any later version. It builds on InnerTubeX and QuackJS, which are GPL-3.0.
+GrayPipe is free software under the [GNU General Public License v3.0](LICENSE) or any later version. It builds on [InnerTubeX](https://github.com/MetrolistGroup/innertubex) and [QuackJS](https://github.com/MetrolistGroup/quackjs), which are GPL-3.0. The other libraries, among them AndroidX, Media3, Kotlin, Ktor, OkHttp and Coil, are under the Apache License 2.0.

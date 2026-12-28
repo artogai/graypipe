@@ -11,7 +11,7 @@ Read [architecture](architecture.md) first.
 - A notification shows the progress and the speed of the last seconds, and has **Cancel**. When the file is saved, a tap opens it in another app.
 - Android asks for the notification permission at a download until the viewer decides. A download runs without it too. Then a toast tells how it ended, but Android shows it only while the app is visible.
 - One download runs at a time and the others wait. Cancel stops the one in the notification and the next one starts.
-- Without a network a download waits as long as it takes and then continues from the same place. With a network that gives no data, for example while a router restarts, it tries again for five minutes. A very slow network that still gives data is fine. The notification says the same in both cases.
+- Without a network a download waits as long as it takes and then continues from the same place. With a network that gives no data, for example while a router restarts, it tries again for five minutes. A very slow network that still gives data is fine, from about 4 KB per second: each part of 1 MB has five minutes. The notification says the same in both cases. When YouTube refuses the file, it tries for five minutes too and the notification says so.
 - Joining picture and sound at the end has its own percentage. A long video can take a while.
 - Downloads go on while the app is hidden. They do not continue after Android ends the process.
 - Android 8 and 9 have no **Download**, because saving there needs a storage permission.
@@ -38,12 +38,12 @@ Not supported: live broadcasts, whole playlists, subtitles, a choice of dub, a s
 
 - [DownloadQueue](../core/src/main/kotlin/io/github/artogai/graypipe/core/Downloads.kt) owns the order, progress and recovery. It loads each track in ranges of 1 MB.
 - 403 and 410 mean that a link expired or was refused. The queue asks for new links and continues the same file. If the new file has another size, it starts over.
-- Android tells when a network is back, but not when one works again. So the queue retries with pauses of up to 30 seconds and gives up after five minutes without a new part. Time without any network does not count.
-- Five refused links in a row end the download.
+- Android tells when a network is back, but not when one works again. So the queue retries with pauses of up to 30 seconds and gives up after five minutes without a new part. Refused links get five minutes of their own, counted from the first refusal, because they can follow a long silence. In a phone log of December 2026, a new link worked after one to three refusals in seven of eight cases. In the eighth, five attempts within eleven seconds were not enough. Time without any network does not count.
 - Range requests stay out of the extraction lock and the API call budget, so a download does not slow down opening a video.
 - [Downloads](../app/src/main/kotlin/io/github/artogai/graypipe/Downloads.kt) reads the tracks with `MediaExtractorCompat` from Media3 and joins them with Android's `MediaMuxer` straight into a pending MediaStore file, which other apps see only when it is complete.
 - **Pitfall:** the first sound samples can have a time below zero. The time -1 is therefore not the end of a track, and the muxer gets all times moved by the same amount.
 - **Pitfall:** a closing popup stays on the screen for a moment and takes a second tap. It starts only one download.
+- **Pitfall:** every update of a notification creates its buttons again, and a tap during an update is lost. With two updates per second, 4 of 20 taps on **Cancel** were lost on the emulator. So percent and speed are updated every three seconds. The next download, joining and a lost or returned network show at once. After Cancel the service does not call `startForeground` again: Android publishes that notification late, and it could hide the next download.
 - **Pitfall:** a second tap on **Cancel** can arrive when the next download already runs. The action names its download.
 - **Pitfall:** Android reuses the action of a notification with the same number. Numbers come from the file, so they do not repeat after a restart.
 - **Pitfall:** Android's own `MediaExtractor` asks another process for every sample. A 34-minute video has about 150,000. Joining it took 22 seconds on the emulator and 8 with the reader from Media3. The time depends on the length of the video more than on its size.
@@ -51,4 +51,4 @@ Not supported: live broadcasts, whole playlists, subtitles, a choice of dub, a s
 - Unfinished tracks live in the app's private files, not in the cache, which Android and the viewer can empty at any time. They are deleted after each download and at the start of the app. The start also deletes files that were being joined when the process ended. They are hidden, and Android would keep them for a week.
 - A download needs free space for twice its size at the start, and for its size again before joining.
 - `DownloadService` is a dataSync foreground service. It holds a wake lock and releases it only while the phone has no network. Android 15 and later stop such services after six hours a day; then the current and all waiting downloads end with a failure.
-- Logs name the format, size and problem, never the video.
+- Logs name the format, size, problem and HTTP status, never the video.

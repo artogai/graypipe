@@ -95,6 +95,7 @@ class DownloadsTest {
             assertEquals(DownloadProblem.CONNECTION, assertFailsWith<DownloadFailure> { read(4_000, 2_000) }.problem, "Cut short")
             status = 403
             assertEquals(DownloadProblem.ACCESS, problem())
+            assertEquals(403, assertFailsWith<DownloadFailure> { read(0, 10) }.status)
             status = 503
             assertEquals(DownloadProblem.CONNECTION, problem())
             server.stop(0)

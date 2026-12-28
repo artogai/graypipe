@@ -43,12 +43,15 @@ class DownloadQueueTest {
         var hold: Deferred<Unit> = CompletableDeferred(Unit)
         var calls = 0
         var guard: () -> Unit = {}
+        /** Runs when the file is already public. */
+        var after: () -> Unit = {}
         override suspend fun save(title: String, type: FileType, video: File?, audio: File, progress: (Int) -> Unit): String {
             calls++
             progress(40)
             guard()
             hold.await()
             saved += title to (video?.readBytes().contentEquals(picture) && audio.readBytes().contentEquals(sound))
+            after()
             return "saved:$title"
         }
     }
@@ -116,8 +119,53 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun refusalsGetFiveMinutes() = runTest {
+        var refuses = false
+        source.guard = { _, from -> if (from > 0 && refuses) throw DownloadFailure(DownloadProblem.ACCESS) }
+        val (queue, results) = queue()
+        refuses = true
+        queue.add(id, "Accepted in time", option())
+        advanceTimeBy(4 * 60_000L)
+        assertTrue(results.isEmpty(), "Four minutes are not the end")
+        assertTrue(source.renewed in 8..15, "${source.renewed} new links")
+        refuses = false
+        advanceUntilIdle()
+        assertEquals(listOf("Accepted in time" to true), store.saved)
+        assertEquals(1, source.reads.count { it == 136 to 0L }, "The loaded part is kept")
+        store.saved.clear()
+    }
+
+    // The router was away, and the address of the phone may have changed.
+    @Test
+    fun refusalAfterALongSilenceGetsItsOwnTime() = runTest {
+        var problem: DownloadProblem? = DownloadProblem.CONNECTION
+        source.guard = { file, from -> if (from > 0 && file.url == "old") problem?.let { throw DownloadFailure(it) } }
+        val (queue, results) = queue()
+        queue.add(id, "Video", option())
+        advanceTimeBy(290_000)
+        problem = DownloadProblem.ACCESS
+        advanceUntilIdle()
+        assertEquals(listOf<DownloadProblem?>(null), results.map { it.problem })
+        assertEquals(listOf("Video" to true), store.saved)
+    }
+
+    @Test
+    fun publishedFileIsReportedEvenWhenItIsCancelled() = runTest {
+        val (queue, results) = queue()
+        store.after = { queue.cancel(queue.state.value!!.id) }
+        queue.add(id, "Cancelled", option())
+        advanceUntilIdle()
+        store.after = { queue.fail() }
+        queue.add(id, "Ended", option())
+        advanceUntilIdle()
+        assertEquals("saved:Cancelled", results.first().address)
+        assertEquals(listOf("Cancelled", "Ended"), results.map { it.title }, "One result for each")
+    }
+
+    @Test
     fun refusalsEndTheDownloadAndTheNextOneStarts() = runTest {
-        source.guard = { _, _ -> if (store.saved.isEmpty() && source.renewed < 5) throw DownloadFailure(DownloadProblem.ACCESS) }
+        val end = testScheduler.timeSource.markNow()
+        source.guard = { _, _ -> if (end.elapsedNow().inWholeMinutes < 6) throw DownloadFailure(DownloadProblem.ACCESS) }
         val (queue, results) = queue()
         queue.add(id, "Refused", option())
         queue.add(id, "Next", option())

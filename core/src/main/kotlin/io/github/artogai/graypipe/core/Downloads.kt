@@ -3,6 +3,7 @@ package io.github.artogai.graypipe.core
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ class DownloadOptions(val title: String, val videos: List<DownloadOption>, val s
 
 enum class DownloadProblem { CONNECTION, ACCESS, SPACE, OTHER }
 
-class DownloadFailure(val problem: DownloadProblem, cause: Throwable? = null) : IOException(problem.name, cause)
+/** [status] is the HTTP status, if there was an answer. */
+class DownloadFailure(val problem: DownloadProblem, cause: Throwable? = null, val status: Int? = null) : IOException(problem.name, cause)
 
 interface DownloadProvider {
     /** Null when YouTube does not offer the files. [fresh] asks for new links. */
@@ -46,7 +48,7 @@ interface DownloadProvider {
 interface DownloadStore {
     /** For unfinished tracks. Nothing in it outlives the process. */
     val folder: File
-    /** Returns the address of the new file. [progress] takes a percentage. */
+    /** Returns the address of the new file, which is public from then on. [progress] takes a percentage. */
     suspend fun save(title: String, type: FileType, video: File?, audio: File, progress: (Int) -> Unit): String
 }
 
@@ -59,15 +61,15 @@ data class DownloadProgress(
     val saving: Boolean = false, val stall: Stall? = null, val speed: Long? = null,
 )
 
-/** Why no data arrives: the phone has no network, or it has one that does not answer. */
-enum class Stall { OFFLINE, NO_ANSWER }
+/** Why no data arrives: the phone has no network, it has one that does not answer, or YouTube refuses the link. */
+enum class Stall { OFFLINE, NO_ANSWER, REFUSED }
 
 /** Either the [address] of the file or the [problem]. */
 class DownloadResult(val title: String, val type: FileType, val address: String?, val problem: DownloadProblem?)
 
 private const val PART = 1024 * 1024
 /** Less free space than this is the likely cause of a failed write. */
-private const val FULL = 10L * PART
+const val FULL_STORAGE = 10L * PART
 /** The speed over the last seconds. A single part would make the number jump. */
 private class Meter(private val time: TimeSource) {
     private val marks = ArrayDeque<Pair<TimeMark, Long>>()
@@ -90,9 +92,10 @@ private class Meter(private val time: TimeSource) {
     }
 }
 
-/** Refused links in a row, without a new byte in between. */
-private const val REFUSALS = 5
-/** How long a network may give no new byte. Android tells when a network is back, but not when it works again. */
+/**
+ * How long a download may get no new byte. Android tells when a network is back, but not when it works again. And a new
+ * link is often refused too: in a phone log, three in a row before one worked.
+ */
 private val PATIENCE = 5.minutes
 
 /** Downloads one video at a time, in the order they were asked for. Call from one thread. */
@@ -101,7 +104,11 @@ class DownloadQueue(
     private val scope: CoroutineScope, private val io: CoroutineDispatcher = Dispatchers.IO,
     private val time: TimeSource = TimeSource.Monotonic,
 ) {
-    private class Request(val id: Int, val video: VideoId, val title: String, val option: DownloadOption)
+    private class Request(val id: Int, val video: VideoId, val title: String, val option: DownloadOption) {
+        private val sent = AtomicBoolean()
+        /** True for the first result. There is only one. */
+        fun end() = sent.compareAndSet(false, true)
+    }
 
     private val waiting = ArrayDeque<Request>()
     private val progress = MutableStateFlow<DownloadProgress?>(null)
@@ -140,7 +147,7 @@ class DownloadQueue(
         val ended = listOfNotNull(current?.takeIf { it.second.isActive }?.first) + waiting
         waiting.clear()
         current?.second?.cancel()
-        ended.forEach { done.trySend(DownloadResult(it.title, it.option.type, null, DownloadProblem.OTHER)) }
+        ended.filter { it.end() }.forEach { done.trySend(DownloadResult(it.title, it.option.type, null, DownloadProblem.OTHER)) }
     }
 
     private suspend fun run(request: Request) {
@@ -148,7 +155,10 @@ class DownloadQueue(
         val folder = store.folder
         val audio = File(folder, "audio")
         val video = option.video?.let { File(folder, "video") }
-        val result = try {
+        fun end(address: String?, problem: DownloadProblem?) {
+            if (request.end()) done.trySend(DownloadResult(request.title, option.type, address, problem))
+        }
+        try {
             withContext(io) {
                 folder.deleteRecursively()
                 // The tracks and the joined file exist side by side for a moment.
@@ -157,34 +167,36 @@ class DownloadQueue(
             if (video != null) load(request, video, 0) { it.video }
             load(request, audio, option.video?.bytes ?: 0) { it.audio }
             progress.update { it?.copy(percent = 0, saving = true, speed = null) }
-            val address = withContext(io) {
+            withContext(io) {
                 // Something else may have filled the storage. Android 10 then joins a broken file without an error.
                 if (folder.usableSpace < option.bytes) throw DownloadFailure(DownloadProblem.SPACE)
-                store.save(request.title, option.type, video, audio) { percent -> progress.update { it?.copy(percent = percent) } }
+                val address = store.save(request.title, option.type, video, audio) { percent -> progress.update { it?.copy(percent = percent) } }
+                // The file is public now. A cancellation from here on must not hide that.
+                end(address, null)
             }
-            DownloadResult(request.title, option.type, address, null)
+            Diagnostics.info("download", "saved type=${option.type} quality=${option.quality} bytes=${option.bytes}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             val problem = (e as? DownloadFailure)?.problem
-                ?: if (withContext(io) { folder.usableSpace } < FULL) DownloadProblem.SPACE else DownloadProblem.OTHER
+                ?: if (withContext(io) { folder.usableSpace } < FULL_STORAGE) DownloadProblem.SPACE else DownloadProblem.OTHER
             Diagnostics.warn("download", "failed type=${option.type} problem=$problem cause=${(e.cause ?: e).javaClass.simpleName}")
-            DownloadResult(request.title, option.type, null, problem)
+            end(null, problem)
         } finally {
             withContext(NonCancellable + io) { folder.deleteRecursively() }
         }
-        if (result.address != null) Diagnostics.info("download", "saved type=${option.type} quality=${option.quality} bytes=${option.bytes}")
-        done.trySend(result)
     }
 
     /** Continues where a lost connection or a refused link stopped. [before] are the bytes of the tracks already loaded. */
     private suspend fun load(request: Request, target: File, before: Long, track: (DownloadOption) -> MediaFile?) {
         var file = checkNotNull(track(request.option))
         var at = 0L
-        var refusals = 0
-        var failures = 0
+        var silences = 0
         var alive = time.markNow()
+        // Refusals can follow a long silence, so they have their own time. Both end with a new part.
+        var refusals = 0
+        var refused: TimeMark? = null
         val meter = Meter(time)
         withContext(io) { RandomAccessFile(target, "rw") }.use { out ->
             while (at < file.bytes) {
@@ -192,30 +204,34 @@ class DownloadQueue(
                     val part = source.read(file, at, minOf(PART.toLong(), file.bytes - at).toInt())
                     withContext(io) { out.write(part) }
                     at += part.size
-                    refusals = 0
-                    failures = 0
+                    silences = 0
                     alive = time.markNow()
+                    refusals = 0
+                    refused = null
                     val percent = ((before + at) * 100 / request.option.bytes).toInt().coerceAtMost(100)
                     val speed = meter.add(part.size)
                     progress.update { it?.copy(percent = percent, stall = null, speed = speed) }
                 } catch (e: DownloadFailure) {
-                    failures++
-                    Diagnostics.warn("download", "retry itag=${file.itag} problem=${e.problem} failures=$failures position=$at")
+                    val count = if (e.problem == DownloadProblem.ACCESS) ++refusals else ++silences
+                    Diagnostics.warn("download", "retry itag=${file.itag} problem=${e.problem} status=${e.status} failures=$count position=$at")
+                    suspend fun pause(stall: Stall, since: TimeMark) {
+                        if (since.elapsedNow() >= PATIENCE) throw e
+                        progress.update { it?.copy(stall = stall, speed = null) }
+                        delay(minOf(1 shl minOf(count - 1, 5), 30).seconds)
+                    }
                     when (e.problem) {
-                        DownloadProblem.CONNECTION -> if (network.online()) {
-                            if (alive.elapsedNow() >= PATIENCE) throw e
-                            progress.update { it?.copy(stall = Stall.NO_ANSWER, speed = null) }
-                            delay(minOf(1 shl minOf(failures - 1, 5), 30).seconds)
-                        } else {
+                        DownloadProblem.CONNECTION -> if (network.online()) pause(Stall.NO_ANSWER, alive) else {
                             progress.update { it?.copy(stall = Stall.OFFLINE, speed = null) }
                             while (!network.online()) network.awaitConnection()
                             progress.update { it?.copy(stall = null) }
                             // The new network gets its own time.
-                            failures = 0
+                            silences = 0
                             alive = time.markNow()
+                            refusals = 0
+                            refused = null
                         }
                         DownloadProblem.ACCESS -> {
-                            if (++refusals >= REFUSALS) throw e
+                            pause(Stall.REFUSED, refused ?: time.markNow().also { refused = it })
                             // The link expired or was refused. A new one continues the same file.
                             val fresh = source.downloads(request.video, fresh = true)?.run { videos + sounds }
                                 ?.firstOrNull(request.option::matches)?.let(track)
@@ -224,7 +240,6 @@ class DownloadQueue(
                                 withContext(io) { out.setLength(0); out.seek(0) }
                             }
                             if (fresh != null) file = fresh
-                            delay(refusals.seconds)
                         }
                         else -> throw e
                     }

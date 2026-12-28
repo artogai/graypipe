@@ -79,10 +79,10 @@ internal suspend fun readRange(http: HttpClient, file: MediaFile, from: Long, le
         // Enough for a very slow mobile connection. One that gives nothing ends after the socket timeout.
         timeout { requestTimeoutMillis = 300_000 }
     }.execute { response ->
-        when (response.status.value) {
+        when (val status = response.status.value) {
             206 -> Unit
-            in 500..599, 408, 429 -> throw DownloadFailure(DownloadProblem.CONNECTION)
-            else -> throw DownloadFailure(DownloadProblem.ACCESS)
+            in 500..599, 408, 429 -> throw DownloadFailure(DownloadProblem.CONNECTION, status = status)
+            else -> throw DownloadFailure(DownloadProblem.ACCESS, status = status)
         }
         val bytes = response.bodyAsChannel().readBuffer(length + 1L).readByteArray()
         if (bytes.size != length) throw DownloadFailure(DownloadProblem.CONNECTION)
