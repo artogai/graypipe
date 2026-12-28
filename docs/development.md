@@ -32,11 +32,14 @@ Build types: debug and release use `app/src/online` (YouTube and ranged HTTP). T
 
 ### Dependency verification
 
-Gradle checks every dependency against `gradle/verification-metadata.xml`. JitPack builds InnerTubeX and QuackJS from tags on demand, so a moved tag would otherwise change code silently. After changing versions, regenerate and review the diff:
+Gradle checks every dependency against `gradle/verification-metadata.xml`. JitPack builds InnerTubeX and QuackJS from tags on demand, so a moved tag would otherwise change code silently. After changing versions, regenerate with an empty Gradle home and review the diff:
 
 ```sh
-./gradlew --no-configuration-cache --write-verification-metadata sha256 test :app:assembleDebug :app:assembleRelease :app:assembleUi :app:assembleUiAndroidTest
+GRADLE_USER_HOME="$(mktemp -d "$HOME/.cache/graypipe-gradle.XXXX")" \
+  ./gradlew --no-daemon --no-configuration-cache --write-verification-metadata sha256 test :app:assembleDebug :app:assembleRelease :app:assembleUi :app:assembleUiAndroidTest
 ```
+
+**Pitfall:** with a used cache Gradle leaves out some parent and BOM files. The build then works here and fails on a new machine. The empty home takes about 1.5 GB and five minutes. Delete it afterwards.
 
 ## Tests
 
