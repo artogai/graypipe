@@ -117,20 +117,21 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### Kotlin-only core, for multiplatform later
+### Shared core for a native iOS app
 
-**Status:** idea
+**Status:** idea, after Cast
 
-**Why:** `:core` has no Android code, but it still uses a few Java classes. Without them it could become a Kotlin Multiplatform module, and the same rules could serve another platform.
+**Why:** someone could build a native iOS app on the GrayPipe core: search, channels, comments, the feed, stream selection and recovery. The screens and the player would be their own. An iOS app from this project is not planned.
 
-**Scope:**
-- Replace Java classes in `:core` with Kotlin ones. They are in three of its 20 files: `Diagnostics` (files, time, locks), `SegmentInput` and `SegmentTrack` (streams, I/O exceptions). The rest, including the playback rules, is free of them.
-- Writing log files can move out of `:core` instead of being replaced.
-- `:youtube` is a separate, larger step: OkHttp, `java.time`, and InnerTubeX itself.
+**Scope:** turn the modules into Kotlin Multiplatform ones with JVM and iOS targets. Android keeps using them as now.
+1. `:core`: replace Java classes in 7 of its 22 files. Mostly `Diagnostics` (files, time, locks), streams, `Instant` and `Locale`. Writing log files can move out.
+2. `:youtube`, the larger part (14 of 16 files): OkHttp, `java.time`, XML parsing. Then `:storage`, where Room already supports iOS. `:core` alone is of little use without `:youtube`.
 
-**Open:** which platform it is for, and whether InnerTubeX runs there.
+InnerTubeX already supports iOS. Until then, avoid new Java classes in these modules where Kotlin has its own.
 
-**Done when:** `:core` builds without `java.*` and its tests pass.
+**Checks:** the JVM tests and one live run, because the code is shared, and one local compile for iOS. No iPhone is needed. Building the framework itself needs a Mac, which is up to whoever uses it.
+
+**Done when:** the three modules compile for iOS, and Android works as before.
 
 ---
 
