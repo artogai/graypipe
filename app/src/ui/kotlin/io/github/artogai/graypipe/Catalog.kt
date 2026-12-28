@@ -23,10 +23,12 @@ internal val browseCalls = java.util.concurrent.CopyOnWriteArrayList<ChannelTab>
 
 // Fail one media open, then let the test inspect the page before the replacement is ready.
 private val offline = OfflineCatalog("asset:///player.mp4", shortUrl = "asset:///vertical.mp4", onBrowse = { browseCalls.add(checkNotNull(it.tab)) },
-    track = { media() })
+    track = { media().let { bytes -> LocalPlayback.cut?.let(bytes::copyOf) ?: bytes } })
 
 internal object LocalPlayback : VideoCatalog by offline {
     val forbidden = AtomicBoolean()
+    /** Ends every downloaded track after this many bytes. */
+    @Volatile var cut: Int? = null
     @Volatile var refresh: CompletableDeferred<Unit>? = null
     /** Holds extraction until a test completes it. */
     @Volatile var extraction: CompletableDeferred<Unit>? = null

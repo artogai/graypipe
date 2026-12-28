@@ -12,6 +12,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.github.artogai.graypipe.youtube.BrowserIdentity
 import io.github.artogai.graypipe.core.*
 import io.github.artogai.graypipe.storage.*
+import kotlin.concurrent.thread
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -21,8 +22,10 @@ class GrayPipeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         AppDiagnostics.install(this)
-        // A download does not outlive the process, but its unfinished tracks do.
+        // A download does not outlive the process, but its unfinished files do.
         downloadParts.deleteRecursively()
+        val start = System.currentTimeMillis() / 1000
+        thread { clearHalfJoined(before = start) }
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
@@ -96,6 +99,8 @@ internal class SubscriptionModel(
 
     fun stop() {
         foreground = false
+        // Android may have stopped the job while the app was open.
+        if (progress.value != null) FeedJob.keep(app)
     }
 
     /** A refresh that the viewer can see goes on. */

@@ -35,11 +35,18 @@ class DownloadQueueTest {
     }
 
     private inner class Store : DownloadStore {
-        override val folder get() = File(temp, "parts")
+        var space = Long.MAX_VALUE
+        override val folder get() = object : File(temp, "parts") {
+            override fun getUsableSpace() = space
+        }
         val saved = mutableListOf<Pair<String, Boolean>>()
         var hold: Deferred<Unit> = CompletableDeferred(Unit)
+        var calls = 0
+        var guard: () -> Unit = {}
         override suspend fun save(title: String, type: FileType, video: File?, audio: File, progress: (Int) -> Unit): String {
+            calls++
             progress(40)
+            guard()
             hold.await()
             saved += title to (video?.readBytes().contentEquals(picture) && audio.readBytes().contentEquals(sound))
             return "saved:$title"
@@ -135,6 +142,42 @@ class DownloadQueueTest {
         assertEquals(1, source.reads.count { it == 136 to 0L })
     }
 
+    // The service lets the phone sleep while it is offline.
+    @Test
+    fun returnedNetworkIsKnownBeforeTheNextPart() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        source.guard = { _, _ -> if (!network.online) throw DownloadFailure(DownloadProblem.CONNECTION) else gate.await() }
+        val (queue, _) = queue()
+        network.online = false
+        queue.add(id, "Video", option())
+        runCurrent()
+        assertEquals(Stall.OFFLINE, queue.state.value?.stall)
+        network.online = true
+        network.connected.complete(Unit)
+        runCurrent()
+        assertNull(queue.state.value!!.stall)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("Video" to true), store.saved)
+    }
+
+    @Test
+    fun storageThatFillsUpIsNamed() = runTest {
+        source.guard = { file, _ -> if (file.itag == 140) store.space = 1_000_000 }
+        val (queue, results) = queue()
+        queue.add(id, "Before joining", option())
+        advanceUntilIdle()
+        assertEquals(DownloadProblem.SPACE, results.single().problem)
+        assertEquals(0, store.calls, "Android may write a broken file without an error")
+
+        source.guard = { _, _ -> }
+        store.space = Long.MAX_VALUE
+        store.guard = { store.space = 0; throw java.io.IOException("write failed") }
+        queue.add(id, "While joining", option())
+        advanceUntilIdle()
+        assertEquals(DownloadProblem.SPACE, results.last().problem)
+    }
+
     // The phone is on a Wi-Fi without internet, for example while the router restarts.
     @Test
     fun silentNetworkGetsFiveMinutes() = runTest {
@@ -188,7 +231,7 @@ class DownloadQueueTest {
         val (queue, _) = queue()
         queue.add(id, "Video", option())
         advanceUntilIdle()
-        assertEquals(DownloadProgress("Video", 40, 0, saving = true), queue.state.value)
+        assertEquals(DownloadProgress(1, "Video", 40, 0, saving = true), queue.state.value)
         hold.complete(Unit)
         advanceUntilIdle()
         assertNull(queue.state.value)
@@ -202,13 +245,31 @@ class DownloadQueueTest {
         queue.add(id, "Cancelled", option())
         queue.add(id, "Kept", option())
         runCurrent()
-        queue.cancel()
+        val id = queue.state.value!!.id
+        queue.cancel(id)
         runCurrent()
         assertEquals("Kept", queue.state.value?.title)
+        queue.cancel(id)
+        runCurrent()
+        assertEquals("Kept", queue.state.value?.title, "A second tap means the same download")
         gate.complete(Unit)
         advanceUntilIdle()
         assertEquals(listOf("Kept" to true), store.saved)
         assertEquals(listOf("Kept"), results.map { it.title }, "Cancelling is not a failure")
+    }
+
+    // Android allows six hours of downloads a day.
+    @Test
+    fun everyDownloadThatEndsEarlyIsReported() = runTest {
+        source.guard = { _, _ -> awaitCancellation() }
+        val (queue, results) = queue()
+        listOf("One", "Two", "Three").forEach { queue.add(id, it, option()) }
+        runCurrent()
+        queue.fail()
+        advanceUntilIdle()
+        assertEquals(listOf("One", "Two", "Three"), results.map { it.title })
+        assertEquals(setOf(DownloadProblem.OTHER), results.map { it.problem }.toSet<DownloadProblem?>())
+        assertNull(queue.state.value)
     }
 
     @Test

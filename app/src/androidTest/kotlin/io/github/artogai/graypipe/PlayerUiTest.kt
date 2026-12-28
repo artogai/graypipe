@@ -146,8 +146,15 @@ class PlayerUiTest {
         visible("Subscribe")
     }
 
+    // Android can stop the job while the app is open. The refresh goes on and needs a new one when the app is hidden.
+    @Test fun hiddenRefreshGetsANewJob() = refreshHidden(before = {
+        shell("cmd jobscheduler stop ${activity.packageName}")
+        until { activity.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(FeedJob.ID) == null }
+        assertNotNull(activity.graph.subscriptions.progress.value)
+    }) { it.complete(Unit) }
+
     /** Starts a refresh that waits for [end], hides the app and expects that the job ends too. */
-    private fun refreshHidden(end: (kotlinx.coroutines.CompletableDeferred<Unit>) -> Unit) {
+    private fun refreshHidden(before: () -> Unit = {}, end: (kotlinx.coroutines.CompletableDeferred<Unit>) -> Unit) {
         val feed = kotlinx.coroutines.CompletableDeferred<Unit>()
         LocalPlayback.feed = feed
         val jobs = activity.getSystemService(android.app.job.JobScheduler::class.java)
@@ -165,9 +172,11 @@ class PlayerUiTest {
         try {
             ui.runOnUiThread { model.follow(listOf(channel)) }
             wait("The job starts with the refresh") { runs() }
+            before()
             ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             SystemClock.sleep(300)
-            assertTrue("Hiding the app changes nothing", runs() && model.progress.value != null)
+            wait("The hidden refresh has a job") { runs() }
+            assertNotNull("Hiding the app changes nothing", model.progress.value)
             end(feed)
             wait("The refresh ends") { model.progress.value == null }
             wait("The job ends") { !runs() && jobs.getPendingJob(FeedJob.ID) == null }

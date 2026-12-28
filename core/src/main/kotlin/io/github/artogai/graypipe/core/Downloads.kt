@@ -50,9 +50,13 @@ interface DownloadStore {
     suspend fun save(title: String, type: FileType, video: File?, audio: File, progress: (Int) -> Unit): String
 }
 
-/** [saving] while the tracks are joined, with its own [percent]. [speed] is in bytes per second and known only while data arrives. */
+/**
+ * [id] names the download for [DownloadQueue.cancel]. [saving] while the tracks are joined, with its own [percent].
+ * [speed] is in bytes per second and known only while data arrives.
+ */
 data class DownloadProgress(
-    val title: String, val percent: Int, val waiting: Int, val saving: Boolean = false, val stall: Stall? = null, val speed: Long? = null,
+    val id: Int, val title: String, val percent: Int, val waiting: Int,
+    val saving: Boolean = false, val stall: Stall? = null, val speed: Long? = null,
 )
 
 /** Why no data arrives: the phone has no network, or it has one that does not answer. */
@@ -62,6 +66,8 @@ enum class Stall { OFFLINE, NO_ANSWER }
 class DownloadResult(val title: String, val type: FileType, val address: String?, val problem: DownloadProblem?)
 
 private const val PART = 1024 * 1024
+/** Less free space than this is the likely cause of a failed write. */
+private const val FULL = 10L * PART
 /** The speed over the last seconds. A single part would make the number jump. */
 private class Meter(private val time: TimeSource) {
     private val marks = ArrayDeque<Pair<TimeMark, Long>>()
@@ -95,7 +101,7 @@ class DownloadQueue(
     private val scope: CoroutineScope, private val io: CoroutineDispatcher = Dispatchers.IO,
     private val time: TimeSource = TimeSource.Monotonic,
 ) {
-    private class Request(val video: VideoId, val title: String, val option: DownloadOption)
+    private class Request(val id: Int, val video: VideoId, val title: String, val option: DownloadOption)
 
     private val waiting = ArrayDeque<Request>()
     private val progress = MutableStateFlow<DownloadProgress?>(null)
@@ -104,32 +110,37 @@ class DownloadQueue(
     private val done = Channel<DownloadResult>(Channel.UNLIMITED)
     val results = done.receiveAsFlow()
     private var worker: Job? = null
-    private var current: Job? = null
+    private var current: Pair<Request, Job>? = null
+    private var last = 0
 
     fun add(video: VideoId, title: String, option: DownloadOption) {
-        waiting += Request(video, title, option)
+        waiting += Request(++last, video, title, option)
         if (worker?.isActive == true) return progress.update { it?.copy(waiting = waiting.size) }
-        progress.value = DownloadProgress(title, 0, 0)
+        progress.value = DownloadProgress(last, title, 0, 0)
         worker = scope.launch {
             while (true) {
                 val request = waiting.removeFirstOrNull() ?: break
-                progress.value = DownloadProgress(request.title, 0, waiting.size)
+                progress.value = DownloadProgress(request.id, request.title, 0, waiting.size)
                 val job = launch { run(request) }
-                current = job
+                current = request to job
                 job.join()
+                current = null
             }
             progress.value = null
         }
     }
 
-    /** Stops the current download. The next one starts. */
-    fun cancel() {
-        current?.cancel()
+    /** Stops the download if it is still the current one. The next one starts. */
+    fun cancel(id: Int) {
+        current?.takeIf { it.first.id == id }?.second?.cancel()
     }
 
-    fun cancelAll() {
+    /** Ends all downloads as failed. */
+    fun fail() {
+        val ended = listOfNotNull(current?.takeIf { it.second.isActive }?.first) + waiting
         waiting.clear()
-        cancel()
+        current?.second?.cancel()
+        ended.forEach { done.trySend(DownloadResult(it.title, it.option.type, null, DownloadProblem.OTHER)) }
     }
 
     private suspend fun run(request: Request) {
@@ -147,6 +158,8 @@ class DownloadQueue(
             load(request, audio, option.video?.bytes ?: 0) { it.audio }
             progress.update { it?.copy(percent = 0, saving = true, speed = null) }
             val address = withContext(io) {
+                // Something else may have filled the storage. Android 10 then joins a broken file without an error.
+                if (folder.usableSpace < option.bytes) throw DownloadFailure(DownloadProblem.SPACE)
                 store.save(request.title, option.type, video, audio) { percent -> progress.update { it?.copy(percent = percent) } }
             }
             DownloadResult(request.title, option.type, address, null)
@@ -154,7 +167,8 @@ class DownloadQueue(
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            val problem = (e as? DownloadFailure)?.problem ?: DownloadProblem.OTHER
+            val problem = (e as? DownloadFailure)?.problem
+                ?: if (withContext(io) { folder.usableSpace } < FULL) DownloadProblem.SPACE else DownloadProblem.OTHER
             Diagnostics.warn("download", "failed type=${option.type} problem=$problem cause=${(e.cause ?: e).javaClass.simpleName}")
             DownloadResult(request.title, option.type, null, problem)
         } finally {
@@ -195,6 +209,7 @@ class DownloadQueue(
                         } else {
                             progress.update { it?.copy(stall = Stall.OFFLINE, speed = null) }
                             while (!network.online()) network.awaitConnection()
+                            progress.update { it?.copy(stall = null) }
                             // The new network gets its own time.
                             failures = 0
                             alive = time.markNow()

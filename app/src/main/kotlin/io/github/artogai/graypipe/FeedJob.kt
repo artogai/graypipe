@@ -24,7 +24,10 @@ class FeedJob : JobService() {
         return true
     }
 
-    /** Android ran out of patience or the connection is gone. The next start of the app checks what is left. */
+    /**
+     * Android ran out of patience or the connection is gone. A hidden refresh ends, and the next start of the app checks
+     * what is left. A visible one goes on and gets a new job when the app is hidden.
+     */
     override fun onStopJob(params: JobParameters): Boolean {
         scope.coroutineContext.cancelChildren()
         graph.subscriptions.stopHiddenRefresh()
@@ -38,6 +41,11 @@ class FeedJob : JobService() {
 
     companion object {
         const val ID = 1
+
+        /** Schedules a job only if there is none. A second one would stop the first. */
+        fun keep(context: Context) {
+            if (context.getSystemService(JobScheduler::class.java).getPendingJob(ID) == null) schedule(context)
+        }
 
         fun schedule(context: Context) {
             context.getSystemService(JobScheduler::class.java).schedule(

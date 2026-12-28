@@ -29,7 +29,7 @@ How a video goes from a link to the screen, how it recovers and how the player b
 
 - Tap the video for controls. Resolution and speed open an in-player menu anchored to the button. Back or a tap outside closes it.
 - Copy puts the plain youtu.be link on the clipboard. Holding it offers a link at the displayed time in whole seconds, or Android share. On a broadcast, holding opens share.
-- CC selects a subtitle language or turns subtitles off. The speaker mutes this player only. **⋮** holds audio tracks and chapters. A truncated title expands on tap.
+- CC selects a subtitle language or turns subtitles off. The speaker mutes this player only. **⋮** holds audio tracks, chapters and **Download**. A truncated title expands on tap.
 - Double-tap a side to seek 10 seconds. More taps add steps and the arrows show the total. Holding plays at 2× until release.
 - Fullscreen only: a vertical swipe on the left changes window brightness for this player, on the right the device media volume. A level ring replaces the controls during the swipe.
 - Dragging the timeline previews the time, the chapter and a thumbnail when available. Short vertical marks separate chapters.

@@ -65,7 +65,7 @@ Videos that only paying members of a channel can play are hidden everywhere by d
 | 4 hours | 30 minutes |
 | 12 or 24 hours | 1 hour |
 
-[FeedJob](../app/src/main/kotlin/io/github/artogai/graypipe/FeedJob.kt) is an Android job that runs during active checks, so a refresh can finish while the app is minimized. It ends when the coordinator is idle and shows no notification. Android limits its time. If it stops the job of a hidden app, the run is cancelled and saved channels stay. The job never starts a refresh: there is no periodic work, and the next foreground start checks what is outstanding.
+[FeedJob](../app/src/main/kotlin/io/github/artogai/graypipe/FeedJob.kt) is an Android job that runs during active checks, so a refresh can finish while the app is minimized. It ends when the coordinator is idle and shows no notification. Android limits its time. If it stops the job of a hidden app, the run is cancelled and saved channels stay. If it stops the job of a visible app, the run goes on and gets a new job when the app is hidden. The job never starts a refresh: there is no periodic work, and the next foreground start checks what is outstanding.
 
 ## Atom feeds and channel tabs
 

@@ -2,6 +2,8 @@ package io.github.artogai.graypipe
 
 import android.annotation.SuppressLint
 import android.app.*
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,6 +13,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.MediaStore
@@ -22,12 +25,15 @@ import androidx.media3.inspector.MediaExtractorCompat
 import io.github.artogai.graypipe.core.*
 import java.io.File
 import java.io.FileDescriptor
+import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 private const val CHANNEL = "downloads"
 private const val PROGRESS = 1003
+/** How much earlier than its stated length a track may end, in microseconds. A still picture can last for seconds. */
+private const val TAIL = 10_000_000L
 
 /** Runs downloads and tells how they ended. [DownloadService] keeps the process alive meanwhile. */
 internal class Downloads(private val app: Application, source: DownloadProvider, network: NetworkMonitor) {
@@ -51,14 +57,10 @@ internal class Downloads(private val app: Application, source: DownloadProvider,
         Toast.makeText(app, R.string.download_started, Toast.LENGTH_SHORT).show()
     }
 
-    fun cancel() = queue.cancel()
+    fun cancel(id: Int) = queue.cancel(id)
 
     /** Android ends the service after six hours a day. */
-    fun timeOut() {
-        val title = state.value?.title ?: return
-        queue.cancelAll()
-        tell(DownloadResult(title, FileType.MP4, null, DownloadProblem.OTHER))
-    }
+    fun timeOut() = queue.fail()
 
     private fun tell(result: DownloadResult) {
         val text = app.getString(when (result.problem) {
@@ -95,7 +97,7 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == CANCEL) downloads.cancel()
+        if (intent?.action == CANCEL) downloads.cancel(intent.getIntExtra(ID, 0))
         startForeground(PROGRESS, notification(downloads.state.value))
         scope.coroutineContext.cancelChildren()
         scope.launch {
@@ -121,8 +123,10 @@ class DownloadService : Service() {
     }
 
     private fun notification(progress: DownloadProgress?): Notification {
-        val cancel = PendingIntent.getService(this, 0, Intent(this, DownloadService::class.java).setAction(CANCEL),
-            PendingIntent.FLAG_IMMUTABLE)
+        // The next download may already run when a second tap arrives, so each has its own action.
+        val id = progress?.id ?: 0
+        val cancel = PendingIntent.getService(this, id,
+            Intent(this, DownloadService::class.java).setAction(CANCEL).putExtra(ID, id), PendingIntent.FLAG_IMMUTABLE)
         val text = when {
             progress == null -> null
             progress.stall != null -> getString(R.string.waiting_network)
@@ -155,14 +159,46 @@ class DownloadService : Service() {
 
     private companion object {
         const val CANCEL = "io.github.artogai.graypipe.CANCEL_DOWNLOAD"
+        const val ID = "id"
     }
 }
 
 /** Android 10 made it possible to add files to Download without a permission. */
 internal val canDownload = Build.VERSION.SDK_INT >= 29
 
-/** Unfinished tracks. The app clears them at each start. */
-internal val Context.downloadParts get() = File(cacheDir, "download")
+/** Unfinished tracks. They are not in the cache, because Android and the viewer can empty it at any time. */
+internal val Context.downloadParts get() = File(noBackupFilesDir, "download")
+
+/** Where finished files go. */
+private val publicFolder = Environment.DIRECTORY_DOWNLOADS + "/GrayPipe"
+
+/**
+ * A file that was being joined when the process ended is hidden and can take gigabytes. Android would keep it for a
+ * week. [before] in epoch seconds spares the downloads of this process.
+ */
+internal fun Context.clearHalfJoined(before: Long) = try {
+    if (canDownload) clearPending(before) else Unit
+} catch (e: Exception) {
+    // The shared storage can be missing. The next start tries again.
+    Diagnostics.warn("download", "clearing failed cause=${e.javaClass.simpleName}")
+}
+
+@RequiresApi(29)
+private fun Context.clearPending(before: Long) {
+    val table = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val where = "${MediaStore.MediaColumns.IS_PENDING} = 1 AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+        "${MediaStore.MediaColumns.DATE_ADDED} < ?"
+    val values = arrayOf("$publicFolder/", "$before")
+    val id = arrayOf(MediaStore.MediaColumns._ID)
+    val rows = if (Build.VERSION.SDK_INT >= 30) contentResolver.query(table, id, Bundle().apply {
+        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, where)
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, values)
+    }, null) else @Suppress("DEPRECATION") contentResolver.query(MediaStore.setIncludePending(table), id, where, values, null)
+    val files = rows?.use { generateSequence { it.takeIf { it.moveToNext() }?.getLong(0) }.toList() }.orEmpty()
+    files.forEach { contentResolver.delete(ContentUris.withAppendedId(table, it), null, null) }
+    if (files.isNotEmpty()) Diagnostics.info("download", "cleared unfinished=${files.size}")
+}
 
 /** Puts files into Download/GrayPipe, where every app finds them. */
 private class PublicFolder(private val app: Application) : DownloadStore {
@@ -175,7 +211,7 @@ private class PublicFolder(private val app: Application) : DownloadStore {
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName(title, type))
                 put(MediaStore.MediaColumns.MIME_TYPE, type.mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GrayPipe")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, publicFolder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }))
         try {
@@ -207,20 +243,22 @@ private suspend fun join(
     })
     val inputs = parts.map { MediaExtractorCompat(context) }
     try {
-        val tracks = inputs.zip(parts) { input, (file, kind) ->
+        val formats = inputs.zip(parts) { input, (file, kind) ->
             input.setDataSource(file.path)
             val track = (0 until input.trackCount).first {
                 input.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith(kind)
             }
             input.selectTrack(track)
-            muxer.addTrack(input.getTrackFormat(track))
+            input.getTrackFormat(track)
         }
+        val tracks = formats.map(muxer::addTrack)
         muxer.start()
         var buffer = ByteBuffer.allocateDirect(1024 * 1024)
         val info = MediaCodec.BufferInfo()
         // Sound may start before zero, which the muxer does not take. Move all tracks, so they stay in step.
         val shift = -minOf(0L, inputs.minOf { it.sampleTime })
         val total = parts.sumOf { it.first.length() }.coerceAtLeast(1)
+        val ends = LongArray(inputs.size)
         var copied = 0L
         var shown = 0
         while (true) {
@@ -232,10 +270,16 @@ private suspend fun join(
             buffer.clear()
             info.set(0, input.readSampleData(buffer, 0), input.sampleTime + shift, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
             muxer.writeSampleData(tracks[next], buffer, info)
+            ends[next] = input.sampleTime
             input.advance()
             copied += info.size
             val percent = (copied * 100 / total).toInt().coerceAtMost(100)
             if (percent > shown) progress(percent.also { shown = it })
+        }
+        // The reader takes any error for the end of the track. Half a video must not look like a saved one.
+        formats.zip(ends.asIterable()) { format, end ->
+            if (format.containsKey(MediaFormat.KEY_DURATION) && end < format.getLong(MediaFormat.KEY_DURATION) - TAIL)
+                throw IOException("A track ended early")
         }
         muxer.stop()
     } finally {

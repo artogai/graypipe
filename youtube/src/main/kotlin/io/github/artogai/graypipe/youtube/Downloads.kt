@@ -76,8 +76,8 @@ internal suspend fun readRange(http: HttpClient, file: MediaFile, from: Long, le
     http.prepareGet(file.url) {
         header("User-Agent", YouTubeClient.VISIONOS.userAgent)
         header("Range", "bytes=$from-${from + length - 1}")
-        // Enough for a slow mobile connection. A stalled one ends earlier.
-        timeout { requestTimeoutMillis = 60_000 }
+        // Enough for a very slow mobile connection. One that gives nothing ends after the socket timeout.
+        timeout { requestTimeoutMillis = 300_000 }
     }.execute { response ->
         when (response.status.value) {
             206 -> Unit

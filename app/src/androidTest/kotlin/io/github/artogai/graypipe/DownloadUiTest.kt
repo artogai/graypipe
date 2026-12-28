@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ContentUris
+import android.content.ContentValues
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.SystemClock
@@ -135,6 +136,45 @@ class DownloadUiTest {
         assertEquals(2, saved().size)
         assertEquals(2, saved().map { it.notification.contentIntent }.distinct().size)
         manager.cancelAll()
+    }
+
+    // The reader takes an error for the end of the track.
+    @Test fun halfATrackIsNotSaved() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        LocalPlayback.cut = 10_000
+        try {
+            openDialog()
+            ui.onNode(hasText("Download") and hasClickAction()).performClick()
+            ui.waitUntil(12_000) {
+                manager.activeNotifications.any { it.tag == "ended" }
+            }
+            assertEquals(app.getString(R.string.download_failed),
+                manager.activeNotifications.single { it.tag == "ended" }.notification.extras.getString(Notification.EXTRA_TEXT))
+            assertEquals(emptyList<Any>(), files())
+        } finally {
+            LocalPlayback.cut = null
+            manager.cancelAll()
+        }
+    }
+
+    // Android ended the process while a file was joined.
+    @Test fun halfJoinedFilesAreClearedAtTheStart() {
+        fun insert(name: String, pending: Int) = app.contentResolver.insert(
+            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/GrayPipe")
+                put(MediaStore.MediaColumns.IS_PENDING, pending)
+            })!!.also { uri -> app.contentResolver.openOutputStream(uri)!!.use { it.write(1) } }
+        val now = System.currentTimeMillis() / 1000
+        val half = insert("half.mp4", 1)
+        val done = insert("done.mp4", 0)
+        app.clearHalfJoined(before = now - 60)
+        app.contentResolver.openInputStream(half)!!.close()
+        app.clearHalfJoined(before = now + 60)
+        assertEquals("Already gone", 0, app.contentResolver.delete(half, null, null))
+        assertEquals("A finished file stays", 1, app.contentResolver.delete(done, null, null))
     }
 
     @Test fun qualityFollowsTheSetting() {
