@@ -4,16 +4,10 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md"]
-  schedule:
-    - cron: "17 1 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
 
 jobs:
   build:
@@ -27,16 +21,3 @@ jobs:
           java-version: 25
       # No cache on purpose: this checks that a new machine can build the app.
       - run: ./gradlew test :app:assembleDebug
-
-  youtube:
-    if: github.event_name != 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-      # The logs are public and network errors may quote signed links.
-      - run: ./gradlew -PjvmOnly :youtube:liveTest 2>&1 | sed -uE 's#https?://[^ ]+#<link>#g'

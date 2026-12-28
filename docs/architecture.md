@@ -20,7 +20,7 @@ GrayPipe is a personal YouTube client for Android. It exists because NewPipe som
 - YouTube only, without sign-in. Local subscriptions are the only home feed.
 - Respect the viewer's language and region and keep YouTube's search order.
 - Extraction and media checks must run on Linux with a JDK alone, without the Android SDK or an emulator.
-- Breakages caused by YouTube changes should be caught by [nightly checks](development.md#ci) and fixed through automatically prepared pull requests (see [automatic fixes](backlog.md#automatic-fixes) in the backlog). This is why extraction is testable on Linux and every live failure needs an offline regression test.
+- Breakages caused by YouTube changes should be caught by [nightly checks](backlog.md#nightly-checks) and fixed through automatically prepared pull requests (see [automatic fixes](backlog.md#automatic-fixes) in the backlog). This is why extraction is testable on Linux and every live failure needs an offline regression test.
 
 ## Modules
 

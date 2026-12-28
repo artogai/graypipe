@@ -16,19 +16,18 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ---
 
-### CI and nightly checks
+### Nightly checks
 
-**Status:** started. The build and the nightly live checks run, see [CI](development.md#ci).
+**Status:** waiting (a place to run them)
 
 **Why:** YouTube changes without notice. A breakage should be found before it shows up on the phone.
 
 **Scope:**
-- Check more videos and later positions, within the request budget.
-- A failure report tells a runner network or IP restriction apart from a real extractor regression.
+- Live checks against YouTube every night on several videos: formats, media reads at startup and at later positions, search, channels, Atom. They keep the request budget and stop on HTTP 429.
 - A signed release build from CI with one button, published where the phone can get it.
 - Fixes are made by hand or with an assistant in a regular session. Automation is a later card, [automatic fixes](#automatic-fixes).
 
-**Open:** how YouTube treats the runner's IP; whether the signing key may live in CI.
+**Open:** where the checks run. YouTube refuses video to GitHub's machines (see [CI](development.md#ci)), and the user's computer is not always on. Checking only search there is not worth it. Also open: whether the signing key may live in CI.
 
 **Done when:** a nightly failure is visible the next morning with enough detail to start a fix, and a release is one button away.
 
@@ -36,7 +35,7 @@ Status: **ready** — can start; **planned** — will be done, details open; **w
 
 ### Automatic fixes
 
-**Status:** planned, after [CI and nightly checks](#ci-and-nightly-checks)
+**Status:** planned, after [nightly checks](#nightly-checks)
 
 **Why:** fixing a YouTube breakage should take a click rather than an evening.
 

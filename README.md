@@ -27,6 +27,7 @@ GrayPipe is a personal project. It is built for one person's daily use, so the f
 ## Planned
 
 - Cast
+- Nightly checks against YouTube
 - Automatic fix pull requests when a check or the phone reports a problem
 
 See the [backlog](docs/backlog.md) for details.

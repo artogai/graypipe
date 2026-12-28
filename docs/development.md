@@ -129,18 +129,11 @@ python3 -m pip install av==19.1.0
 
 ## CI
 
-[ci.yml](../.github/workflows/ci.yml) runs on GitHub Actions, which is free for a public repository.
+[ci.yml](../.github/workflows/ci.yml) runs the JVM tests and builds a debug APK on GitHub Actions, which is free for a public repository. It starts on a push to `main` with more than Markdown changes, and by hand with the **Run workflow** button.
 
-| Job | When | What it does |
-| --- | --- | --- |
-| `build` | Push to `main` with more than Markdown changes, every night, by hand | JVM tests and a debug APK on a new machine |
-| `youtube` | Every night, by hand | [Live checks](#live-checks) against YouTube |
-
-- GitHub sends an email when a run fails. Start one by hand with the **Run workflow** button or `gh workflow run ci.yml`.
-- `build` uses no cache on purpose. It finds missing checksums and libraries that disappeared from their repository.
-- The logs are public. The `youtube` job removes links from its output, because network errors may quote signed URLs. Keep that filter.
+- It uses no cache on purpose. It finds missing checksums and libraries that disappeared from their repository.
 - UI tests and release builds stay local: the runner has no graphics card, and the signing key does not leave the developer's machine.
-- GitHub turns off the nightly run after 60 days without activity in the repository.
+- **Pitfall:** live checks do not work there. YouTube refuses video to GitHub's machines (2026-12-28): direct links and player data were missing and a broadcast was restricted, while the same checks passed from a home network minutes later. Search and channels worked.
 
 ## Logs
 
