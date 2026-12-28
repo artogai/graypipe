@@ -10,6 +10,18 @@ Building, installing, testing and diagnosing GrayPipe.
 
 The app supports Android 8 (API 26) and later.
 
+### New machine
+
+On x86-64 Linux a script installs the JDK and accepts the Android SDK license. Gradle then downloads the SDK parts itself:
+
+```sh
+scripts/setup.sh                                  # or scripts/setup.sh <folder>
+source ~/.local/share/graypipe-build/env.sh       # or <folder>/env.sh
+./gradlew test :app:assembleDebug
+```
+
+The first build takes about five minutes, mostly downloads. Behind a proxy, set `HTTPS_PROXY` for the script and pass the proxy to Gradle through `GRADLE_OPTS` (`-Dhttps.proxyHost`, `-Dhttps.proxyPort`). UI tests also need an emulator, and a release needs the signing key.
+
 ## Build and install
 
 ```sh
